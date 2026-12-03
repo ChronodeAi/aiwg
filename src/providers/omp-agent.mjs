@@ -18,9 +18,16 @@ const nativeTools = new Set(['read','security_scan','bash','edit','ast_grep','as
 const array = value => Array.isArray(value) ? value : typeof value === 'string' ? value.split(',').map(s => s.trim()).filter(Boolean) : [];
 export function transformAgent(src, content, opts = {}) {
   const { metadata: m, body } = parse(content);
-  const agentName = m.name ?? path.basename(src, '.md');
-  if (typeof agentName !== 'string' || !agentName.trim()) throw new Error('OMP agent name must be a nonempty string');
-  const out = { name: agentName.trim(), description: String(m.description || `AIWG ${path.basename(src, '.md')} agent`) };
+  // OMP resolves Task(agent) by exact name, and AIWG flows call agents by file
+  // id, so the file id is the native name. A distinct display name stays
+  // visible at the front of the description. An agent generated in memory
+  // (no file yet) keeps its frontmatter name.
+  if (m.name !== undefined && typeof m.name !== 'string') throw new Error('OMP agent name must be a nonempty string');
+  const displayName = typeof m.name === 'string' ? m.name.trim() : '';
+  const agentName = (src ? path.basename(src, '.md').trim() : '') || displayName;
+  if (!agentName) throw new Error('OMP agent name must be a nonempty string');
+  const description = String(m.description || `AIWG ${agentName} agent`);
+  const out = { name: agentName, description: displayName && displayName !== agentName && !description.startsWith(displayName) ? `${displayName}: ${description}` : description };
   if (['main','sub'].includes(out.name.toLowerCase())) throw new Error(`OMP reserves agent name ${out.name}`);
   const tools = array(m.tools).flatMap(tool => {
     const mapped = toolMap[tool] || (nativeTools.has(tool) ? tool : undefined);

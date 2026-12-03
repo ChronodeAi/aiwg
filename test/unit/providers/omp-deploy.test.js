@@ -18,9 +18,12 @@ describe('OMP native deployment', () => {
     const spawn = metadata(transformAgent('a.md', '---\nname: lead\ndescription: lead\ntools: [Task]\nspawns: [researcher]\nmodel: openrouter/openai/gpt-4.1-mini\n---\nLead.'));
     expect(spawn.tools).toEqual(['task']); expect(spawn.spawns).toEqual(['researcher']);
   });
-  it('normalizes names and rejects native reserved names even with whitespace', () => {
-    expect(metadata(transformAgent('agent.md', '---\nname: " reviewer "\ndescription: reviewer\n---\nReview.')).name).toBe('reviewer');
-    for (const name of [' main ', ' SUB ', '']) expect(() => transformAgent('agent.md', `---\nname: "${name}"\ndescription: reserved\n---\nWork.`)).toThrow(/OMP/);
+  it('names agents by file id, keeps the display name in the description, and rejects reserved ids', () => {
+    const named = metadata(transformAgent('/src/agents/requirements-analyst.md', '---\nname: " Requirements Analyst "\ndescription: Turns requests into requirements\n---\nWork.'));
+    expect(named).toMatchObject({ name: 'requirements-analyst', description: 'Requirements Analyst: Turns requests into requirements' });
+    expect(metadata(transformAgent('reviewer.md', '---\nname: reviewer\ndescription: reviewer\n---\nReview.'))).toMatchObject({ name: 'reviewer', description: 'reviewer' });
+    expect(metadata(transformAgent('reviewer.md', '---\ndescription: Review code\n---\nReview.'))).toMatchObject({ name: 'reviewer', description: 'Review code' });
+    for (const file of ['main.md', 'SUB.md']) expect(() => transformAgent(file, '---\nname: reviewer\ndescription: reserved\n---\nWork.')).toThrow(/OMP reserves/);
     expect(() => transformAgent('agent.md', '---\nname: 42\ndescription: number\n---\nWork.')).toThrow('nonempty string');
   });
   it('translates prompts and conditional rules without importing foreign policy', () => {
