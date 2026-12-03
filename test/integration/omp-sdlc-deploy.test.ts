@@ -70,4 +70,12 @@ describe('OMP sdlc deployment', () => {
     expect([...called].sort()).toEqual(allFlowAgentNames());
     expect([...called].filter(name => !deployed.has(name))).toEqual([]);
   });
+
+  it('leaves the sdlc-accelerate state file trackable by git', () => {
+    const prompt = readFileSync(join(workspace, '.omp/prompts/sdlc-accelerate.md'), 'utf8');
+    expect(prompt).toContain('.aiwg/reports/accelerate-state.json');
+    expect(readFileSync(join(workspace, '.gitignore'), 'utf8')).toContain('.aiwg/working/');
+    const check = spawnSync('git', ['check-ignore', '-q', '--no-index', '.aiwg/reports/accelerate-state.json'], { cwd: workspace });
+    expect(check.status).toBe(1);
+  });
 });
