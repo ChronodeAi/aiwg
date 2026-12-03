@@ -1,7 +1,8 @@
 /**
- * `aiwg use sdlc --provider omp` must give a working project: OMP resolves
- * Task(agent) by exact name, so every agent a deployed flow calls has to be
- * deployed under that name.
+ * `aiwg use sdlc --provider omp --copy` must give a working project: OMP
+ * resolves Task(agent) by exact name, so every agent a deployed flow calls has
+ * to be deployed under that name. Without `--copy`, `use` only indexes agents,
+ * commands and templates for discovery and writes none of them to `.omp/`.
  *
  * Runs the built CLI (bin/aiwg.mjs; needs `npm run build:cli`) the way a user
  * does, with HOME pointed at a scratch folder.
@@ -47,7 +48,7 @@ beforeAll(() => {
   mkdirSync(home, { recursive: true });
   spawnSync('git', ['init', '-q'], { cwd: workspace });
   writeFileSync(join(workspace, 'README.md'), '# Fixture\n');
-  cli(['use', 'sdlc', '--provider', 'omp', '--no-context-files', '--yes']);
+  cli(['use', 'sdlc', '--provider', 'omp', '--no-context-files', '--yes', '--copy']);
 }, 300000);
 afterAll(() => rmSync(sandbox, { recursive: true, force: true }));
 
