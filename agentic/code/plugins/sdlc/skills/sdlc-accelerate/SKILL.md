@@ -39,6 +39,19 @@ When invoked with `/sdlc-accelerate <description> [options]`:
 4. **Track state** for resume capability
 5. **Produce** a Construction Ready Brief at completion
 
+## Natural Language Triggers
+
+Users may say:
+- "sdlc accelerate"
+- "accelerate sdlc"
+- "bootstrap project"
+- "ramp up sdlc"
+- "construction ready"
+- "fast track sdlc"
+- "take this idea to construction"
+- "get us to construction ready"
+- "bootstrap the sdlc for [project description]"
+
 ## Switches
 
 | Switch | Default | Purpose |
@@ -159,3 +172,5 @@ With `--dry-run`: detect entry point, show planned phases with commands to invok
 - @$AIWG_ROOT/src/cli/handlers/sdlc-accelerate.ts — CLI command handler
 - @$AIWG_ROOT/docs/cli-reference.md — CLI reference entry
 - @$AIWG_ROOT/agentic/code/addons/agent-loop/skills/ralph/SKILL.md — Agent loop pattern (used in doc generation refinement)
+
+<!-- Source of truth: agentic/code/frameworks/sdlc-complete/skills/sdlc-accelerate/SKILL.md. The aiwg-utils copy (agentic/code/addons/aiwg-utils/skills/sdlc-accelerate/SKILL.md) must stay byte-identical; test/unit/frameworks/sdlc-accelerate-consistency.test.ts checks it. -->
