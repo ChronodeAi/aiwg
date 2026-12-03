@@ -392,7 +392,7 @@ regression_detected:
        prompt="""
        Check quality gate status for Transition phase
 
-       Read gate criteria: $AIWG_ROOT/.../flows/gate-criteria-by-phase.md (Transition section)
+       Read gate criteria: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/flows/gate-criteria-by-phase.md (Transition section)
 
        Validate gates:
        - [ ] Security Gate: No High/Critical vulnerabilities
@@ -576,7 +576,7 @@ regression_detected:
        - Decision: PASS | FAIL
        - Blockers (if FAIL): {list regression details}
 
-       Use schema: @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/schemas/flows/regression-gate.yaml
+       Use template: @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/test/regression-report.md
 
        Output: .aiwg/deployment/regression-gate-staging.md
 
@@ -1042,7 +1042,7 @@ regression_detected:
        - Decision: PASS | FAIL
        - Severity: {CRITICAL | HIGH | MEDIUM | LOW}
 
-       Use schema: @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/schemas/flows/regression-gate.yaml
+       Use template: @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/test/regression-report.md
 
        Output: .aiwg/deployment/regression-gate-production.md
 
@@ -1816,10 +1816,10 @@ This orchestration succeeds when:
 - `flows/gate-criteria-by-phase.md` (Transition section)
 
 **Schemas**:
-- @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/schemas/flows/regression-gate.yaml - Regression gate format
+- @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/test/regression-report.md - Regression gate report format
 
 **Commands**:
-- @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/commands/regression-check.md - Regression detection command
+- @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/skills/regression-check/SKILL.md - Regression detection command
 
 **Agents**:
 - @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/agents/regression-analyst.md - Regression analysis agent

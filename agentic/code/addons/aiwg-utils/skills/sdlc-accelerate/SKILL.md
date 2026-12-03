@@ -164,9 +164,8 @@ With `--dry-run`: detect entry point, show planned phases with commands to invok
 
 ## References
 
-- @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/flows/ — Phase flow templates
-- @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/ — Artifact templates used in each phase
-- @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/agents/ — Agent catalog for agent dispatch
+- The deployed flow prompts (`flow-concept-to-inception`, `flow-gate-check`, `flow-inception-to-elaboration`, `flow-elaboration-to-construction`) — phase flows; each names the templates it uses
+- The deployed agents — agent catalog for agent dispatch
 - @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/schemas/flows/accelerate-state.yaml — State file schema
 - @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/management/construction-ready-brief-template.md — Final brief template
 - @$AIWG_ROOT/src/cli/handlers/sdlc-accelerate.ts — CLI command handler

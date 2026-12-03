@@ -545,7 +545,7 @@ Based on your answers, I'll:
        For each action item, create:
 
        1. Work Package Card:
-          Use template: $AIWG_ROOT/.../work-package-card-template.md
+          Use template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/management/work-package-card.md
           - Type: Improvement
           - Priority: High (retro action)
           - Iteration: Next iteration

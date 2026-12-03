@@ -7,7 +7,7 @@
  * does, with HOME pointed at a scratch folder.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -77,5 +77,26 @@ describe('OMP sdlc deployment', () => {
     expect(readFileSync(join(workspace, '.gitignore'), 'utf8')).toContain('.aiwg/working/');
     const check = spawnSync('git', ['check-ignore', '-q', '--no-index', '.aiwg/reports/accelerate-state.json'], { cwd: workspace });
     expect(check.status).toBe(1);
+  });
+
+  it('deploys every template a prompt names and points the prompt at it', () => {
+    const prompts = join(workspace, '.omp/prompts');
+    const local: string[] = [];
+    const dangling: string[] = [];
+    for (const file of readdirSync(prompts).filter(name => name.endsWith('.md'))) {
+      const text = readFileSync(join(prompts, file), 'utf8');
+      for (const [, rel] of text.matchAll(/\.aiwg\/framework\/([\w./-]*[\w-])/g)) {
+        local.push(rel);
+        if (!existsSync(join(workspace, '.aiwg/framework', rel))) dangling.push(`${file}: .aiwg/framework/${rel}`);
+      }
+      // Any template, flow criteria, schema or rule still read from AIWG_ROOT
+      // (or an elided `$AIWG_ROOT/.../` path) cannot resolve in the project.
+      for (const [ref] of text.matchAll(/\$\{?AIWG_ROOT\}?\/(?:\.\.\.\/|templates\/|agentic\/code\/(?:frameworks|addons)\/[\w-]+\/(?:[\w-]+\/)*?(?:templates|flows|schemas|rules)\/)[\w./-]*[\w-]/g)) {
+        dangling.push(`${file}: ${ref}`);
+      }
+    }
+    expect(local.length).toBeGreaterThan(30);
+    expect(local).toContain('agentic/code/frameworks/sdlc-complete/flows/gate-criteria-by-phase.md');
+    expect(dangling).toEqual([]);
   });
 });

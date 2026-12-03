@@ -347,7 +347,7 @@ mkdir -p .aiwg/working/architecture/sad/{drafts,reviews,synthesis}
 Write to .aiwg/working/architecture/sad/metadata.json:
 {
   "document-id": "software-architecture-doc",
-  "template-source": "$AIWG_ROOT/.../software-architecture-doc-template.md",
+  "template-source": "$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/analysis-design/software-architecture-doc-template.md",
   "primary-author": "architecture-designer",
   "reviewers": ["security-architect", "test-architect", "requirements-analyst", "technical-writer"],
   "synthesizer": "architecture-documenter",
@@ -673,7 +673,7 @@ Create .aiwg/archive/$(date +%Y-%m)/sad-$(date +%Y-%m-%d)/audit-trail.md:
        description="Create ADR-{number}: {decision-title}",
        prompt="""
        Read SAD: .aiwg/architecture/software-architecture-doc.md
-       Read ADR template: $AIWG_ROOT/.../architecture-decision-record-template.md
+       Read ADR template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/governance/adr-template.md
 
        Create ADR for decision: {decision-title}
 
@@ -771,7 +771,7 @@ Create .aiwg/archive/$(date +%Y-%m)/sad-$(date +%Y-%m-%d)/audit-trail.md:
        - Benchmark performance (if performance risk)
        - Document findings
 
-       Spike card template: $AIWG_ROOT/.../spike-card-template.md
+       Spike card template: experiment fields in this skill
 
        Output: .aiwg/risks/spike-{risk-id}-results.md
        """
@@ -857,7 +857,7 @@ Create .aiwg/archive/$(date +%Y-%m)/sad-$(date +%Y-%m-%d)/audit-trail.md:
        - Top 3: Steel thread use cases (architecturally significant, already validated)
        - Remaining 7+: Functional requirements for Construction
 
-       Template: $AIWG_ROOT/.../use-case-spec-template.md
+       Template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/requirements/use-case-spec-template.md
 
        For each use case:
        1. Use Case ID and Name
@@ -913,7 +913,7 @@ Create .aiwg/archive/$(date +%Y-%m)/sad-$(date +%Y-%m-%d)/audit-trail.md:
           - Documentation: Inline comments, API docs
           - Technical debt: Policy for addressing
 
-       Template: $AIWG_ROOT/.../supplemental-specification-template.md
+       Template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/requirements/supplementary-spec-template.md
 
        Output: .aiwg/requirements/supplemental-specification.md
        """
@@ -963,7 +963,7 @@ Create .aiwg/archive/$(date +%Y-%m)/sad-$(date +%Y-%m-%d)/audit-trail.md:
           - Tracking: Jira, GitHub Issues
           - Resolution SLAs: P0 = 4 hours, P1 = 24 hours, P2 = 3 days
 
-       Template: $AIWG_ROOT/.../master-test-plan-template.md
+       Template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/test/master-test-plan-template.md
 
        Output: .aiwg/testing/master-test-plan.md
        """
@@ -992,7 +992,7 @@ Create .aiwg/archive/$(date +%Y-%m)/sad-$(date +%Y-%m-%d)/audit-trail.md:
        subagent_type="project-manager",
        description="Validate ABM gate criteria",
        prompt="""
-       Read gate criteria: $AIWG_ROOT/.../flows/gate-criteria-by-phase.md (Elaboration section)
+       Read gate criteria: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/flows/gate-criteria-by-phase.md (Elaboration section)
 
        Validate all ABM criteria:
 

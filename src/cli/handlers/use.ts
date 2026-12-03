@@ -828,6 +828,9 @@ async function mirrorStandardCommandSkills(opts: {
       verbose: opts.verbose,
       deployVersion: deploymentVersion(opts.frameworkRoot),
       nameFilter: shouldMirrorStandardCommandSkill,
+      // OMP agents run in the project without AIWG_ROOT; their prompts read
+      // named templates, flow criteria, schemas and rules from project copies.
+      frameworkAssetRoot: opts.provider === 'omp' ? opts.frameworkRoot : undefined,
     });
     count += result.translated.length;
   }
@@ -4285,6 +4288,7 @@ export class UseHandler implements CommandHandler {
             verbose,
             deployVersion: deploymentVersion(frameworkRoot),
             nameFilter: name => shouldMirrorKernelCommandSkill(name) && !(provider === 'claude' && name === 'steward'),
+            frameworkAssetRoot: provider === 'omp' ? frameworkRoot : undefined,
           });
           if (verbose && kernel.translated.length > 0) {
             ui.success(`Mirrored ${kernel.translated.length} kernel skills → commands (${provider})`);

@@ -751,7 +751,7 @@ Based on your answers, I'll adjust:
        subagent_type="project-manager",
        description="Validate PRM gate criteria",
        prompt="""
-       Read gate criteria: $AIWG_ROOT/.../flows/gate-criteria-by-phase.md (Transition section)
+       Read gate criteria: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/flows/gate-criteria-by-phase.md (Transition section)
 
        Validate all PRM criteria:
 

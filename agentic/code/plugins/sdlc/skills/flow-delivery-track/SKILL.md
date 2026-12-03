@@ -283,7 +283,7 @@ Based on your answers, I'll adjust:
        - Team capacity utilization
        - Iteration burndown forecast
 
-       Template: $AIWG_ROOT/.../management/iteration-plan-template.md
+       Template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/management/iteration-plan-template.md
 
        Output: .aiwg/planning/iteration-{N}-plan.md
        """
@@ -678,7 +678,7 @@ Progress: {completed}/{total} tasks complete
        Write in user-friendly language
        Include relevant screenshots/examples if applicable
 
-       Template: $AIWG_ROOT/.../deployment/release-notes-template.md
+       Template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/deployment/release-notes-template.md
 
        Output: .aiwg/deployment/release-notes-iteration-{N}.md
        """
@@ -783,7 +783,7 @@ Progress: {completed}/{total} tasks complete
           - Capacity utilization
           - Collaboration effectiveness
 
-       Template: $AIWG_ROOT/.../management/iteration-assessment-template.md
+       Template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/management/iteration-assessment-template.md
 
        Output: .aiwg/reports/iteration-{N}-assessment.md
        """

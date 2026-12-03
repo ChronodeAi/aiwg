@@ -12,6 +12,7 @@
  * @issue #550
  */
 
+import { statSync } from 'node:fs';
 import fs from 'fs/promises';
 import path from 'path';
 export { parseFrontmatter, providerNeedsCommands, providerUsesSkillsNatively } from './skill-command-frontmatter.js';
@@ -38,6 +39,56 @@ function addManagedMarker(content: string, version: string, source: string): str
   return `<!-- aiwg:managed v${version} ${source} -->\n${content}`;
 }
 
+/**
+ * Project folder holding copies of the AIWG framework files that deployed
+ * commands read (templates, flow criteria, schemas, rules). The agent runs in
+ * the project without AIWG_ROOT, so `$AIWG_ROOT/...` paths do not resolve.
+ */
+export const DEPLOYED_FRAMEWORK_DIR = '.aiwg/framework';
+
+// `$AIWG_ROOT/agentic/code/...` or a bare corpus-relative `agentic/code/...`
+// path into a framework or addon templates/flows/schemas/rules folder.
+const FRAMEWORK_ASSET_REFERENCE = /(\$\{?AIWG_ROOT\}?\/|(?<![\w./-]))(agentic\/code\/(?:frameworks|addons)\/[\w-]+\/(?:[\w-]+\/)*?(?:templates|flows|schemas|rules)\/[\w./-]*[\w-])/g;
+
+/**
+ * Rewrite references to shipped framework files to their project-local copies
+ * and return the corpus-relative paths to copy. References that do not name an
+ * existing file are left as written.
+ */
+export function localizeFrameworkReferences(body: string, aiwgRoot: string): { body: string; assets: string[] } {
+  const assets = new Set<string>();
+  const localized = body.replace(FRAMEWORK_ASSET_REFERENCE, (match: string, _prefix: string, relative: string) => {
+    if (relative.split('/').includes('..')) return match;
+    try {
+      if (!statSync(path.join(aiwgRoot, relative)).isFile()) return match;
+    } catch {
+      return match;
+    }
+    assets.add(relative);
+    return `${DEPLOYED_FRAMEWORK_DIR}/${relative}`;
+  });
+  return { body: localized, assets: [...assets].sort() };
+}
+
+/** Copy referenced framework files into the project and record ownership. */
+async function deployFrameworkAssets(aiwgRoot: string, projectRoot: string, assets: string[], version: string): Promise<void> {
+  const byDir = new Map<string, { filename: string; content: string; sourcePath: string }[]>();
+  for (const relative of assets) {
+    const sourcePath = path.join(aiwgRoot, relative);
+    const content = await fs.readFile(sourcePath, 'utf-8');
+    const destination = path.join(projectRoot, DEPLOYED_FRAMEWORK_DIR, relative);
+    const current = await fs.readFile(destination, 'utf-8').catch(() => undefined);
+    if (current !== content) {
+      await fs.mkdir(path.dirname(destination), { recursive: true });
+      await fs.writeFile(destination, content, 'utf-8');
+    }
+    const dir = path.dirname(destination);
+    const entries = byDir.get(dir) ?? [];
+    entries.push({ filename: path.basename(destination), content, sourcePath });
+    byDir.set(dir, entries);
+  }
+  for (const [dir, entries] of byDir) await recordManagedCommands(dir, entries, version, 'bundled');
+}
 // ============================================
 // Types
 // ============================================
@@ -71,6 +122,13 @@ export interface TranslationOptions {
    * of operator-invocable command surfaces.
    */
   nameFilter?: (skillName: string) => boolean;
+  /**
+   * AIWG root whose framework files the generated commands reference. When
+   * set, references to templates, flow criteria, schemas and rules are
+   * rewritten to copies under `.aiwg/framework/`, and those files are copied
+   * into the project, so the commands work without AIWG_ROOT.
+   */
+  frameworkAssetRoot?: string;
 }
 
 export interface TranslatedCommand {
@@ -199,6 +257,7 @@ export async function translateSkillsToCommands(
   // Ownership records for the commands this call writes (#2507).
   const managedEntries: { filename: string; content: string; sourcePath: string }[] = [];
   const promptEntries: { filename: string; content: string; sourcePath: string }[] = [];
+  const frameworkAssets = new Set<string>();
 
   // Check if this provider needs commands. nameFilter overrides the
   // provider gating: when an operator passes an explicit filter (e.g. Claude
@@ -258,8 +317,12 @@ export async function translateSkillsToCommands(
       }
 
       // Generate command content
+      const localized = options.frameworkAssetRoot
+        ? localizeFrameworkReferences(body, options.frameworkAssetRoot)
+        : { body, assets: [] as string[] };
+      for (const asset of localized.assets) frameworkAssets.add(asset);
       const commandContent = addManagedMarker(
-        generateCommandContent(skillName, frontmatter, body, options.provider),
+        generateCommandContent(skillName, frontmatter, localized.body, options.provider),
         options.deployVersion ?? 'unknown',
         'bundled',
       );
@@ -325,6 +388,10 @@ export async function translateSkillsToCommands(
         version,
         'bundled',
       );
+    }
+    if (options.frameworkAssetRoot && frameworkAssets.size > 0) {
+      const projectRoot = options.projectPath ?? path.dirname(path.dirname(options.targetDir));
+      await deployFrameworkAssets(options.frameworkAssetRoot, projectRoot, [...frameworkAssets].sort(), version);
     }
   }
 

@@ -369,7 +369,7 @@ Based on your answers, I'll adjust:
        - Technology uncertainties
        - Performance risks
 
-       Create risk cards using template: $AIWG_ROOT/.../risk-card.md
+       Create risk cards using template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/management/risk-card.md
 
        Save to: .aiwg/working/risks/risk-list/drafts/technical-risks.md
        """
