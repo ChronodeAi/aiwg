@@ -20,6 +20,7 @@ Specify an individual test that validates a single behavior, requirement, or sce
 - Status: draft | approved | automated | passing | failing | skipped | deprecated
 - Priority: P0 (critical) | P1 (high) | P2 (medium) | P3 (low)
 - Test Type: unit | integration | system | acceptance | performance | security | accessibility
+- Flag state: {card ID/key; current production | upcoming | default/fallback | optional all-on; value and evaluation context}
 - Automation Status: manual | automated | partially-automated | not-automatable
 - Dates: created {YYYY-MM-DD} / updated {YYYY-MM-DD} / last_executed {YYYY-MM-DD}
 - Related: REQ-{id}, US-{id}, UC-{id}, DES-{id}, DEF-{id}
@@ -422,10 +423,10 @@ Signs that this test is unstable:
 
 ## Related Templates
 
-- `docs/sdlc/templates/test/test-suite-card.md` - Group related test cases
-- `docs/sdlc/templates/test/defect-card.md` - Track test failures
-- `docs/sdlc/templates/requirements/use-case-acceptance-template.md` - Acceptance criteria source
-- `docs/sdlc/templates/test/test-data-card.md` - Test data management (if separate card needed)
+- `agentic/code/frameworks/sdlc-complete/templates/test/test-suite-card.md` - Group related test cases
+- `agentic/code/frameworks/sdlc-complete/templates/test/defect-card.md` - Track test failures
+- `agentic/code/frameworks/sdlc-complete/templates/requirements/use-case-acceptance-template.md` - Acceptance criteria source
+- test data fields on the test case card - Test data management (if separate card needed)
 
 ## Examples
 

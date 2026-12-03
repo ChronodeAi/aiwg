@@ -49,7 +49,10 @@ import {
   resolveMuseXdgSkillsDir,
   museXdgSkillsDirRemediation,
 } from './muse-paths.mjs';
-import { deployMuseHooks, deployMuseMcp } from './muse-hooks.mjs';
+import { importImpl } from '../../_resolve-impl.mjs';
+const { MUSE_STANDARD_SKILLS_PATH } = await importImpl(import.meta.url, 'providers/muse-paths.js');
+const { captureDeploymentOutputs, recordDeploymentOutputs } = await importImpl(import.meta.url, 'providers/deployment-ownership.mjs');
+import { assertMuseUserSettingsPath, deployMuseHooks, deployMuseMcp } from './muse-hooks.mjs';
 
 export const name = 'muse';
 export const aliases = []; // ADR: no aliases (no muse-spark, muse-code, spark, meta)
@@ -70,7 +73,7 @@ export const kernelSkillsPath = '.agents/skills';
 
 // Opt-in standard-tier mirror (only with --copy-all): siblings of the
 // project skills root, never the user XDG root and never ~/.agents/skills.
-const STANDARD_MIRROR_SUBDIR = '.agents/.aiwg/skills';
+const STANDARD_MIRROR_SUBDIR = MUSE_STANDARD_SKILLS_PATH;
 
 export const support = {
   agents: 'indexed',
@@ -241,7 +244,10 @@ export async function postDeploy(targetDir, opts = {}) {
   // #228 — optional MCP settings profile. Explicit opt-in only (--mcp);
   // default `aiwg use --provider muse` never touches user settings.
   if (fullDeploy && opts.mcp === true) {
-    await deployMuseMcp(opts);
+    const settingsPath = assertMuseUserSettingsPath(opts.env || process.env, opts.userHome || os.homedir());
+    const before = opts.dryRun ? null : captureDeploymentOutputs([settingsPath]);
+    const result = await deployMuseMcp(opts);
+    if (before && result.wrote) recordDeploymentOutputs(before, [settingsPath], { ...opts, writtenFiles: [settingsPath] });
   }
 
   if (!opts.quiet) {

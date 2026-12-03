@@ -6,11 +6,11 @@ These are **Tier-3 reference-grade lookup tables** — large, mostly-static data
 steward consults on demand when answering a specific question. They are not the
 steward's Tier-1 decision loop. The steward definition keeps role, guardrails, context
 discipline, and exact next-hop routes inline; detailed routing tables live here or in
-Tier-2 quickrefs such as `steward-quickref` and `aiwg-utils-quickref`.
+Tier-2 quickrefs such as `aiwg-steward-quickref` and `aiwg-utils-quickref`.
 
 The steward keeps the *ability* to route — it knows what each table covers and where the
 live source of truth is (`aiwg steward capabilities`, `aiwg --help`, the agent-loop
-Step 0 table, `steward-quickref`, `aiwg-utils-quickref`,
+Step 0 table, `aiwg-steward-quickref`, `aiwg-utils-quickref`,
 `agentic/code/providers/capability-matrix.yaml`). It reads this file when it needs the
 full enumerated lookup.
 
@@ -28,8 +28,8 @@ aiwg discover "aiwg-steward routing reference"
 The steward default dispatch is Tier 1. Follow this path for detail:
 
 1. Start from the inline Tier-2 Routing Map in `aiwg-steward.md`.
-2. For quick anchors, load `steward-quickref` or `aiwg-utils-quickref` with
-   `aiwg show skill <name>`.
+2. For quick anchors, load `aiwg-steward-quickref` or `aiwg-utils-quickref` with
+   `aiwg show skill <name> --body`.
 3. For enumerated tables, load this reference with
    `aiwg discover "aiwg-steward routing reference"` and then `aiwg show`.
 4. If a route is ambiguous, ask one clarifying question.
@@ -154,7 +154,7 @@ aiwg-refresh, aiwg-status, aiwg-help, use, aiwg-regenerate). Behavior summary:
 stale-skill cleanup prunes skills whose source no longer exists via the `.aiwg-managed`
 marker; `--copy-all` opts into the legacy per-project mirror for sandboxed runtimes where
 `$AIWG_ROOT` isn't readable; `aiwg discover --limit` defaults to 5; `aiwg show <name>`
-resolves an unambiguous single name (use `aiwg show <type> <name>` when the type is
+resolves an unambiguous single name (use `aiwg show <type> <name> --body` when the type is
 known). Version-specific provenance and edge cases (rc.17/rc.21/rc.23 changelog detail)
 live in the worked-examples catalog.
 
@@ -169,7 +169,7 @@ copied by default):
 | copilot | `.github/skills/` |
 | opencode | `.opencode/skill/` |
 | warp | `.warp/skills/` |
-| windsurf | `.windsurf/skills/` |
+| devin | `.windsurf/skills/` |
 | openclaw | `~/.openclaw/skills/aiwg/` |
 | hermes | `~/.hermes/skills/` |
 | codex | `.agents/skills/` |

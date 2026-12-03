@@ -314,7 +314,7 @@ For comprehensive document review, launch simultaneously:
 - Technical Writer → Clarity review
 - Requirements Analyst → Traceability check
 
-All reviewers read the same input and commit separate initial judgments before seeing other reviews. Agreement does not establish independent errors or proof; consequential claims need an executable check or human acceptance. See `docs/decision/evaluator-calibration.md`.
+All reviewers read the same input and commit separate initial judgments before seeing other reviews. Agreement does not establish independent errors or proof; consequential claims need an executable check or human acceptance. See `$AIWG_ROOT/docs/decision/evaluator-calibration.md`.
 Synthesizer agent merges feedback afterward.
 ```
 
@@ -385,7 +385,9 @@ Every agent should log:
 ---
 name: [Agent Name]
 description: [One sentence describing single responsibility]
-model: [claude-haiku-4-5|claude-sonnet-5|claude-opus-5]  # Pin variant; bare aliases inherit parent context. See #1442.
+model: [haiku|sonnet|opus]  # Source tier alias; deployment compiles it to a provider model ID. Never a vendor model ID.
+model-role: [efficiency|coding|reasoning]
+model-tier: [economy|standard|premium]  # Cheapest capable tier; premium needs an allowlist entry.
 tools: [Minimal tool list, 0-3 preferred]
 ---
 

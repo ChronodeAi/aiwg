@@ -1,3 +1,5 @@
+import { shellCaptureBody } from '../../fixtures/shell-capture-command.js';
+import { workerMarkerNames, workerMarkerShell } from '../../fixtures/worker-attribution.js';
 import { termAfterReady, TERM_READY } from '../../helpers/term-escalation.js';
 import { copyWorkerAdapterRuntime } from '../../helpers/worker-adapter-runtime.mjs';
 /**
@@ -21,7 +23,8 @@ import { copyWorkerAdapterRuntime } from '../../helpers/worker-adapter-runtime.m
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, copyFile, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdtemp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { rm } from '../../helpers/worker-capture-cleanup.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -31,6 +34,7 @@ import { resolveWorkerInvocation, type WorkerInvocationDriver } from '../../../s
 import { CODEX_DIRECT_STDIN, CODEX_SUPPORTED_VERSIONS, CodexAdapter, summarizeCodexStream } from '../../../tools/ralph-external/lib/codex-adapter.mjs';
 import { createProvider, loadInstalledWorkerAdapters } from '../../../src/models/worker-installation.mjs';
 import { SessionLauncher } from '../../../tools/ralph-external/session-launcher.mjs';
+import { workerPromptBrief } from '../../../tools/ralph-external/lib/worker-prompt.mjs';
 import { launchIsolatedWorker } from '../../../tools/ralph-external/lib/worker-isolation.mjs';
 import { workerResolutionFixture } from '../../fixtures/worker-resolution.js';
 import { fixtureJson } from '../mission-v1/worker-contract-fixtures.js';
@@ -228,7 +232,7 @@ function messages(plan: any): string {
 describe('Codex version-bound profile (B-OG-07)', () => {
   it('CX01 bounds compatible releases and pins the evidenced driver, template and health grammar; unknown controls stay unqualified', () => {
     const adapter = loadProviderModelCapabilities().providers.codex.workerHealthAdapter!;
-    expect(CODEX_SUPPORTED_VERSIONS).toEqual([VERSION]);
+    expect(CODEX_SUPPORTED_VERSIONS).toEqual([VERSION, '0.163.0']);
     expect(adapter).toMatchObject({ supportedVersions: '>=0.161.0 <0.200.0', adapterVersion: '1',
       runtimeDriver: 'installed:codex',
       catalogAdapter: { kind: 'file', locator: 'agentic/code/providers/model-catalog.v1.json' },
@@ -355,8 +359,8 @@ describe('T-OG-15 Codex direct command contract', () => {
     // The resolved plan carries no brief text either (paths and digests only).
     expect(JSON.stringify(plan)).not.toContain(MARKER);
     const quote = (value: string) => `'${value.replaceAll("'", "'\"'\"'")}'`;
-    expect(invocation.shellCommand).toBe(`cd ${quote(workdir)} && env -i PATH="\${PATH-}" AIWG_FAKE_WORKER_CONFIG="\${AIWG_FAKE_WORKER_CONFIG-}"`
-      + ` ${invocation.argv.map(quote).join(' ')} < ${quote(brief)} > ${quote(invocation.stdoutPath)} 2> ${quote(invocation.stderrPath)}`);
+    expect(shellCaptureBody(invocation)).toBe(`cd ${quote(workdir)} && env -i PATH="\${PATH-}" AIWG_FAKE_WORKER_CONFIG="\${AIWG_FAKE_WORKER_CONFIG-}"`
+      + ` ${workerMarkerShell(invocation)} ${invocation.argv.map(quote).join(' ')} < ${quote(`${invocation.finalPath}.worker-brief`)} > ${quote(invocation.stdoutPath)} 2> ${quote(invocation.stderrPath)}`);
     expect(invocation.shellCommand).not.toContain('< /dev/null');
     const { file, recordPath } = await fakeConfig(root, 'success');
     const result = await run('/bin/sh', ['-c', invocation.shellCommand!], { cwd: root,
@@ -365,14 +369,14 @@ describe('T-OG-15 Codex direct command contract', () => {
     const record = JSON.parse(await readFile(recordPath, 'utf8'));
     expect(record).toMatchObject({ noDaemon: true, ignoreUserConfig: true, model: MODEL, effort: 'medium',
       sandbox: 'workspace-write', approval: 'never', workdir, skipGitRepoCheck: true, jsonStream: true, cwd: workdir,
-      outputFile: `${invocation.finalPath}.last-message`, stdinEof: true, stdinBytes: Buffer.byteLength(payload), promptViaStdin: true });
-    expect(record.prompt).toBe(payload);
+      outputFile: `${invocation.finalPath}.last-message`, stdinEof: true, stdinBytes: workerPromptBrief(payload, invocation.finalPath!).byteLength, promptViaStdin: true });
+    expect(record.prompt).toBe(workerPromptBrief(payload, invocation.finalPath!).toString());
     expect(record.argv).toEqual(invocation.argv.slice(2));
     expect(JSON.stringify(record.argv)).not.toContain(MARKER);
-    expect(record.envNames.filter((name: string) => !['PWD', 'SHLVL', '_'].includes(name))).toEqual(['AIWG_FAKE_WORKER_CONFIG', 'PATH']);
+    expect(record.envNames.filter((name: string) => !['PWD', 'SHLVL', '_'].includes(name))).toEqual(['AIWG_FAKE_WORKER_CONFIG', ...workerMarkerNames, 'PATH']);
     expect(existsSync(path.join(root, 'injected'))).toBe(false);
     const final = owner.parseOutput(await readFile(`${invocation.finalPath}.last-message`, 'utf8'));
-    expect(final).toEqual({ response: `synthetic reply (${payload.length} chars)` });
+    expect(final).toEqual({ response: `synthetic reply (${workerPromptBrief(payload, invocation.finalPath!).toString().length} chars)` });
     const events = (await readFile(invocation.stdoutPath, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
     expect(events.map(event => owner.observeHealthEvent(event, { kind: 'stdout', id: 'stdout', generation: 0, offset: 0 },
       { invocationId: 'cx02', sessionId: THREAD })?.kind ?? null))
@@ -504,8 +508,9 @@ describe('T-OG-15 Codex direct command contract', () => {
       expect(await readFile(path.join(runDir, name), 'utf8'), name).not.toContain(MARKER);
     }
     const record = JSON.parse(await readFile(recordPath, 'utf8'));
-    expect(record).toMatchObject({ stdinEof: true, stdinBytes: Buffer.byteLength(payload), cwd: workdir,
-      prompt: payload, promptViaStdin: true });
+    const prompt = workerPromptBrief(payload, plan.invocation!.finalPath!).toString();
+    expect(record).toMatchObject({ stdinEof: true, stdinBytes: Buffer.byteLength(prompt), cwd: workdir,
+      prompt, promptViaStdin: true });
   });
 
   it.each([

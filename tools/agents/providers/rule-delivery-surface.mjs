@@ -6,6 +6,7 @@ import { importImpl } from '../../_resolve-impl.mjs';
 import {
   addManagedMarker,
   contentHash,
+  extractFrameworkSlug,
   getFrameworksForMode,
   listMdFiles,
   replaceBoundRulesBlock,
@@ -13,11 +14,13 @@ import {
   ruleEnforcementLevel,
 } from './base.mjs';
 import { resolveDeliveryRuleBindings } from './rule-binding-targets.mjs';
+import { boundRuleAnchor, renderBoundRulesPointer } from './bound-rules-pointer.mjs';
 import { inlineStartup, nativePathLoader, ruleDirectory } from './rule-projection.mjs';
 
 export const { parseRuleFrontmatter, inferRuleActivation, readCoreBody, validateCoreSet, formatRuleFrontmatterError } = await importImpl(import.meta.url, 'rules/activation.mjs');
 export const { resolveDeployVersion } = await importImpl(import.meta.url, 'providers/deploy-version.mjs');
 export const { trackTemporaryDirectory } = await importImpl(import.meta.url, 'utils/temporary-directory.js');
+const { outputDigest } = await importImpl(import.meta.url, 'providers/deployment-ownership.mjs');
 export const { loadRulePinConfigs, installedRuleCapabilities, resolveRulePins } = await importImpl(import.meta.url, 'rules/pins.mjs');
 export const { guardRulesInlineBudget } = await importImpl(import.meta.url, 'rules/inline-budget.mjs');
 export const { userConfigFile } = await importImpl(import.meta.url, 'config/user-config-dir.mjs');
@@ -114,11 +117,12 @@ export function collectDeploymentRuleSources(opts) {
   };
   for (const bundle of bundles.filter(b => b.manifest.core && b.manifest.autoInstall)) select(bundle.id);
   for (const name of names.filter(name => name !== 'all')) select(name);
+  const kernelOnly = opts.kernelOnly && !(opts.discoveryOnly && (opts.bundleOnly || (opts.ruleSelectionMode || opts.mode) !== 'all'));
   const invoked = bundles.find(bundle => path.resolve(bundle.root) === path.resolve(opts.srcRoot));
-  if (invoked && !opts.kernelOnly) select(invoked.id);
+  if (invoked && !kernelOnly) select(invoked.id);
   // Include the invocation being installed before its config entry is saved.
-  if (!opts.kernelOnly) for (const framework of getFrameworksForMode(opts.srcRoot, opts.mode === 'all' && names.length ? 'general' : opts.mode)) select(framework.id);
-  const roots = [...(!invoked || !opts.kernelOnly ? [opts.srcRoot] : []), ...(opts.additionalSources || []), ...[...selected].map(bundle => bundle.root)];
+  if (!kernelOnly) for (const framework of getFrameworksForMode(opts.srcRoot, opts.mode === 'all' && names.length ? 'general' : opts.mode)) select(framework.id);
+  const roots = [...(!invoked || !kernelOnly ? [opts.srcRoot] : []), ...(opts.additionalSources || []), ...[...selected].map(bundle => bundle.root)];
   for (const entry of Object.values(installed)) if (entry?.localPath) roots.push(path.resolve(opts.target, entry.localPath));
   const files = roots.flatMap(root => listMdFiles(path.join(root, 'rules'))).filter(file => !structural(file));
   const behaviors = roots.flatMap(root => walk(path.join(root, 'behaviors')).filter(file => path.basename(file) === 'BEHAVIOR.md'));
@@ -180,12 +184,30 @@ export function put(file, content) { fs.mkdirSync(path.dirname(file), { recursiv
 
 /** External helpers also project skills/flows. Inject into their body, never descriptions. */
 export function finishBindings(opts, provider) {
+  const putOwned = (file, content) => { put(file, content); opts.writtenFiles?.push(file); };
+  const corpus = opts.srcRoot && (resolveAiwgRoot(opts.srcRoot) || opts.srcRoot);
+  const frameworks = corpus ? getFrameworksForMode(corpus, 'all') : [];
+  const knownFrameworks = new Set(frameworks.map(framework => framework.id));
+  const installed = Object.keys(opts.config?.installed || opts.pinConfigs?.project?.installed || {});
+  const invoked = opts.srcRoot ? getFrameworksForMode(opts.srcRoot,
+    opts.mode === 'all' && installed.length ? 'general' : opts.mode) : [];
+  const selectedFrameworks = new Set([
+    ...invoked,
+    ...installed.filter(name => name !== 'all').flatMap(name => corpus ? getFrameworksForMode(corpus, name) : []),
+    ...frameworks.filter(framework => [opts.srcRoot, ...(opts.additionalSources || [])].filter(Boolean)
+      .some(source => path.resolve(framework.path) === path.resolve(source)) || (framework.manifest.core && framework.manifest.autoInstall)),
+  ].map(framework => framework.id));
+  // Selected dependency rules also identify frameworks reached through addons.
+  for (const rule of opts.ruleDelivery.rules || []) {
+    const owner = rule.file && extractFrameworkSlug(rule.file);
+    if (knownFrameworks.has(owner)) selectedFrameworks.add(owner);
+  }
   const roots = [opts.target, opts.deploymentHome,
     ...[opts.kernelSkillsPath, opts.activeWorkspace, ...Object.values(provider.paths)].filter(p => p && path.isAbsolute(p))];
   const files = [...new Set(roots.flatMap(walk))];
-  const indexRel = provider.name === 'copilot' ? '.github/RULES-BOUND.md' : `.${provider.name}/RULES-BOUND.md`;
+  const indexRel = provider.name === 'copilot' ? '.github/RULES-BOUND.md' : provider.name === 'flue' ? '.agents/.aiwg/RULES-BOUND.md' : `.${provider.name}/RULES-BOUND.md`;
   const indexFile = path.join(opts.target, indexRel);
-  const anchor = target => `${target.type}-${target.name}`.toLowerCase().replace(/[^a-z0-9_-]/g, '-');
+  const anchor = boundRuleAnchor;
   const sections = new Map();
   const targetsBySource = new Map();
   for (const target of opts.ruleDelivery.targets) {
@@ -200,7 +222,30 @@ export function finishBindings(opts, provider) {
     const name = skill ? path.basename(path.dirname(file)) : path.basename(file).replace(/\.(md|toml)$/, '');
     const sidecarPath = path.join(skill ? path.dirname(file) : path.dirname(file), '.aiwg-manifest.json');
     const sidecar = fs.existsSync(sidecarPath) ? JSON.parse(read(sidecarPath)) : null;
-    const source = sidecar?.skillSource ? path.join(sidecar.skillSource, 'SKILL.md') : sidecar?.managed?.[path.basename(file)]?.sourcePath;
+    const record = sidecar?.managed?.[path.basename(file)];
+    const priorBytes = opts.ownershipBefore?.get(file);
+    const priorSidecar = opts.ownershipBefore?.get(sidecarPath);
+    const prior = priorSidecar && JSON.parse(priorSidecar.toString()).managed?.[path.basename(file)];
+    // Check the pre-deploy claim too: a helper may have rewritten its sidecar
+    // or overwritten an edit that preservation will restore after binding.
+    // Snapshot entries may be digests rather than bytes (#3846).
+    const contentDigest = `sha256:${contentHash(content)}`;
+    const editedBefore = prior && priorBytes && prior.hash !== outputDigest(priorBytes);
+    const emitted = opts.ownershipBefore && (!priorBytes || outputDigest(priorBytes) !== contentDigest);
+    const editedNow = (record || provider.name === 'flue') && record?.hash !== contentDigest;
+    if (editedBefore || !emitted && editedNow) {
+      console.warn(`${provider.name}: keeping operator-edited binding target ${opts.logicalOutputPath?.(file) || file}`);
+      continue;
+    }
+    // Wrapper source identity is ownership metadata. Preserve the legacy
+    // flow-only name lookup instead of selecting new skill binding targets.
+    const wrapper = !skill && sidecar?.managed?.[path.basename(file)]?.kind === 'skill-command';
+    const wrapperOwner = sidecar?.managed?.[path.basename(file)]?.frameworkSlug
+      || extractFrameworkSlug(sidecar?.managed?.[path.basename(file)]?.sourcePath || '');
+    // Shared command surfaces can contain a framework's late wrappers before
+    // that framework is selected. Do not activate its bindings on redeploy.
+    if (wrapper && knownFrameworks.has(wrapperOwner) && !selectedFrameworks.has(wrapperOwner)) continue;
+    const source = wrapper ? undefined : sidecar?.skillSource ? path.join(sidecar.skillSource, 'SKILL.md') : sidecar?.managed?.[path.basename(file)]?.sourcePath;
     const flowSource = opts.flowSkillSources?.get(file);
     const targets = [...(flowSource ? targetsBySource.get(flowSource) || [] : []),
       ...(source ? targetsBySource.get(path.resolve(source)) || [] : opts.ruleDelivery.targets.filter(target =>
@@ -216,26 +261,25 @@ export function finishBindings(opts, provider) {
         const bound = opts.ruleDelivery.bindings.get(target.source) || [];
         const unique = [...new Map(bound.map(rule => [rule.name, rule])).values()].sort((a, b) => a.name.localeCompare(b.name));
         if (unique.length) sections.set(anchor(target), `## ${anchor(target)}\n\n` + unique.map(rule =>
-          `- ${rule.name} — ${rule.summary} Fetch and follow: \`aiwg show rule ${rule.name} --body\`.`).join('\n'));
+          `- ${rule.name} — ${rule.summary} Fetch when a task or discovered component needs it: \`aiwg show rule ${rule.name} --body\`.`).join('\n'));
       }
       // Skills must carry exact fetch commands themselves: a section pointer
       // alone loses the invocation contract in clean installs (#3473).
       const fetch = skill ? [...new Map(rules.map(rule => [rule.name, rule])).values()]
         .sort((a, b) => a.name.localeCompare(b.name))
         .map(rule => `${rule.summary}\nFetch and follow before governed work: \`aiwg show rule ${rule.name} --body\`.`).join('\n') : '';
-      return `${clean}${clean.endsWith('\n') ? '' : '\n'}\n<!-- AIWG:bound-rules:start -->\nRead and follow before governed work: ${identities.map(target =>
-        `\`${indexRel}#${anchor(target)}\``).join('; ')}.\n${fetch ? fetch + '\n' : ''}<!-- AIWG:bound-rules:end -->\n`;
+      return renderBoundRulesPointer(body, identities, indexRel, { fetch, compact: provider.name === 'codex' && !skill });
     };
     if (file.endsWith('.toml')) content = content.replace(/^developer_instructions = (".*")$/m, (_, value) => `developer_instructions = ${JSON.stringify(pointer(JSON.parse(value)))}`);
     else content = pointer(content);
-    put(file, content);
+    putOwned(file, content);
     // Keep deployment hashes honest after projection by external helpers.
     if (sidecar?.managed?.[path.basename(file)]) {
       sidecar.managed[path.basename(file)].hash = `sha256:${contentHash(content)}`;
-      put(sidecarPath, `${JSON.stringify(sidecar, null, 2)}\n`);
+      putOwned(sidecarPath, `${JSON.stringify(sidecar, null, 2)}\n`);
     }
   }
-  if (sections.size) put(indexFile, managed('# Bound rules\n\nFetch and follow every full rule in the invoked artifact’s section before governed work.\n\n' +
+  if (sections.size) putOwned(indexFile, managed('# Bound rules\n\nFetch and follow every full rule in the invoked artifact’s section before governed work.\n\n' +
     [...sections.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, section]) => section).join('\n\n') + '\n', opts));
   else if (/aiwg:managed/.test(read(indexFile))) fs.rmSync(indexFile);
 
@@ -244,13 +288,15 @@ export function finishBindings(opts, provider) {
 /** Bindings annotate the selected deployment; they do not select standard skills
  * (ADR lines 102–108). Flow projections follow the same opt-in and tier routing. */
 export function projectBoundFlowSkills(opts, provider, selected) {
+  if (provider.name === 'flue') return; // Flue deploys authored bundle skills; command projections remain index-only.
   opts.flowSkillSources = new Map();
   if (opts.rulesOnly || opts.commandsOnly || !(opts.deploySkills || opts.skillsOnly)) return;
   const kernel = path.isAbsolute(provider.kernelSkillsPath || '') ? opts.kernelSkillsPath
     : path.join(opts.target, provider.kernelSkillsPath || `.${provider.name}/skills`);
   // Codex's opt-in standard tier shares the native skills directory.
-  const standard = provider.name === 'codex' ? kernel : path.isAbsolute(provider.paths.skills)
-    ? provider.paths.skills : path.join(opts.target, provider.paths.skills);
+  const standardPath = provider.standardSkillsPath || provider.paths.skills;
+  const standard = provider.name === 'codex' ? kernel : path.isAbsolute(standardPath)
+    ? standardPath : path.join(opts.target, standardPath);
   const flows = opts.ruleDelivery.targets.filter(entry => entry.type === 'flow' && selected(entry));
   const sources = new Set(flows.map(entry => entry.source));
   for (const root of new Set([kernel, standard])) {
@@ -270,6 +316,7 @@ export function projectBoundFlowSkills(opts, provider, selected) {
       const stale = receipt?.flowSource && (opts.copyStandardSkills !== true
         || !sources.has(receipt.flowSource) || root !== standard);
       if (!legacy && !stale) continue;
+      if (opts.copyMode ?? opts.copyStandardSkills) continue;
       fs.rmSync(file, { force: true });
       if (receipt?.flowSource) {
         fs.rmSync(receiptFile, { force: true });
@@ -293,9 +340,11 @@ export function projectBoundFlowSkills(opts, provider, selected) {
       const projected = provider.transformSkillMd ? provider.transformSkillMd(markdown, opts) : markdown;
       const content = managed(replaceBoundRulesBlock(projected, opts.ruleDelivery.bindings.get(entry.source)), opts);
       put(file, content);
-      put(path.join(dir, '.aiwg-managed'), 'true\n');
+      put(path.join(dir, '.aiwg-managed'), 'aiwg\n');
+      const frameworkSlug = extractFrameworkSlug(opts.logicalInputPath?.(entry.source) || entry.source);
       put(receiptFile, `${JSON.stringify({ flowSource: entry.source,
-        managed: { 'SKILL.md': { sourcePath: entry.source, hash: `sha256:${contentHash(content)}` } } }, null, 2)}\n`);
+        managed: { 'SKILL.md': { sourcePath: entry.source, source: opts.deploySource || 'bundled',
+          ...(frameworkSlug ? { frameworkSlug } : {}), hash: `sha256:${contentHash(content)}` } } }, null, 2)}\n`);
     }
     opts.flowSkillSources.set(file, entry.source);
     if (['warp', 'hermes'].includes(provider.name)) opts.definitionRoutes.push(`${name}: ${file}`);
@@ -312,7 +361,7 @@ export function warpRuleContent(content) {
 }
 
 export function startupFiles(opts, provider) {
-  const bridgeNames = { claude: ['CLAUDE.md'], cursor: ['AGENTS.md'], codex: ['AGENTS.md'], hermes: ['AGENTS.md', '.hermes.md'], pi: ['AGENTS.md'], warp: ['WARP.md'], openclaw: [] };
+  const bridgeNames = { claude: ['CLAUDE.md'], cursor: ['AGENTS.md'], codex: ['AGENTS.md'], hermes: ['AGENTS.md', '.hermes.md'], pi: ['AGENTS.md'], warp: ['WARP.md'], openclaw: ['AGENTS.md'] };
   const paths = ['AIWG.md', 'WORKSPACE.md', ...(bridgeNames[provider.name] || ['AGENTS.md']), inlineStartup[provider.name]].filter(Boolean).map(name => path.join(opts.target, name));
   if (opts.activeWorkspace) paths.push(path.join(opts.activeWorkspace, 'AGENTS.md'));
   {
@@ -329,7 +378,7 @@ export function startupFiles(opts, provider) {
     // Count managed rule sections while preserving historical accounting for
     // operator aggregates; discrete hook-reached rule files are counted above.
     if ((provider.name === 'warp' && path.basename(file) === 'WARP.md')
-      || (provider.name === 'windsurf' && file === path.join(opts.target, 'AGENTS.md'))) content = warpRuleContent(content);
+      || (provider.name === 'devin' && file === path.join(opts.target, 'AGENTS.md'))) content = warpRuleContent(content);
     return { path: file, content };
   });
 }

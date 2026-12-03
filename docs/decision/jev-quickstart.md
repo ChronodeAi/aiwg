@@ -55,12 +55,55 @@ Token lookup order when running `ask`:
 
 1. env `JEV_API_KEY`,
 2. env `AIWG_DECISION_JEV_API_KEY`,
-3. the user credential file
+3. an OpenBao reference in project or user `decision.jev.credential` (project wins),
+4. the user credential file
    `${XDG_CONFIG_HOME:-~/.config}/aiwg/credentials/jev.json`
    (`{"token":"...","region":"us","endpoint"?:...}`, mode 0600, parent dir
    0700). Runtime uses the shared private-file checks: files owned by another
    user, group/other access, symlinks, nonregular files, and multiple hard links
    are refused. Existing JSON records, including optional `enabled`, remain valid.
+
+For a reference-only setup, add this to project `.aiwg/aiwg.config`, or the
+equivalent nested mapping in user `config.yaml`:
+
+```json
+{
+  "decision": {
+    "enabled": true,
+    "jev": {
+      "credential": {
+        "source": "openbao",
+        "addr": "https://bao.example.internal:8200",
+        "path": "kv_internal/data/typesafe/jev/api-key",
+        "field": "token",
+        "auth": { "method": "approle", "role": "aiwg-jev-reader" }
+      }
+    }
+  }
+}
+```
+
+Persist `addr` as the OpenBao HTTPS origin so workers need no OpenBao environment
+variables. A host `BAO_ADDR` overrides it. `BAO_CACERT` may name an additional
+trusted CA file; TLS verification cannot be disabled. Provision the
+AppRole IDs using the host native secret service (the same store API as effect
+keys), service `aiwg.openbao`, accounts
+`https://bao.example.internal:8200/aiwg-jev-reader:role-id` and
+`https://bao.example.internal:8200/aiwg-jev-reader:secret-id`. Account prefixes
+use the normalized origin (omit the default HTTPS port 443). Scoping IDs to
+the origin prevents a project reference from sending another host's AppRole
+IDs to a different server. Values never belong in the project configuration.
+The reader role needs exact-path KV v2 read access to the configured secret.
+
+Runtime logs in, reads that field, revokes its temporary OpenBao token, and
+caches the Jev key only in process memory. It never exports the key into child
+environments. CLI ask, MCP ask, and shared flow/mission offload checkpoints use
+this lookup. `aiwg doctor --decision-offload` reports `source: openbao` and the
+path without resolving the reference or probing either service. An unavailable
+reference returns `fallback: llm`, `reason: credential-unavailable`; it does not
+silently use a stale credential file. Set `decision.enabled` explicitly for
+reference-based use. To retire an existing `jev.json`, verify the reference
+first and remove the file yourself; this release provides no automatic migration.
 
 `setup` prints `aiwg-decision-jev-setup/v1` JSON:
 `{ configured, credentialSource: "file"|"env", region, verified?, model?,
@@ -92,6 +135,11 @@ usage. Without `--token-stdin`, `setup` uses the env token if one is present
 and otherwise exits 2 with instructions.
 
 ## 4. Ask
+
+Confidence does not transfer across wording; do not use it as a calibrated
+probability of correctness. The default threshold of 0.8
+is a routing policy, not a correctness guarantee; see the
+[wording-shift caveat and threshold decision](jev-confidence-wording-shift.md).
 
 ```
 aiwg decision ask --question "<q>" (--yes-no | --choices a,b,c | --scale 1-5)
@@ -266,11 +314,18 @@ recorded**; those are rejected with exit 2 (CLI) before any Jev call.
 **Trust boundary.** The ledger defends against accidental hazards — a stray
 symlink, a pre-planted hard link, loose permissions, a previous crash's
 partial write — under the assumption that the artifact root is owned and
-written by the *same local user* running `aiwg`. It is not a defense against
+written by the *same local user* running `aiwg`, or by its workspace group in
+a setgid directory that grants others no access. It is not a defense against
 a hostile process already running as that user. An existing file or directory
 that fails a safety check is **never modified** (no chmod, no truncation) —
 recording is skipped and reported once. Appenders, rotation and readers share
-a cross-process lock. Use `decision rotate` to archive older records;
+a cross-process lock. CLI `ask --json` includes `ledgerRecorded: true` after a
+successful append and `null` when recording could not be confirmed (including
+timeout). MCP output is unchanged. `doctor --decision-offload` and `status --probe`
+report journal permissions. `aiwg doctor --decision-offload --fix` explicitly
+repairs unsafe journal modes and collapsed group masks on known non-secret config,
+baseline, receipt, transcript and journal outputs; credential/key stores stay private.
+Use `decision rotate` to archive older records;
 `history`/`stats` tolerate a missing file (empty result).
 
 A ledger write failure, a slow/unavailable attribution lookup, or anything
@@ -388,9 +443,12 @@ beneath the artifact root resolved by `aiwg artifacts path`. `--to` accepts
 an artifact-relative or absolute `.jsonl` filename **within that same archive
 subtree**. Paths outside the resolved root or archive subtree, symlinked directories,
 and existing destination files are refused. New archive directories use
-`0700`, files use `0600`; existing decision archive directories must be private and
-owned by the current user. The shared `archive/` parent may be readable but
-must not be writable by other users. Ledger file safety checks also apply when reading
+`0700`, files use `0600` in private workspaces. In a setgid workspace closed to
+others, new non-secret directories/files request `0770`/`0660`, letting the default
+ACL and umask restrict them; replacement files retain the original mode via chmod.
+Group access is accepted only when the gid matches the workspace. Detection uses
+filesystem stat calls only. The shared `archive/` parent may be readable; group
+writes require this same shared-workspace policy. Ledger file safety checks also apply when reading
 archives. External artifact roots remain external; there is no local fallback.
 
 Appenders, rotation, and readers share `decision/ledger.lock` using the

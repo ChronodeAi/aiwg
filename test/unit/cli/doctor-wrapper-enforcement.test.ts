@@ -38,6 +38,20 @@ beforeEach(async () => {
 afterEach(async () => { vi.unstubAllEnvs(); await rm(root, { recursive: true, force: true }); });
 
 describe('offline doctor wrapper checks', () => {
+  it('recognizes the single Muse catalog model elected in native settings without changing other pins (#4325)', async () => {
+    const claude = path.join(projectDir, `.claude/agents/${wrapper}.md`);
+    const codex = path.join(projectDir, `.codex/agents/${wrapper}.toml`);
+    await put(claude, '---\nmodel: sonnet\neffort: medium\n---\n');
+    await put(codex, 'model = "gpt-6-luna"\nmodel_reasoning_effort = "low"\n');
+    const before = await collect(['claude', 'codex']);
+    await put(path.join(root, 'xdg/muse/settings.json'), '{"model":"muse-spark-1.3","contributor_mode_enabled":false}');
+    const after = await collect(['muse', 'claude', 'codex']);
+    expect(after.filter((c: any) => c.provider === 'muse' && c.id)).toEqual([]);
+    expect(after.filter((c: any) => c.provider !== 'muse')).toEqual(before);
+    expect(await readFile(claude, 'utf8')).toBe('---\nmodel: sonnet\neffort: medium\n---\n');
+    expect(await readFile(codex, 'utf8')).toBe('model = "gpt-6-luna"\nmodel_reasoning_effort = "low"\n');
+  });
+
   it.each(cases)('reports $name and leaves fixture settings/wrappers byte-identical', async fixture => {
     const ext = fixture.provider === 'codex' ? 'toml' : 'md';
     const artifact = path.join(projectDir, `.${fixture.provider}/agents/${wrapper}.${ext}`);
@@ -63,10 +77,10 @@ describe('offline doctor wrapper checks', () => {
   });
 
   it('reports all configured providers, including those without deployed wrappers', async () => {
-    const checks = await collect(['codex', 'hermes', 'muse', 'windsurf']);
-    expect(checks.filter((c: any) => c.status === 'info' && !c.wrapper).map((c: any) => c.provider)).toEqual(['codex', 'hermes', 'muse', 'windsurf']);
+    const checks = await collect(['codex', 'hermes', 'muse', 'devin']);
+    expect(checks.filter((c: any) => c.status === 'info' && !c.wrapper).map((c: any) => c.provider)).toEqual(['codex', 'hermes', 'muse', 'devin']);
     expect(checks.find((c: any) => c.provider === 'hermes').message).toContain('): global-only;');
-    expect(checks.find((c: any) => c.provider === 'windsurf').message).toContain('): inherited;');
+    expect(checks.find((c: any) => c.provider === 'devin').message).toContain('): inherited;');
   });
 
   it.each([
@@ -74,14 +88,18 @@ describe('offline doctor wrapper checks', () => {
     ['warp', '--model', 'effort: unavailable'],
     ['muse', '--model', '--reasoning-effort'],
     ['grokbot', 'model: unavailable', 'effort: unavailable'],
-  ])('names global native controls in %s remediation', async (provider, model, effort) => {
+  ])('reports global native controls once without speculative %s wrapper warnings', async (provider, model, effort) => {
     const checks = await collect([provider]);
-    const risks = checks.filter((c: any) => c.id);
-    expect(risks.length).toBeGreaterThan(0);
-    for (const risk of risks) {
-      expect(risk.message).toContain(model);
-      expect(risk.message).toContain(effort);
-    }
+    expect(checks.filter((c: any) => c.id)).toEqual([]);
+    const summary = checks.find((c: any) => !c.wrapper && c.status === 'info');
+    expect(summary.message).toContain(model);
+    expect(summary.message).toContain(effort);
+  });
+
+  it('still warns about an explicit unresolved global setting', async () => {
+    await put(path.join(root, '.hermes/config.yaml'), 'delegation:\n  model: auto\n');
+    expect((await collect(['hermes'])).filter((c: any) => c.id))
+      .toHaveLength(5);
   });
 
   it('flags shared flagship inheritance for each Hermes wrapper without standalone files', async () => {

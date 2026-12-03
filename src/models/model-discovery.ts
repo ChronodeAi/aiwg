@@ -10,8 +10,9 @@ import { constants } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { stripVTControlCharacters } from 'node:util';
 import type { ProviderInventory } from '../providers/provider-inventory.js';
+import { mergeLocalEndpointCatalog, usesVendorDiscovery, hasOnlyLocalModelSources } from './local-endpoint-models.js';
 
-export type ModelCatalogSource = 'native' | 'remote' | 'cache' | 'static';
+export type ModelCatalogSource = 'native' | 'remote' | 'cache' | 'static' | 'local-endpoint';
 
 export interface ProviderDiscoveryDecision {
   provider: string;
@@ -45,16 +46,16 @@ export const PROVIDER_DISCOVERY_DECISIONS: Record<string, ProviderDiscoveryDecis
   },
   cursor: {
     provider: 'cursor',
-    status: 'unsupported',
-    interface: null,
-    reason: 'Cursor CLI exposes editor and agent launch controls but no documented machine-readable model enumeration surface.',
+    status: 'native',
+    interface: 'cursor-agent --list-models',
+    reason: 'The read-only account list reports exact Cursor selectors; automatic selectors are observed but unavailable for workers.',
     documentation: 'https://docs.cursor.com/en/cli/reference/parameters',
   },
   factory: {
     provider: 'factory',
-    status: 'unsupported',
-    interface: null,
-    reason: 'Droid exposes model selection through policy and interactive surfaces, but no documented non-interactive model-list command.',
+    status: 'native',
+    interface: 'bounded customModels fields from ~/.factory/settings.json; droid --version',
+    reason: 'Configured BYOK custom selectors are observable locally; built-in plan models have no documented non-interactive model-list command and stay static.',
     documentation: 'https://docs.factory.ai/cli/configuration/models',
   },
   grokbot: {
@@ -130,11 +131,11 @@ export const PROVIDER_DISCOVERY_DECISIONS: Record<string, ProviderDiscoveryDecis
     reason: 'Warp model choice is profile-managed and no documented CLI command enumerates account-available models.',
     documentation: 'https://docs.warp.dev/agent-platform/agent/using-agents',
   },
-  windsurf: {
-    provider: 'windsurf',
+  devin: {
+    provider: 'devin',
     status: 'unsupported',
     interface: null,
-    reason: 'The Windsurf/Devin desktop CLI exposes editor controls but no documented machine-readable model-list command.',
+    reason: 'The Devin Desktop CLI exposes editor controls but no documented machine-readable model-list command.',
     documentation: 'https://docs.windsurf.com/windsurf/getting-started',
   },
 };
@@ -217,6 +218,7 @@ export interface DynamicModelCatalog {
 }
 
 export interface ModelDiscoveryOptions {
+  parallelism?: import('../config/worker-parallelism.js').WorkerParallelism;
   aiwgRoot: string;
   inventory: ProviderInventory;
   homeDir?: string;
@@ -729,7 +731,7 @@ export async function resolveDynamicModelCatalog(
     && (!options.muse?.accountBinding || cached.discovery?.providers.muse?.accountBinding === options.muse.accountBinding)
     && isFresh(cached, now, options.ttlMs ?? DEFAULT_TTL_MS, signature)
   ) {
-    return {
+    return mergeLocalEndpointCatalog({
       ...cached,
       discovery: cached.discovery
         ? {
@@ -740,11 +742,11 @@ export async function resolveDynamicModelCatalog(
             : cached.discovery.source,
         }
         : undefined,
-    };
+    }, options, cached);
   }
 
   if (!options.allowNetwork && !options.nativeDiscoverers) {
-    return {
+    return mergeLocalEndpointCatalog({
       ...staticCatalog,
       discovery: {
         source: 'static',
@@ -753,10 +755,10 @@ export async function resolveDynamicModelCatalog(
         providers: {},
         ...(staticCatalog.discovery?.instances ? { instances: staticCatalog.discovery.instances } : {}),
       },
-    };
+    }, options, cached);
   }
 
-  const remoteUrl = options.remoteUrl ?? process.env.AIWG_MODEL_CATALOG_URL;
+  const remoteUrl = hasOnlyLocalModelSources(options) ? undefined : options.remoteUrl ?? process.env.AIWG_MODEL_CATALOG_URL;
   let catalog = staticCatalog;
   let source: ModelCatalogSource = 'static';
   let remoteError: string | undefined;
@@ -784,9 +786,12 @@ export async function resolveDynamicModelCatalog(
     codex: () => discoverCodexDebugModels(options.codex?.command ?? 'codex', options.runner, {
       accountBinding: options.codex?.accountBinding, now: options.now,
     }),
-    muse: () => discoverMuseCatalogModels({
-      ...options.muse, catalogDir: options.muse?.catalogDir ?? join(homeDir, MUSE_CATALOG_DIR), now: options.now,
-    }),
+    muse: async () => (await import('./muse-models.js')).discoverProjectMuseModels(options),
+    cursor: async () => (await import('./cursor-models.js')).discoverProjectCursorModels(options),
+    factory: async () => {
+      const { discoverProjectFactoryModels } = await import('./factory-models.js');
+      return discoverProjectFactoryModels(options.inventory.projectDir, { homeDir, runner: options.runner, now: options.now });
+    },
     opencode: () => discoverOpenCodeModels(),
     openclaw: () => discoverOpenClawModels(),
     pi: () => discoverPiModels(),
@@ -798,6 +803,7 @@ export async function resolveDynamicModelCatalog(
   };
   const providerDiscovery: Record<string, ProviderModelDiscovery> = {};
   for (const provider of available) {
+    if (!usesVendorDiscovery(provider, options)) continue;
     const discoverer = nativeDiscoverers[provider];
     if (discoverer) {
       try {
@@ -893,6 +899,7 @@ export async function resolveDynamicModelCatalog(
   for (const entry of Object.values(providerDiscovery)) {
     resolved = recordAccountInstance(resolved, discoveryInstanceId(entry), entry);
   }
+  resolved = await mergeLocalEndpointCatalog(resolved, options, cached);
   await atomicWrite(cacheFile, `${JSON.stringify(resolved, null, 2)}\n`);
   return resolved;
 }

@@ -1,12 +1,18 @@
 // Report offline worker health and declared conductor input protection, without launching tools.
 import path from 'node:path';
 import { importImpl } from '../_resolve-impl.mjs';
-import { collectWrapperEnforcement } from './doctor-wrapper-enforcement.mjs';
+import { collectDoctorModelChecks as collectWrapperEnforcement } from './doctor-delegation-inheritance.mjs';
 import { wrapperTextFindings } from './doctor-wrapper-text.mjs';
 
 export async function checkWorkerHealthReadiness({ config, configFailed, AIWG_ROOT, cwd, check }) {
   for (const finding of wrapperTextFindings(await collectWrapperEnforcement({ projectDir: cwd, config, packageRoot: AIWG_ROOT }))) {
     check(finding.name, finding.status, finding.message);
+  }
+  if (!configFailed && config?.parallelism) {
+    const { collectWorkerPolicyDiagnostics } = await import('./doctor-worker-policy.mjs');
+    for (const diagnostic of await collectWorkerPolicyDiagnostics(cwd, config, { requiredRoles: false })) {
+      check('Worker Policy', 'warn', `${diagnostic.code} ${diagnostic.pointer}: ${diagnostic.message}`);
+    }
   }
   const { validateParallelismConfig } = await importImpl(import.meta.url, 'config/aiwg-config.js');
   let workerSnapshotModels = null;
@@ -47,11 +53,13 @@ export async function checkWorkerHealthReadiness({ config, configFailed, AIWG_RO
         workerSnapshotCatalog = catalog;
         workerSnapshotDigests = loader.getInputDigests();
         workerSnapshotRegistry = registry;
-        // Catalog observations do not attest a current installation. This offline
-        // projection deliberately withholds bindings; models resolve rechecks them.
-        const report = diagnoseWorkerHealthReadiness({ config, models,
+        const { recordedWorkerHealthSnapshot } = await importImpl(import.meta.url, 'models/worker-health-snapshot.js');
+        const { readLiveHostResources } = await importImpl(import.meta.url, 'config/host-resource-runtime.mjs');
+        const snapshot = await recordedWorkerHealthSnapshot({ config, models,
           modelDigests: workerSnapshotDigests, catalog,
-          registry, installations: {} }, {
+          registry, installations: {}, hostResources: readLiveHostResources({ paths: [cwd], workspace: cwd,
+            groupNames: Object.keys(config.parallelism.groups ?? {}) }) }, cwd);
+        const report = diagnoseWorkerHealthReadiness(snapshot, {
           now: new Date().toISOString(),
           context: { estimator: 'doctor-offline-context-v1', briefTokens: 0,
             inputTokens: 0, toolOutputAllowance: 0, reservedOutput: 0 },
@@ -65,7 +73,7 @@ export async function checkWorkerHealthReadiness({ config, configFailed, AIWG_RO
         if (report.findings.length > 32) check('Worker Health', 'warn',
           `${report.findings.length - 32} additional findings; narrow role/group scope with aiwg models resolve`);
         check('Worker Health Qualification', 'info',
-          'offline doctor cannot authorize onboarding or launch; qualify the installation/profile, then use aiwg models resolve for the actual task');
+          'offline doctor projects recorded qualifications only and cannot authorize onboarding or launch; use aiwg models resolve to recheck the current installation and actual task');
       }
     }
   } catch {

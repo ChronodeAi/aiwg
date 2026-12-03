@@ -14,6 +14,23 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
+            "mode": {
+              "enum": ["default", "advisory", "off"],
+              "description": "Prompt delegation policy. Omission is advisory until the topology measurement gate passes. Off disables automatic delegation guidance, not explicit user requests."
+            },
+            "returnBudgetTokens": {
+              "type": "integer",
+              "minimum": 1,
+              "description": "Maximum condensed worker return tokens; omitted guidance uses 2000."
+            },
+            "strategy": {
+              "enum": ["cost-effective", "balanced", "quality"],
+              "description": "Rank eligible tuples by observed cost class ascending, configured order, or observed cost class descending. Ties retain configured order. When omitted, preserve legacy configured order."
+            },
+            "maxAutoTier": {
+              "enum": ["economy", "standard", "premium", "flagship", "max-quality"],
+              "description": "Highest automatic worker tier across roles when explicitly configured; omission adds no ceiling. Explicit user ceilings may only be narrowed by project configuration; premium confirmation and flagship election remain required."
+            },
             "roleGuidance": {
               "type": "object",
               "additionalProperties": {
@@ -52,6 +69,10 @@
                 "denySelfDelegation": {
                   "type": "boolean",
                   "default": true
+                },
+                "denyConductorWorkerExecution": {
+                  "type": "boolean",
+                  "default": false
                 },
                 "requireExactModel": {
                   "type": "boolean",
@@ -139,7 +160,7 @@
         },
         "tier": { "enum": ["economy", "standard", "premium", "flagship", "max-quality"] },
         "provider": {
-          "enum": ["claude", "codex", "copilot", "cursor", "factory", "grokbot", "hermes", "muse", "opencode", "openclaw", "openhuman", "warp", "windsurf"]
+          "enum": ["claude", "codex", "copilot", "cursor", "factory", "grokbot", "hermes", "muse", "opencode", "openclaw", "openhuman", "warp", "devin", "windsurf"]
         }
       }
     },

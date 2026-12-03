@@ -16,6 +16,10 @@ import {
 } from './workspace-context-shared.js';
 import { BOOTSTRAP_AUTHORITY_SIGNATURE, WORKSPACE_PRECEDENCE_SIGNATURE, WORKSPACE_PRECEDENCE_SUPERSEDED } from './workspace-document.js';
 import { configuredProviders } from './workspace-migration.js';
+import { diagnoseUserHookCommands } from '../../extensions/user-hook-diagnostics.js';
+import { diagnoseCodexHookTrust } from '../hook-bridge/codex-trust.js';
+import { diagnoseFactoryHookTrust } from '../hook-bridge/factory-trust.js';
+import { diagnoseHermesHookAcceptance } from '../hook-bridge/hermes-trust.js';
 
 import { maskCodeRegions } from './code-regions.js';
 export { maskCodeRegions } from './code-regions.js';
@@ -44,7 +48,41 @@ export async function workspaceLinkedFiles(projectPath: string): Promise<string[
 }
 
 export async function diagnoseWorkspaceContext(projectPath: string): Promise<WorkspaceContextDiagnostic[]> {
-  const diagnostics: WorkspaceContextDiagnostic[] = [];
+  const diagnostics: WorkspaceContextDiagnostic[] = await diagnoseUserHookCommands(projectPath);
+  const codexTrust = await diagnoseCodexHookTrust(projectPath);
+  if (codexTrust) diagnostics.push(codexTrust);
+  const factoryTrust = await diagnoseFactoryHookTrust(projectPath);
+  if (factoryTrust) diagnostics.push(factoryTrust);
+  const hermesAcceptance = await diagnoseHermesHookAcceptance();
+  if (hermesAcceptance) diagnostics.push(hermesAcceptance);
+  const root = path.resolve(projectPath);
+  const scopes = new Map<string, Promise<string | null>>();
+  // Ordinary subdirectories share root policy; repository/project markers start a separate scope.
+  function directoryScope(directory: string): Promise<string | null> {
+    if (directory === root || !directory.startsWith(`${root}${path.sep}`)) return Promise.resolve(null);
+    let scope = scopes.get(directory);
+    if (!scope) {
+      scope = (async () => {
+        const markers = await Promise.all(['.git', '.aiwg/aiwg.config'].map(async (marker) => {
+          try { await fs.stat(path.join(directory, marker)); return true; } catch { return false; }
+        }));
+        return markers.some(Boolean)
+          ? path.relative(root, directory).replace(/\\/g, '/')
+          : directoryScope(path.dirname(directory));
+      })();
+      scopes.set(directory, scope);
+    }
+    return scope;
+  }
+  async function reportSourceDiagnostic(diagnostic: WorkspaceContextDiagnostic, sources: string[]): Promise<void> {
+    const sourceScopes = await Promise.all(sources.map((source) => directoryScope(path.dirname(path.resolve(root, source)))));
+    const nestedOnly = sourceScopes.length > 0 && sourceScopes.every((scope) => scope !== null);
+    diagnostics.push(nestedOnly ? {
+      ...diagnostic,
+      severity: diagnostic.severity === 'error' ? 'warning' : diagnostic.severity,
+      message: `Advisory for nested project(s) ${[...new Set(sourceScopes)].join(', ')}: ${diagnostic.message}`,
+    } : diagnostic);
+  }
   const { existing, notes } = await readAiwgOperatorNotes(projectPath);
   if (existing !== null && existing !== notes) diagnostics.push({
     severity: 'warning', code: 'duplicate-generated-context', path: '.aiwg/AIWG.md',
@@ -55,7 +93,9 @@ export async function diagnoseWorkspaceContext(projectPath: string): Promise<Wor
     diagnostics.push({
       severity: 'info',
       code: 'context-walk-truncated',
-      message: 'Nested-instruction-file walk stopped early (depth/entry bound reached, or the root looks like $HOME or has no project markers); the context graph may be incomplete.',
+      message: `Nested-instruction-file walk stopped early: ${audit.contextWalkTruncations?.map((hit) =>
+        `${hit.bound}=${hit.limit} reached at ${hit.path}; busiest subtree ${hit.subtree} (${hit.visitedDirectories} visited directories)`
+      ).join('; ')}; the context graph may be incomplete.`,
     });
   }
   const workspacePath = path.join(projectPath, 'WORKSPACE.md');
@@ -87,28 +127,39 @@ export async function diagnoseWorkspaceContext(projectPath: string): Promise<Wor
     }
   }
   for (const conflict of audit.conflicts) {
-    diagnostics.push({ severity: 'error', code: 'directive-conflict', message: `Conflicting duplicate directive group '${conflict.key}' appears in ${conflict.sources.map((source) => source.path).join(', ')}.` });
+    await reportSourceDiagnostic({ severity: 'error', code: 'directive-conflict', message: `Conflicting duplicate directive group '${conflict.key}' appears in ${conflict.sources.map((source) => source.path).join(', ')}.` }, conflict.sources.map((source) => source.path));
   }
   // One diagnostic per source pair, not one per duplicated line: a shared
   // pointer stub otherwise reports every line as a separate policy conflict
   // and degrades the workspace over content that agrees with itself (#2558).
   const duplicatesByPair = new Map<string, number>();
   for (const overlap of audit.identical) {
-    const key = overlap.sources.join(', ');
-    duplicatesByPair.set(key, (duplicatesByPair.get(key) ?? 0) + overlap.directives.length);
+    // Shared boilerplate in independent repositories is outside a single load scope.
+    const byScope = new Map<string | null, string[]>();
+    for (const source of overlap.sources) {
+      const scope = await directoryScope(path.dirname(path.resolve(root, source)));
+      const paths = byScope.get(scope) ?? [];
+      paths.push(source);
+      byScope.set(scope, paths);
+    }
+    for (const paths of byScope.values()) {
+      if (paths.length < 2) continue;
+      const key = paths.join(', ');
+      duplicatesByPair.set(key, (duplicatesByPair.get(key) ?? 0) + overlap.directives.length);
+    }
   }
   const operatorBodies = new Map(audit.sources.map((source) => [source.path, source.operatorContent.trim()]));
   for (const [pair, count] of duplicatesByPair) {
     const paths = pair.split(', ');
     const bodies = paths.map((item) => operatorBodies.get(item) ?? '');
     const wholeFileDuplicate = bodies.every((body) => body.length > 0 && body === bodies[0]);
-    diagnostics.push({
+    await reportSourceDiagnostic({
       severity: wholeFileDuplicate ? 'info' : 'warning',
       code: 'duplicate-directive',
       message: wholeFileDuplicate
         ? `${pair} carry identical operator content (${count} directive(s)); keep one copy or accept the shared stub.`
         : `${count} identical directive(s) duplicated across ${pair}.`,
-    });
+    }, paths);
   }
   for (const source of audit.sources) {
     if (!source.path.replace(/\\/g, '/').includes('/context/providers/') || !source.operatorContent.trim()) continue;
@@ -120,7 +171,8 @@ export async function diagnoseWorkspaceContext(projectPath: string): Promise<Wor
     });
   }
   for (const finding of audit.sensitiveFindings) {
-    diagnostics.push({ severity: 'error', code: 'possible-secret', message: 'Possible credential value found in context; remove it.', path: finding.path });
+    const location = finding.line ? `${finding.path}:${finding.line}` : finding.path;
+    await reportSourceDiagnostic({ severity: 'error', code: 'possible-secret', message: `Possible credential value found in ${location}; remove it.`, path: finding.path }, [finding.path]);
   }
   // #2512 — "points at WORKSPACE.md" is not the same as "carries current policy".
   // Without this, a workspace generated before the precedence correction reads

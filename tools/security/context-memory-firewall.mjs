@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { assessThreat } from './threat-assessment.mjs';
 import { PROVIDERS, SUPPORTED_PROVIDERS } from './context-memory-providers.mjs';
 import { importImpl } from '../_resolve-impl.mjs';
+const { workspaceFileMode, preserveReplacementMode } = await importImpl(import.meta.url, 'storage/workspace-permissions.js');
 const { classifyContextMemory } = await importImpl(import.meta.url, 'memory/firewall-classification.mjs');
 
 export const CONTEXT_FIREWALL_SCHEMA = 'aiwg.context-memory-firewall/v1';
@@ -152,7 +153,7 @@ function choosePackagedSource(record, inventory) {
     const scoped = candidates.filter((candidate) => `/${candidate.path}`.includes(needle));
     if (scoped.length === 1) return scoped[0];
   }
-  const digestMatches = candidates.filter((candidate) => candidate.digest === record.digest);
+  const digestMatches = candidates.filter((candidate) => candidate.digest === (record.manifest?.sourceHash ?? record.digest));
   if (digestMatches.length > 0) return digestMatches.sort((a, b) => a.path.localeCompare(b.path))[0];
   return candidates.length === 1 ? candidates[0] : null;
 }
@@ -270,7 +271,7 @@ async function collectCandidates(rootDir, providers, baselinePath) {
 }
 
 async function manifestForCandidate(candidate) {
-  if (!['agent', 'rule'].includes(candidate.category)) return null;
+  if (!['agent', 'rule', 'skill'].includes(candidate.category)) return null;
   const managed = await loadDeploymentManifest(path.dirname(candidate.absolutePath));
   return managed[path.basename(candidate.absolutePath)] ?? null;
 }
@@ -350,7 +351,9 @@ async function inspectCandidate(candidate, context) {
   candidate.manifest = manifest;
   const managed = await isManaged(candidate, buffer, manifest);
   const packaged = choosePackagedSource(candidate, packageInventory);
-  const packagedDigestMatch = Boolean(packaged?.digest && packaged.digest === digest);
+  // Verify transformed bytes against their receipt and its original package source.
+  const packagedDigestMatch = Boolean(packaged?.digest && (packaged.digest === digest
+    || (manifest?.hash === digest && manifest.sourceHash === packaged.digest)));
   const threat = contentScan
     ? poisoningSummary(content, candidate, managed)
     : { poisoning: false, signals: [], severity: 'informational', action: 'proceed' };
@@ -407,7 +410,7 @@ export async function scanContextMemoryFirewall(options = {}) {
   const rootDir = path.resolve(options.rootDir ?? process.cwd());
   const packageRoot = path.resolve(options.packageRoot ?? rootDir);
   const providerInput = options.providers ?? (options.provider ? [options.provider] : null);
-  let providers = providerInput?.length ? [...new Set(providerInput)] : [];
+  let providers = providerInput?.length ? [...new Set(providerInput.map(provider => provider === 'windsurf' ? 'devin' : provider))] : [];
   if (!providers.length) {
     for (const [provider, config] of Object.entries(PROVIDERS)) {
       const paths = [
@@ -608,8 +611,9 @@ export async function writeReviewBaseline(result, outputPath) {
   try {
     await fs.writeFile(temporary, `${JSON.stringify(baseline, null, 2)}\n`, {
       flag: 'wx',
-      mode: 0o600,
+      mode: workspaceFileMode(absolute),
     });
+    await preserveReplacementMode(temporary, absolute);
     await fs.rename(temporary, absolute);
   } catch (error) {
     await fs.rm(temporary, { force: true });

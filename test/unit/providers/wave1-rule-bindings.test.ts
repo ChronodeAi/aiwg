@@ -108,6 +108,7 @@ describe('Wave 1 canonical rule delivery (#2941)', () => {
     // Build the framework index in this isolated HOME so the result does not depend on test order.
     const discoverEnv = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP,
       PATH: process.env.PATH, HOME: home, AIWG_ROOT: repo,
+      AIWG_ARTIFACTS_PATH: path.join(home, 'artifacts'),
       XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'),
       XDG_CACHE_HOME: path.join(home, '.cache'), XDG_STATE_HOME: path.join(home, '.local/state'),
       AIWG_NO_UPDATE_CHECK: '1', NO_UPDATE_NOTIFIER: '1', CI: '1' };
@@ -148,7 +149,7 @@ describe('Wave 1 canonical rule delivery (#2941)', () => {
     for (const { name, data } of rules) for (const [kind, ids] of Object.entries(data.bound_to) as Array<[string, string[]]>) {
       for (const id of ids) {
         const definitions = outputs.filter(file => file.includes(`/${kind}/`) &&
-          (kind === 'skills' ? file.endsWith(`/${id}/SKILL.md`) : new RegExp(`/${id}\\.(?:md|toml)$`).test(file)));
+          (kind === 'skills' ? file.endsWith(`/${provider === 'claude' && id === 'steward' ? 'aiwg-steward-routing' : id}/SKILL.md`) : new RegExp(`/${id}\\.(?:md|toml)$`).test(file)));
         expect(definitions.length, `${provider} ${kind}:${id}`).toBeGreaterThan(0);
         for (const file of definitions) {
           const content = read(file);

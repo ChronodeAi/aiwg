@@ -27,7 +27,7 @@ import { IterationAnalytics } from './iteration-analytics.mjs';
 import { EarlyStopping } from './early-stopping.mjs';
 import { CrossTaskLearner } from './cross-task-learner.mjs';
 import { watchWorkerStatus } from './process-monitor.mjs';
-import { parseWorkerLaunchArgs } from './lib/worker-launch-cli.mjs';
+import { confinedConductorLaunchRefusal, parseWorkerLaunchArgs, workerFinalFailureMessage } from './lib/worker-launch-cli.mjs';
 export { parseWorkerLaunchArgs } from './lib/worker-launch-cli.mjs';
 
 /** Strict status-only grammar, before provider probes and state constructors. */
@@ -128,12 +128,8 @@ function parseArgs(args) {
     objective: null,
     completionCriteria: null,
     maxIterations: 5,
-    // #1450 P0: explicit pinned ID. Was 'opus' — under a 1M-context parent
-    // (opus[1m]) the bare alias inherits 1M attributes, and most Claude
-    // accounts (Pro, Team standard) lack 1M access. claude-sonnet-5 is the
-    // standard (cost-effective) tier and much cheaper for headless dispatch.
-    // See also #1442 (skill frontmatter pinning) and agent-deployment rule.
-    model: 'claude-sonnet-5',
+    // Each worker is resolved under defaults.workerSelection before launch.
+    model: undefined,
     // #1450 P0: cache-creation cost alone for a fresh claude headless session
     // is ~$1.60 sonnet / ~$3.90 opus. $2.0 per-iter was smaller than the cache
     // creation itself, causing every mission to abort at iteration 1.
@@ -206,6 +202,8 @@ function parseArgs(args) {
       options._explicit.add('maxIterations');
     } else if (arg === '--model') {
       options.model = args[++i];
+    } else if (arg === '--worker-tier') {
+      options.workerTier = args[++i] ?? '';
     } else if (arg === '--budget') {
       options.budgetPerIteration = positiveNumber('--budget', args[++i]);
       options._explicit.add('budgetPerIteration');
@@ -366,8 +364,11 @@ USAGE:
   ralph-external --resume [options]
   ralph-external --status
   ralph-external --abort
-  ralph-external --verify-worker --run-dir DIR --check JSON [--check JSON] [--json]
-  ralph-external --launch-worker --invocation FILE --run-dir DIR [--retry-of-run-dir DIR] [--allow-degraded-worker]
+  ralph-external --run-conductor --conductor-root ABS_DIR --deliverable ABS_PATH [--bind ABS_DIR] [--bind-ro ABS_DIR] [--setenv NAME] -- COMMAND [ARG...]
+  ralph-external --verify-worker --run-dir DIR --check JSON [--artifact ABS_FILE] [--deliverable ABS_FILE] [--json]
+  ralph-external --prepare-worker-tree PATH --branch NAME --base REF [--repo REPO] [--from CONTROL]
+  ralph-external --remove-worker-tree PATH [--repo REPO] [--from CONTROL]
+  ralph-external --launch-worker --invocation FILE --run-dir DIR [--retry-of-run-dir DIR [--retry-correction]] [--allow-degraded-worker]
                           Exit 0: confirmed success. Exit 1: confirmed failure
                           (error, timeout, or a confirmed stop with a
                           nonzero/signaled exit). Exit 2: uncertain
@@ -403,7 +404,8 @@ ARGUMENTS:
 OPTIONS:
   -c, --completion <str>  Completion criteria (required for new loop)
   --max-iterations <n>    Maximum external iterations (default: 5)
-  --model <model>         Claude model variant (default: claude-sonnet-5, pinned ID)
+  --model <model>         Explicit operator model pin (default: worker tier policy)
+  --worker-tier <tier>    Requested worker tier under defaults.workerSelection
                           Bare aliases (sonnet/opus) inherit parent context;
                           pinning a specific variant is required for headless.
   --budget <usd>          Budget per iteration in USD (default: 5.0)
@@ -678,8 +680,16 @@ export function workerExitCode(result) {
 /**
  * Main entry point
  */
-async function main() {
-  const args = process.argv.slice(2);
+export async function main(args = process.argv.slice(2)) {
+  if (args.includes('--prepare-worker-tree') || args.includes('--remove-worker-tree')) {
+    process.exitCode = await (await import('./lib/worker-tree-cli.mjs')).runWorkerTreeCli(args);
+    return;
+  }
+  if (args.includes('--run-conductor')) {
+    const { runConductorCli } = await import('./lib/conductor-isolation.mjs');
+    process.exitCode = await runConductorCli(args);
+    return;
+  }
   if (args.includes('--workers')) {
     try { process.exitCode = await watchWorkerStatus(parseWorkerStatusArgs(args)); }
     catch (error) {
@@ -698,6 +708,8 @@ async function main() {
   }
   // Dispatch before legacy parsing, provider probing or stateful constructors.
   if (args.includes('--launch-worker')) {
+    const refusal = confinedConductorLaunchRefusal();
+    if (refusal) { console.error(refusal); process.exitCode = 2; return; }
     const { SessionLauncher } = await import('./session-launcher.mjs');
     const worker = parseWorkerLaunchArgs(args);
     const launcher = new SessionLauncher();
@@ -709,6 +721,8 @@ async function main() {
     try {
       const result = await launcher.launchWorker({ ...worker, ensureWorkerContext: true });
       console.log(JSON.stringify(result));
+      const finalFailure = workerFinalFailureMessage(result);
+      if (finalFailure) console.error(finalFailure);
       process.exitCode = workerExitCode(result);
     } catch (error) {
       if (error && error.code === 'OG_WORKER_CONTEXT_UNAVAILABLE') {
@@ -875,7 +889,7 @@ async function main() {
         objective: options.objective,
         completionCriteria: options.completionCriteria,
         maxIterations: options.maxIterations,
-        model: options.model,
+        model: options.model, workerTier: options.workerTier,
         budgetPerIteration: options.budgetPerIteration,
         timeoutMinutes: options.timeoutMinutes,
         budgetLimits: options.budgetLimits,

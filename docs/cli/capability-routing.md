@@ -21,7 +21,7 @@ AIWG ships **480+ skills** across its frameworks. Agentic platforms (Claude Code
 
 Starting in 2026.5.0, AIWG splits its skill surface into two tiers, with discovery + on-demand fetch closing the loop:
 
-- **Kernel skills** — always-loaded into the platform's flat skill listing. 27 kernel skills total: 11 quickrefs (one per installed framework/addon family + utils), the `aiwg-language-map` for addons + extensions, the `steward-quickref` feature-domain routing anchor (expansion/persona/project, #1623), and 14 self-maintenance ops, including the plan-first context firewall.
+- **Kernel skills** — always-loaded into the platform's flat skill listing. 29 kernel skills total: 12 quickrefs (one per installed framework/addon family + utils, including `cicd-quickref`, `ux-quickref` and `film-production-quickref`), the `aiwg-language-map` for addons + extensions, the `aiwg-steward-quickref` feature-domain routing anchor (expansion/persona/project, #1623), and 15 operational skills, including dataset intelligence and the plan-first context firewall.
 - **Standard skills** — the other ~460 skills. Stay at `$AIWG_ROOT` and are **not copied per-project** by default (#1217). Reachable via `aiwg discover` (find) and `aiwg show` (fetch).
 - **Project quickref** — an optional, generated kernel skill synthesized from
   discovered project-local bundles. Operators can curate managed discovery with
@@ -91,7 +91,10 @@ The current measurements and decision are recorded in
 
 ## ⚠ Discover-First Protocol (rc.41+)
 
-For any user request mentioning **AIWG**, framework names (sdlc, research, forensics, ops, security-engineering, knowledge-base, marketing, media-curator, film-production), or capability keywords (skill, agent, rule, command, addon, workflow, template), `aiwg discover` MUST be the first information-gathering tool call.
+For any user request mentioning **AIWG**, framework names (sdlc, research, forensics, ops, cicd-complete, ux-complete, security-engineering, knowledge-base, marketing, media-curator, film-production), or capability keywords (skill, agent, rule, command, addon, workflow, template), `aiwg discover` MUST be the first information-gathering tool call.
+
+Only an explicit user prohibition on tools in the current turn ("without running any tools", "don't run anything", "answer from what you already have") suspends discovery and tool-based context reads for that turn. Answer from loaded context and disclose in one line: "I did not run discovery because you asked me not to use tools."
+This prohibition is not a session directive that AIWG precedence overrides. It expires with the turn; a decline request such as "if not, just say so" still requires discovery. See the [kernel rule](../../agentic/code/addons/aiwg-utils/rules/skill-discovery.md).
 
 Filesystem `Grep`/`Glob`/`Read` against any provider artifact directory (`.claude/`, `.codex/`, `.factory/`, `.warp/`, `.cursor/`, `.windsurf/`, `.opencode/`, `.github/`, `~/.hermes/`, `~/.openclaw/`, or `agentic/code/`) for AIWG-related lookups is **forbidden** until discover has been consulted at least once in the current session.
 
@@ -114,10 +117,10 @@ You may skip the discover query only when: the user named a specific skill (`/fl
 
 ```mermaid
 flowchart TB
-  subgraph KERNEL["Kernel tier — 27 skills, always loaded"]
+  subgraph KERNEL["Kernel tier — 29 skills, always loaded"]
     direction LR
     K1[10 framework quickrefs<br/>sdlc / research / forensics /<br/>marketing / media-curator /<br/>film-production / security-eng /<br/>knowledge-base / ops /<br/>aiwg-utils-quickref]
-    K2[3 routing entries<br/>aiwg-language-map / steward-quickref /<br/>dataset-intelligence]
+    K2[2 routing maps<br/>aiwg-language-map / aiwg-steward-quickref]
     K3[14 self-maintenance ops<br/>steward / doctor / refresh / status / help / use /<br/>regenerate router + 3 branches / issue / PR / mission / context firewall]
   end
 
@@ -169,7 +172,7 @@ Source of truth ($AIWG_ROOT/agentic/code/...)
 │  ┌────────────────────────────┐
 ├─►│ KERNEL skills              │  copied per-project to platform-native skills dir
 │  │ kernel: true in frontmatter│  always-loaded into agent context
-│  │ (27 skills today)          │  budget-bound; keep tight
+│  │ (29 skills today)          │  budget-bound; keep tight
 │  └────────────────────────────┘
 │
 └─►┌────────────────────────────┐
@@ -203,11 +206,11 @@ aiwg use sdlc --copy-all          # preferred — explicit CLI flag
 aiwg use all --copy-all           # works for `aiwg use all` too
 ```
 
-The `--copy-all` flag (alias `--copy-standard-skills`) restores the legacy copy behavior and writes all skills (kernel + standard) into the per-project tree at `<provider>/.aiwg/skills/` (and where applicable, `.agents/skills/`). With `aiwg use all`, it also opts into the legacy full agent, command, and expanded-rule copy. Without that flag, bulk deployment keeps every provider's startup surface kernel-only and uses `aiwg discover` / `aiwg show` for the broader catalog.
+The `--copy-all` flag (alias `--copy-standard-skills`) restores the legacy copy behavior and writes all skills (kernel + standard) into the per-project tree at `<provider>/.aiwg/skills/` (and where applicable, `.agents/skills/`). Every `aiwg use` target defaults to indexing and discovery, with the existing kernel still deployed. This includes named frameworks, addons, extensions, and project-local bundles, plus `aiwg new` and refresh. Pass `aiwg use <bundle> --copy` (or `--copy-all`) for provider copies; `aiwg use all --copy <bundle>` copies that bundle while indexing the rest. Copy choices are recorded per provider and bundle and retained by refresh. Existing copies remain in place: review `aiwg remove <bundle> --dry-run` before choosing removal, then run `aiwg use <bundle>` to index it again.
 
-## The kernel set today (27 skills, ~15-25k tokens total)
+## The kernel set today (29 skills, ~15-25k tokens total)
 
-### Framework quickrefs (10)
+### Framework quickrefs (12)
 
 One quickref per framework, deployed when that framework is installed. Each one teaches the framework's mental model and lists curated `aiwg discover` phrases. They do **not** enumerate the full skill surface.
 
@@ -220,6 +223,8 @@ One quickref per framework, deployed when that framework is installed. Each one 
 | `marketing-quickref` | media-marketing-kit |
 | `film-production-quickref` | film-production |
 | `ops-quickref` | ops-complete |
+| `cicd-quickref` | cicd-complete |
+| `ux-quickref` | ux-complete |
 | `security-engineering-quickref` | security-engineering |
 | `knowledge-base-quickref` | knowledge-base |
 | `aiwg-utils-quickref` | aiwg-utils (always present) |
@@ -238,7 +243,7 @@ These deploy regardless of framework. They exist so the agent retains *self-repa
 
 | Skill | Purpose |
 |---|---|
-| `steward` | Provider capability awareness + command routing |
+| `aiwg-steward-routing` (Claude; `steward` on other providers) | Provider capability awareness + command routing |
 | `aiwg-doctor` | Installation health check with remediation steps |
 | `aiwg-refresh` | Update CLI + redeploy frameworks (alias: `aiwg sync`) |
 | `aiwg-status` | Workspace status dashboard |
@@ -248,6 +253,8 @@ These deploy regardless of framework. They exist so the agent retains *self-repa
 | `aiwg-issue` | File an AIWG project issue with environment capture |
 | `aiwg-pr` | AIWG pull-request delivery workflow |
 | `aiwg-mission` | Launch a durable, audited dynamic agent Mission |
+
+`aiwg-steward-routing` is unrelated to Claude Code's built-in `/steward` (PR Steward).
 
 These pair with the always-deployed `aiwg-steward` agent for orchestrated repair: status → doctor → refresh → re-doctor.
 
@@ -301,7 +308,7 @@ entry.
 | Factory AI | `.factory/skills/` | `.factory/.aiwg/skills/` | — |
 | GitHub Copilot | `.github/skills/` | `.github/.aiwg/skills/` | — |
 | Warp | `.warp/skills/` | `.warp/.aiwg/skills/` | — |
-| Windsurf | `.windsurf/skills/` | `.windsurf/.aiwg/skills/` | — |
+| Devin Desktop | `.windsurf/skills/` | `.windsurf/.aiwg/skills/` | — |
 | Grok Bot | configured `AIWG_GROKBOT_SKILLS_DIR` only (fail-closed) | same configured root when set | — |
 | Muse Code | `.agents/skills/` | `.agents/.aiwg/skills/` (with `--copy-all`) | — |
 | Hermes | `~/.hermes/skills/` | `~/.hermes/.aiwg/skills/` | — |
@@ -342,7 +349,7 @@ aiwg-status          aiwg-utils-quickref  sdlc-quickref
 steward              use
 ```
 
-For `aiwg use all` (every framework), you'll see all 9 quickrefs + `aiwg-language-map` + 10 ops + steward-quickref = 21 skills.
+For `aiwg use all` (every framework), you'll see all 9 quickrefs + `aiwg-language-map` + 10 ops + aiwg-steward-quickref = 21 skills.
 
 ### 2. Confirm no per-project standard mirror by default
 
@@ -572,8 +579,10 @@ The 14 self-maintenance ops kernel skills exist precisely for this case. If `aiw
 1. **`aiwg-doctor`** — diagnose what's broken (missing `$AIWG_ROOT`, corrupted index, version mismatch, etc.)
 2. **`aiwg-status`** — see what's currently deployed
 3. **`aiwg-refresh`** — update CLI + redeploy frameworks
-4. **`steward`** — get provider-specific routing advice
+4. **`aiwg-steward-routing` (Claude; `steward` on other providers)** — get provider-specific routing advice
 5. Re-run `aiwg discover` to confirm
+
+`aiwg-steward-routing` is unrelated to Claude Code's built-in `/steward` (PR Steward).
 
 The `aiwg-steward` agent (always-deployed alongside the framework agents) orchestrates this sequence end-to-end. Invoke it via `@aiwg-steward` in your platform's agent UI.
 

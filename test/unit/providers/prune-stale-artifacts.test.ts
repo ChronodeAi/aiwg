@@ -11,6 +11,8 @@
  *   - migrateCommandsDirectory (user-file preservation)
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { recordManagedCopy } from '../../helpers/managed-copy-fixture.js';
+import { createHash } from 'node:crypto';
 import fs from 'fs';
 import path from 'path';
 import os from 'os';
@@ -34,17 +36,33 @@ afterEach(() => {
 
 function writeManaged(name: string, body = 'aiwg artifact') {
   fs.writeFileSync(path.join(dir, name), MARKER + body);
+  recordManagedCopy(path.join(dir, name));
 }
 function writeUser(name: string, body = 'user artifact') {
   fs.writeFileSync(path.join(dir, name), body);
 }
 function writeSidecar(names: string[]) {
   const managed: Record<string, unknown> = {};
-  for (const n of names) managed[n] = { hash: 'sha256:deadbeef', source: 'bundled', version: '0.0.0' };
+  for (const n of names) managed[n] = { hash: `sha256:${createHash('sha256').update(fs.readFileSync(path.join(dir, n))).digest('hex')}`, source: 'bundled', version: '0.0.0' };
   fs.writeFileSync(path.join(dir, '.aiwg-manifest.json'), JSON.stringify({ managed }, null, 2));
 }
 
 describe('#1627 artifactStem', () => {
+  it('limits a single-bundle prune to its own stale outputs (#4087)', async () => {
+    const { pruneStaleAiwgFiles } = await importBase();
+    for (const name of ['retired.md', 'foreign.md', 'shared.md', 'unattributed.md']) writeManaged(name);
+    const file = path.join(dir, '.aiwg-manifest.json');
+    const receipt = JSON.parse(fs.readFileSync(file, 'utf8'));
+    receipt.managed['retired.md'].owners = ['selected'];
+    receipt.managed['foreign.md'].owners = ['other'];
+    receipt.managed['shared.md'].owners = ['selected', 'other'];
+    fs.writeFileSync(file, JSON.stringify(receipt));
+    const opts = { onlyOwner: 'selected', ownerStems: new Map([['selected', new Set()]]) };
+    expect(pruneStaleAiwgFiles(dir, new Set(), { ...opts, dryRun: true })).toEqual([path.join(dir, 'retired.md')]);
+    expect(pruneStaleAiwgFiles(dir, new Set(), opts)).toEqual([path.join(dir, 'retired.md')]);
+    for (const name of ['foreign.md', 'shared.md', 'unattributed.md']) expect(fs.existsSync(path.join(dir, name))).toBe(true);
+  });
+
   it('strips provider extension variants to a common stem', async () => {
     const base = await importBase();
     expect(base.artifactStem('foo.md')).toBe('foo');
@@ -232,7 +250,7 @@ describe('#2507 skill-command wrappers survive prune and migration', () => {
       ? JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
       : { managed: {} };
     manifest.managed[name] = {
-      hash: 'sha256:test', source: 'bundled', version: '0.0.0', kind: 'skill-command',
+      hash: `sha256:${createHash('sha256').update(fs.readFileSync(path.join(dir, name))).digest('hex')}`, source: 'bundled', version: '0.0.0', kind: 'skill-command',
     };
     fs.writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   }
@@ -336,6 +354,21 @@ describe('#2508 kernel-only flat prune is gated on bundle ownership', () => {
     );
   }
 
+  it.each([false, true])('Grok bulk reconciles agent inventory and explicit skills-only leaves it alone (%s)', async skillsOnly => {
+    const { pruneStaleAiwgArtifacts } = await import('../../../tools/agents/providers/stale-artifact-prune.mjs');
+    const agents = path.join(dir, '.grok/agents');
+    fs.mkdirSync(agents, { recursive: true });
+    for (const name of ['test-engineer', 'retired-agent']) {
+      const file = path.join(agents, `${name}.md`);
+      fs.writeFileSync(file, MARKER + name);
+      recordManagedCopy(file);
+    }
+    pruneStaleAiwgArtifacts({ name: 'grok-build', paths: { agents: '.grok/agents' } }, dir, REPO_ROOT,
+      { kernelOnly: true, skillsOnly, quiet: true }, null);
+    expect(fs.existsSync(path.join(agents, 'test-engineer.md'))).toBe(true);
+    expect(fs.existsSync(path.join(agents, 'retired-agent.md'))).toBe(skillsOnly);
+  });
+
   it('allows the migration prune when only the bulk install is recorded', async () => {
     const mod = await importDeployAgents();
     writeConfig({ all: { deployedTo: {} } });
@@ -372,9 +405,10 @@ describe('#3740 activation projection owns rule retirement', () => {
     const kernel = path.join(rules, 'dev-pipeline-safety.md');
     fs.writeFileSync(kernel, MARKER + 'Extension kernel policy');
     fs.writeFileSync(path.join(agents, 'retired-agent.md'), MARKER + 'Retired definition');
+    recordManagedCopy(path.join(agents, 'retired-agent.md'));
     fs.writeFileSync(path.join(rules, 'operator.md'), 'Operator policy');
     fs.writeFileSync(path.join(rules, '.aiwg-manifest.json'), JSON.stringify({
-      managed: { 'dev-pipeline-safety.md': {} },
+      managed: { 'dev-pipeline-safety.md': { hash: `sha256:${createHash('sha256').update(fs.readFileSync(kernel)).digest('hex')}` } },
       ...(projected ? { delivery: { rules: '.omp/rules', entryPoint: '.omp/rules/RULES-INDEX.md' } } : {}),
     }));
     pruneStaleAiwgArtifacts({ paths: { rules: '.omp/rules', agents: '.omp/agents' } }, dir, REPO_ROOT,

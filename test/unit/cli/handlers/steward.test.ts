@@ -86,7 +86,8 @@ vi.mock('js-yaml', () => ({
   load: vi.fn(() => sampleMatrix),
 }));
 
-vi.mock('../../../../src/config/aiwg-config.js', () => ({
+vi.mock('../../../../src/config/aiwg-config.js', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../../src/config/aiwg-config.js')>(),
   getProjectDir: vi.fn((ctx: { cwd?: string }) => ctx.cwd || process.cwd()),
   readAiwgConfig: vi.fn().mockResolvedValue(null),
   writeAiwgConfig: vi.fn().mockResolvedValue(undefined),
@@ -300,7 +301,7 @@ describe('steward capabilities provider detection', () => {
 
     expect(result.exitCode).toBe(0);
     const output = consoleSpy.mock.calls.map(([s]) => String(s)).join('\n');
-    expect(output).toContain('(Detected provider: codex)');
+    expect(output).toContain('(Detected provider: codex; surface: unknown)');
     consoleSpy.mockRestore();
   });
 
@@ -317,7 +318,7 @@ describe('steward capabilities provider detection', () => {
 
     expect(result.exitCode).toBe(0);
     const output = consoleSpy.mock.calls.map(([s]) => String(s)).join('\n');
-    expect(output).toContain('(Detected provider: claude-code)');
+    expect(output).toContain('(Detected provider: claude; surface: unknown)');
     consoleSpy.mockRestore();
   });
 });

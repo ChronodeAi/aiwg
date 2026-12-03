@@ -1,7 +1,8 @@
 // Formats the steward capability matrix and permission command usage.
-import { isExternalStrategy, type CapabilityMatrix, type FeatureKey, type ProviderCapabilities } from '../../providers/capability-matrix.js';
+import { capabilityRows, isExternalStrategy, type CapabilityMatrix, type FeatureKey, type ProviderCapabilities } from '../../providers/capability-matrix.js';
 export function printFullMatrix(matrix: CapabilityMatrix): void {
-  const { providers, features } = matrix;
+  const { features } = matrix;
+  const providers = capabilityRows(matrix);
   const providerIds = Object.keys(providers);
   const featureIds = Object.keys(features) as FeatureKey[];
 
@@ -75,6 +76,18 @@ export function formatProvider(
   lines.push(`  Daemon:   ${provider.daemon_tier}${provider.daemon_pty_adapter ? ' (+ pty-adapter)' : ''}`);
   lines.push(`  ${'─'.repeat(60)}`);
 
+  if (provider.byok) {
+    const byok = provider.byok;
+    lines.push(`\n  Bring your own key (BYOK): ${byok.status}`);
+    for (const setting of byok.settings) lines.push(`    ${setting}`);
+    lines.push(`    Verify: ${byok.verification}`);
+    lines.push(`    ${byok.notes}`);
+    lines.push('    Security: aiwg show rule token-security --body; environment or secret-store command only.');
+    lines.push('    Never place keys on argv, in deployed AIWG files, harness config, logs or receipts; never print keys.');
+    lines.push("    Spend: BYOK runs bill the user's key; paid runs need explicit operator approval.");
+    lines.push(`    Docs: ${byok.docs}`);
+  }
+
   const featureKeys = Object.keys(matrix.features) as FeatureKey[];
   for (const featureId of featureKeys) {
     const isNative = provider.native_features?.[featureId] === true;
@@ -86,8 +99,22 @@ export function formatProvider(
 
     lines.push(`\n  ${featureId} — ${status}`);
     if (feat?.description) lines.push(`    ${feat.description}`);
+    const evidence = provider.feature_evidence?.[featureId];
+    if (evidence) {
+      lines.push(`    Evidence: ${evidence.status}; ${evidence.sources.join(', ')}`);
+      if (evidence.notes) lines.push(`    ${evidence.notes}`);
+    }
     if (isNative) {
-      if (id === 'omp' && featureId === 'mcp') {
+      if (id === 'antigravity') {
+        const examples: Partial<Record<FeatureKey, string>> = {
+          cron: 'builtin schedule sidecar (cron); enable via the Automations dashboard',
+          agent_teams: 'swarm (per-worker model; workspace inherit/share/branch)',
+          tasks: 'invoke_subagent / define_subagent / run_workflow / manage_task',
+          mcp: '.agents/plugins/aiwg/mcp_config.json (mcpServers; HTTP url)',
+          behaviors: '.agents/hooks.json lifecycle hooks',
+        };
+        if (examples[featureId]) lines.push(`    example: ${examples[featureId]}`);
+      } else if (id === 'omp' && featureId === 'mcp') {
         lines.push('    OMP supplies the native client. AIWG persistent injection/removal is available for project and profile scope; ephemeral injection is unsupported.');
         lines.push('    example: aiwg mcp inject --provider omp --servers local-tools');
       } else if (id === 'omp' && featureId === 'behaviors') {

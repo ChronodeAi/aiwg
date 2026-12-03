@@ -43,6 +43,11 @@ are rebuilt automatically by the rebuild command.
 
 Your assistant runs `aiwg issue plan` first for policy review, then `aiwg issue new` with the reviewed digest when required.
 
+For Gitea trackers, plan and create also warn on stderr about `<...>` in
+titles and suggest backticks or plain wording such as `.captures-RUN`.
+This advice preserves the title and never blocks a write; local issues and
+body text are unaffected. See [title guidance](./contributing/filing-issues.md#title-format).
+
 ### Command reference
 
 ```bash
@@ -56,6 +61,14 @@ aiwg issue close PROJECT-0001 --reason "Done"
 aiwg issue index rebuild
 ```
 
+Local lists and creates require initialization with `aiwg issues init` and fail
+with setup guidance when it is missing. A successful empty list prints
+`No matching issues found.`; `--json` returns `{"issues":[],"nextCursor":null}`.
+With a configured external tracker, use its tracker tools for queries or select
+local storage explicitly with `--provider local`. Query failures never count as
+a successful duplicate check. For mapped control workspaces, resolve the target
+member and use its tracker config and actor directly, without local initialization.
+
 Every new local issue is policy-planned before its first write. Safe drafts
 remain one issue. Drafts that cross an enforced policy boundary are split into
 independently assessed issues with stable provenance markers, dependency order,
@@ -65,6 +78,13 @@ and sibling links. Flagged drafts require the digest shown by `issue plan`:
 aiwg issue new --title "..." --body-file issue.md \
   --authorize-policy <reviewed-plan-digest>
 ```
+
+Comments use the same policy gate as create/new. Review with
+`aiwg issue plan --title comment --body-file comment.md`, then post with
+`aiwg issue comment PROJECT-0001 --body-file comment.md --authorize-policy <digest>`
+when authorization is required. Missing, incorrect, or stale digests refuse without
+a write. Policy authorization never prompts; headless callers must pass the flag.
+Blocked or split comment plans must be revised before posting.
 
 Rejected drafts that cannot be separated produce suggestions and make no
 filesystem change. A partial multi-issue result includes the next segment and

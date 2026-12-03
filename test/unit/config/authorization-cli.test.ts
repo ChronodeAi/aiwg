@@ -8,7 +8,7 @@ import { authorizationCli } from '../../../src/config/authorization-cli.js';
 import { main as configMain } from '../../../src/config/cli.js';
 import { stewardHandler } from '../../../src/cli/handlers/steward.js';
 import { ensureAuthorization, loadHitlLayers } from '../../../src/policy/hitl-config.js';
-import { resolveHitlAuthorization } from '../../../src/policy/hitl.js';
+import { validHitlAction, resolveHitlAuthorization } from '../../../src/policy/hitl.js';
 import { action, context, policy } from '../../fixtures/policy/hitl.js';
 import type { HandlerContext } from '../../../src/cli/handlers/types.js';
 
@@ -121,6 +121,17 @@ describe('authorization config integration', () => {
       expect(output.mock.calls.flat().join('\n')).toContain('Action files cannot supply session authorization');
     }
   });
+  it('documents the existing action descriptor fields and a valid example in check help', async () => {
+    const output = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await configMain(['authorization', 'check', '--help']);
+    const help = output.mock.calls.flat().join('\n');
+    for (const field of ['category', 'verb', 'repo', 'environment', 'target', 'resources', 'reversible', 'impact', 'actor', 'inputDigest']) {
+      expect(help).toContain(field);
+    }
+    const example = help.match(/Example action file:\n(\{[\s\S]*?\n\})/);
+    expect(example).not.toBeNull();
+    expect(validHitlAction(JSON.parse(example![1]))).toBe(true);
+  });
   it('records a decision through the local effect ledger without performing the proposed action', async () => {
     const { dir } = await fixture();
     const file = join(dir, 'action.json');
@@ -176,6 +187,33 @@ describe('authorization check CLI', () => {
       await authorizationCli(['check', '--action-file', file, '--target', dir], dir);
       expect(JSON.parse(String(output.mock.calls.at(-1)![0]))).toMatchObject({ decision: 'escalate' });
       await expect(authorizationCli(['check', '--target', dir], dir)).rejects.toThrow('--action-file is required');
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+
+describe('optional decision effect binding', () => {
+  it('records bindings through receipt and check, rejects malformed input and rebinding', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date(context().now));
+    vi.stubEnv('NODE_ENV', 'test'); vi.stubEnv('AIWG_EFFECT_LEDGER_TEST_KEY', 'a'.repeat(64));
+    try {
+      const { dir } = await fixture();
+      const actionFile = join(dir, 'action.json'); const effectFile = join(dir, 'effect.json');
+      const binding = { schema: 'aiwg.effect.decision-binding.v1', subsystem: 'delivery', kind: 'file.digest',
+        target: 'file:output.txt', context: {}, payloadDigest: action().inputDigest };
+      await writeFile(actionFile, JSON.stringify(action())); await writeFile(effectFile, JSON.stringify(binding));
+      const output = vi.spyOn(console, 'log').mockImplementation(() => {});
+      await authorizationCli(['receipt', '--action-file', actionFile, '--effect-file', effectFile], dir);
+      const recorded = JSON.parse(String(output.mock.calls.at(-1)![0]));
+      expect(JSON.parse(await readFile(recorded.file, 'utf8')).decisionEffect).toEqual(binding);
+      await authorizationCli(['check', '--action-file', actionFile, '--effect-file', effectFile], dir);
+      const checked = JSON.parse(String(output.mock.calls.at(-1)![0]));
+      expect(checked.decision).toBe('auto-authorized');
+      expect(JSON.parse(await readFile(checked.receipt.file, 'utf8')).decisionEffect).toEqual(binding);
+      await expect(authorizationCli(['check', '--action-file', actionFile, '--effect-file', effectFile,
+        '--receipt-file', checked.receipt.file, '--effect-id', checked.receipt.effectId], dir)).rejects.toThrow('cannot rebind');
+      await writeFile(effectFile, '{}');
+      await expect(authorizationCli(['receipt', '--action-file', actionFile, '--effect-file', effectFile], dir)).rejects.toThrow('Invalid decision effect binding');
     } finally { vi.useRealTimers(); }
   });
 });

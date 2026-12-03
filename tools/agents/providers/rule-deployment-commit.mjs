@@ -1,6 +1,9 @@
 // Validate and promote staged deployment plans through safe writers.
 import fs from 'node:fs';
 import path from 'node:path';
+import { importImpl } from '../../_resolve-impl.mjs';
+const { refreshSettingsDigests } = await importImpl(import.meta.url, 'providers/deployment-ownership.mjs');
+const { withProviderDeploymentLock } = await importImpl(import.meta.url, 'providers/deployment-lock.js');
 import {
   contentHash,
   deploySkillsWithKernelRouting,
@@ -20,6 +23,7 @@ import {
   walk,
 } from './rule-delivery-surface.mjs';
 import { prepareRuleDeployment } from './rule-deployment-prepare.mjs';
+import { ruleRemovalReason } from './rule-projection.mjs';
 import {
   captureAnchors,
   capturePreimage,
@@ -52,6 +56,21 @@ export function commitRuleDeploymentPlan(plan) {
       for (const mapping of [...mappings].sort((a, b) => b.to.length - a.to.length)) content = content.split(mapping.to).join(mapping.from);
       for (const mapping of [...plan.sourceMappings].sort((a, b) => b.to.length - a.to.length)) content = content.split(mapping.to).join(mapping.from);
       return content.split(plan.snapshotRoot).join(plan.corpusRoot).split(stage).join(target);
+    };
+    const normalizeReceipt = (file, output) => {
+      if (path.basename(file) !== '.aiwg-manifest.json') return output;
+      const receipt = JSON.parse(output.toString('utf8'));
+      for (const [name, record] of Object.entries(receipt.managed || {})) {
+        const base = file === path.join(stage, '.aiwg/.aiwg-manifest.json') && receipt.scope === 'project' ? stage : path.dirname(file);
+        const recordedFile = path.resolve(base, name);
+        if (!within(base, recordedFile) || !fs.existsSync(recordedFile)) continue;
+        const recorded = fs.readFileSync(recordedFile);
+        if (record.hash !== `sha256:${contentHash(recorded)}`) continue;
+        const promoted = recorded.includes(0) ? recorded : Buffer.from(normalize(recorded.toString('utf8')));
+        record.hash = `sha256:${contentHash(promoted)}`;
+        refreshSettingsDigests(record);
+      }
+      return Buffer.from(`${JSON.stringify(receipt, null, 2)}\n`);
     };
     const delegated = (from, rel) => mappings.some(mapping => mapping.from !== from
       && mapping.from.startsWith(`${from}${path.sep}`)
@@ -92,6 +111,8 @@ export function commitRuleDeploymentPlan(plan) {
       if (operation.removeRoot) { fs.rmSync(operation.from, { recursive: true, force: true }); continue; }
       for (const directory of operation.directories) fs.mkdirSync(directory, { recursive: true });
       for (const removal of operation.removals) {
+        const reason = ruleRemovalReason(removal.file);
+        if (reason) console.warn(`Removing ${removal.file}${reason}`);
         fs.rmSync(removal.file, { force: true });
         // Only empty parents absent from the staged result may disappear.
         for (const parent of removal.parents) {
@@ -102,30 +123,34 @@ export function commitRuleDeploymentPlan(plan) {
         const buffer = fs.readFileSync(file);
         // Provider output includes binary skill resources; normalize text only.
         let output = buffer.includes(0) ? buffer : Buffer.from(normalize(buffer.toString('utf8')));
-        if (path.basename(file) === '.aiwg-manifest.json') {
-          const receipt = JSON.parse(output.toString('utf8'));
-          for (const [name, record] of Object.entries(receipt.managed || {})) {
-            const recordedFile = path.resolve(path.dirname(file), name);
-            if (!within(path.dirname(file), recordedFile) || !fs.existsSync(recordedFile)) continue;
-            const recorded = fs.readFileSync(recordedFile);
-            // Do not bless operator edits whose bytes already differ from the
-            // ownership receipt. Only normalize hashes of pristine staged files.
-            if (record.hash !== `sha256:${contentHash(recorded)}`) continue;
-            const promoted = recorded.includes(0) ? recorded : Buffer.from(normalize(recorded.toString('utf8')));
-            record.hash = `sha256:${contentHash(promoted)}`;
-          }
-          output = Buffer.from(`${JSON.stringify(receipt, null, 2)}\n`);
-        }
+        output = normalizeReceipt(file, output);
         fs.mkdirSync(path.dirname(destination), { recursive: true });
         if (plan.contextWrites.includes(file)) writeContextFileSync(destination, output);
         else fs.writeFileSync(destination, output);
       }
     }
+    // A root file missing from the stage is removed only when the deploy retired it
+    // deliberately: the target receipt records it, it is unchanged since, and the
+    // staged receipt dropped the record. Copy mode never drops records, so never deletes.
+    const receiptOf = root => { try { return JSON.parse(fs.readFileSync(path.join(root, '.aiwg/.aiwg-manifest.json'), 'utf8')).managed || {}; } catch { return {}; } };
+    const recordedBefore = receiptOf(target), recordedAfter = receiptOf(stage);
+    const retired = name => {
+      const key = name.split(path.sep).join('/');
+      const record = recordedBefore[key];
+      if (!record || recordedAfter[key]) return false;
+      try { return record.hash === `sha256:${contentHash(fs.readFileSync(path.join(target, name)))}`; } catch { return false; }
+    };
     for (const name of rootNames) if (fs.existsSync(path.join(stage, name))) {
-      const output = normalize(read(path.join(stage, name)));
+      const output = normalizeReceipt(path.join(stage, name), Buffer.from(normalize(read(path.join(stage, name))))).toString('utf8');
       if (output === read(path.join(target, name))) continue;
       const write = plan.contextWrites.includes(path.join(stage, name)) ? writeContextFileSync : put;
       write(path.join(target, name), output);
+    } else if (plan.preimages.some(item => item.path === path.join(target, name) && item.state.kind !== 'missing')) {
+      if (retired(name)) {
+        if (plan.report.provider === 'omp') assertNoSymlinkPath(path.join(target, name), 'OMP');
+        fs.rmSync(path.join(target, name), { force: true });
+      }
+      else console.warn(`Keeping ${path.join(target, name)}: not a recorded, unchanged AIWG copy retired by this deploy.`);
     }
     return plan.report;
   } finally {
@@ -135,6 +160,15 @@ export function commitRuleDeploymentPlan(plan) {
 
 /** Stage and commit serially for existing provider callers. */
 export async function deployWithRuleDelivery(original, provider, deploy) {
+  const shared = [...Object.values(provider.paths), provider.kernelSkillsPath].some(dir => dir && path.isAbsolute(dir))
+    || (provider.name === 'codex' && (original.deployCommands || original.commandsOnly || original.deploySkills || original.skillsOnly));
+  if (shared && !original.ruleDelivery && !globalThis[PREPARATION_HOOK] && !original.dryRun && !original.previewReport) {
+    return withProviderDeploymentLock(() => deployWithRuleDeliveryUnlocked(original, provider, deploy));
+  }
+  return deployWithRuleDeliveryUnlocked(original, provider, deploy);
+}
+
+async function deployWithRuleDeliveryUnlocked(original, provider, deploy) {
   // Kernel source passes share the same selected rule set. Deploy their
   // skills directly; the final source projects rules and bindings across the
   // complete destination. Full passes retain staging for bound flow skills

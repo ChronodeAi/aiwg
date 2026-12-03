@@ -6,7 +6,7 @@
  * Integrates hook system for lifecycle events.
  *
  * @implements @.aiwg/requirements/use-cases/UC-004-extension-system.md
- * @architecture @.aiwg/architecture/decisions/ADR-001-unified-extension-system.md
+ * @architecture @docs/architecture/cli/adr-001-unified-extension-registry.md
  * @tests @test/unit/cli/router.test.ts
  * @issue #33
  * @issue #58
@@ -27,6 +27,7 @@ import { maybeAppendSkillUsage } from './skill-usage.js';
 
 // Cached loaded registry
 let cachedRegistry: LoadedRegistry | null = null;
+let discoveryRegistry: LoadedRegistry | null = null;
 
 // Global hook registry and executor. Register built-in hooks at module
 // load time so they fire for every command without per-handler wiring.
@@ -42,7 +43,16 @@ hookRegistry.register(activityLogPostCommandHook);
  *
  * @returns Loaded registry with handlers
  */
-export async function initRouter(): Promise<LoadedRegistry> {
+export async function initRouter(discoveryOnly = false): Promise<LoadedRegistry> {
+  if (discoveryOnly && !cachedRegistry) {
+    if (!discoveryRegistry) {
+      // Keep normal dispatch, hooks and logging; avoid importing every command's
+      // implementation and schema validators for the session's first lookup.
+      const { discoverHandler, indexHandler } = await import('./handlers/subcommands-discovery.js');
+      discoveryRegistry = await loadRegistry({ handlers: [discoverHandler, indexHandler] });
+    }
+    return discoveryRegistry;
+  }
   if (!cachedRegistry) {
     cachedRegistry = await loadRegistry({ indexCapabilities: true });
   }
@@ -95,7 +105,7 @@ export async function run(
     return;
   }
   const started = process.hrtime.bigint();
-  const registry = await initRouter();
+  const registry = await initRouter(args[0] === 'discover' || args[0] === 'index' && args[1] === 'discover');
   // Normalize `help <command>` into the same non-executing help path.
   const routedArgs = args[0] === 'help' && args[1] && !args[1].startsWith('-')
     ? [args[1], ...args.slice(2), '--help']
@@ -188,9 +198,19 @@ export async function run(
   // Build context for handler and hooks
   const ctx = await buildContext(commandArgs, args, options);
 
-  // Read-only memory views (audit, cost, recommend, plan, verify, --preview) cannot invoke mutation-capable hooks or append command telemetry.
-  // Keep dispatch through the existing memory handler and strict parser.
-  if (commandId === 'memory' && (['audit', 'cost', 'recommend', 'plan', 'verify'].includes(commandArgs[0]) || commandArgs.includes('--preview'))) {
+  // Validate before mutation-capable hooks; successful scaffolds keep the normal hook path.
+  let readOnlyNew = false;
+  if (commandId === 'new') {
+    try {
+      const { parseNewProjectArgs } = await import('./new-project-options.js');
+      readOnlyNew = parseNewProjectArgs(commandArgs, ctx.cwd).mode !== 'scaffold';
+    } catch (error) {
+      ui.error(error instanceof Error ? error.message : String(error));
+      process.exit(2);
+    }
+  }
+  // Listings and read-only memory views cannot invoke hooks or append telemetry.
+  if (readOnlyNew || commandId === 'memory' && (['audit', 'cost', 'recommend', 'plan', 'verify'].includes(commandArgs[0]) || commandArgs.includes('--preview'))) {
     const result = await handler.execute(ctx);
     if (result.message) {
       if (result.exitCode !== 0) ui.error(result.message);
@@ -381,7 +401,7 @@ async function buildContext(
     || (rawArgs[0] === 'steward' && args[0] === 'decision-offload');
   const readOnlyMemoryAudit = rawArgs[0] === 'memory' && (['audit', 'cost', 'recommend', 'plan', 'verify'].includes(args[0]) || args.includes('--preview') || args.includes('--help') || args.includes('-h'));
   const frameworkRoot = await getFrameworkRoot({
-    createIfMissing: !args.includes('--dry-run') && !readOnlyRuleInventory && !readOnlyOffloadReport && !readOnlyMemoryAudit,
+    createIfMissing: !['new', '-new', '--new'].includes(rawArgs[0]) && !args.includes('--dry-run') && !readOnlyRuleInventory && !readOnlyOffloadReport && !readOnlyMemoryAudit,
   });
   const ctx: HandlerContext = {
     args,

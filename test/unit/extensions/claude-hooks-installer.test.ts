@@ -13,6 +13,7 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import {
   installAiwgHooks,
+  managedClaudeHooks,
   restoreSettingsBackup,
 } from '../../../src/extensions/claude-hooks-installer.js';
 
@@ -38,6 +39,11 @@ async function makeAddonHooks(root: string): Promise<void> {
   for (const file of ['aiwg-permissions.cjs', 'aiwg-session.cjs', 'aiwg-trace.cjs']) {
     await fs.writeFile(path.join(dir, file), '#!/usr/bin/env node\n', 'utf8');
   }
+}
+
+function expectedCommand(event: string) {
+  return managedClaudeHooks(['aiwg-session.cjs', 'aiwg-permissions.cjs', 'aiwg-trace.cjs'], projectPath,
+    path.join(frameworkRoot, 'agentic/code/addons/aiwg-hooks/hooks')).find(hook => hook.event === event)!.command;
 }
 
 async function readSettings(): Promise<{ hooks?: HooksField; [k: string]: unknown }> {
@@ -103,7 +109,7 @@ describe('installAiwgHooks', () => {
           expect(h._aiwg_managed).toBe(true);
           expect(typeof h._aiwg_id).toBe('string');
           expect(h.type).toBe('command');
-          expect(h.command).toMatch(/^node \.claude\/hooks\/aiwg-/);
+          expect(h.command).toMatch(/^node -e /);
           expect(h.command).not.toContain('\\');
         }
       }
@@ -115,10 +121,10 @@ describe('installAiwgHooks', () => {
         ?.flatMap((group) => group.hooks)
         .find((hook) => hook._aiwg_id === hookId)?.command;
     expect(commandFor('SubagentStart', 'aiwg-trace')).toBe(
-      'node .claude/hooks/aiwg-trace.cjs start',
+      expectedCommand('SubagentStart'),
     );
     expect(commandFor('SubagentStop', 'aiwg-trace')).toBe(
-      'node .claude/hooks/aiwg-trace.cjs stop',
+      expectedCommand('SubagentStop'),
     );
   });
 
@@ -409,6 +415,19 @@ describe('Claude attribution defaults (#3750)', () => {
     vi.spyOn(fs, 'copyFile').mockRejectedValueOnce(new Error('synthetic backup failure'));
     await expect(installAiwgHooks({ projectPath, frameworkRoot, hooks: false })).rejects.toThrow('Backup failed');
     expect(await readSettings()).toEqual({ attribution: { commit: 'Keep' } });
+  });
+  it('backs up operator bytes and shares only settings the installer writes', async () => {
+    await seed({ operator: true });
+    const before = await fs.readFile(path.join(projectPath, '.claude/settings.json'));
+    const first = await installAiwgHooks({ projectPath, frameworkRoot, hooks: false, frameworkSlug: 'sdlc-complete' });
+    expect(await fs.readFile(first!.backupPath!)).toEqual(before);
+    await installAiwgHooks({ projectPath, frameworkRoot, hooks: false, frameworkSlug: 'media-marketing-kit' });
+    await installAiwgHooks({ projectPath, frameworkRoot, hooks: false });
+    const record = JSON.parse(await fs.readFile(path.join(projectPath, '.claude/.aiwg-manifest.json'), 'utf8')).managed['settings.json'];
+    expect(record.settingsPreimage.bytes).toBe(before.toString('base64'));
+    expect((await readSettings()).aiwg).not.toHaveProperty('mode');
+    expect(record.settings['/aiwg/mode']).toBeUndefined();
+    expect(record.settings['/attribution/pr'].owners).toEqual(['media-marketing-kit', 'sdlc-complete']);
   });
   it('re-runs idempotently with one backup of the unmarked original', async () => {
     await seed({ attribution: { commit: '' }, env: { KEEP: 'yes' } });

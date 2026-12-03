@@ -34,7 +34,9 @@
     "prompts": "prompts/",
     "workflow": "workflow/",
     "commands": "commands/",
-    "flows": "flows/"
+    "flows": "flows/",
+    "schemas": "schemas/",
+    "data": "data/"
   },
   "workflow": {
     "description": "Core AIWG workflow metalanguage (apiVersion: workflow.aiwg.io/v1) — declarative spec for capabilities, playbooks, inventories, targets, gates, roles, and extensions. Lifted from ops-complete to a core primitive so any framework can author workflows.",
@@ -143,9 +145,11 @@
     "context-firewall",
     "harness-memory-maintenance",
     "session-explore",
-    "session-harvest"
+    "session-harvest",
+    "plugin-search"
   ],
   "rules": [
+    "no-attribution",
     "no-time-estimates",
     "agent-deployment",
     "context-bloat",
@@ -176,6 +180,18 @@
   ],
   "templates": [
     "subagent-brief",
+    "commit-message",
+    "agent-handoff",
+    "checkpoint-handoff",
+    "context/delegation-rubric",
+    "stakeholder-status-report",
+    "security-finding",
+    "code-review-findings",
+    "issues/bug-report",
+    "issues/feature-request",
+    "issues/imported-report",
+    "issues/tester-report",
+    "pull-requests/description",
     "devkit/addon-manifest",
     "devkit/framework-manifest",
     "devkit/extension-manifest"

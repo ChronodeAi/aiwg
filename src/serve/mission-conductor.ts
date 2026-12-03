@@ -23,7 +23,15 @@
  * @implements #1546
  */
 
+import { MissionGrowth, prepareMissionGrowth, type MissionGrowthPolicy, type MissionGrowthLedger, type EvaluateMissionGrowth } from './mission-growth.js';
+import { prepareRecovery, retryCycle, recordMissionFailure, completeMissionIdentity, type MissionRecoveryPolicy } from './mission-recovery.js';
+import { prepareMissionLoops, runMissionLoop, loopFailure, type MissionLoopV1, type MissionLoopResultV1, type LoopIteration, type VerifyMissionLoop } from './mission-loop.js';
+import { prepareStepRouting } from '../flow/step-routing.js';
+import type { ContractedStep, StepRoutingV1, FlowRoutingReport } from '../flow/step-contracts.js';
+import { declaredDependencies, MissionDependencies, type AuthorizeMissionRetry, type MissionRecovery, type MissionRetryEvidence } from './mission-dependencies.js';
 import { routeMission } from './agent-router.js';
+import { routeCycleWorker, type CycleSelection, type RoutedWorkerInvocation } from './cycle-delegation.js';
+import { markLatestWorkerTelemetry, runRoutedWorker, completeConductorTelemetry, type WorkerTelemetryResult, type ObserveOrchestratorContext } from '../activity-log/routing-telemetry.js';
 import type { ExecutorRegistration } from './executor-registry.js';
 import { StackAdapterRegistry } from './stack-adapters.js';
 import type { GraphExecutionMetadata, GraphRunIdentity } from '../flow/graph-metadata.js';
@@ -31,10 +39,18 @@ import { assertMissionWorkerHandoff } from '../mission-protocol/codecs.js';
 import { lookupEffect, reconcileEffect, recordIntent, type EffectLedger, type EffectReceipt } from '../effects/ledger.js';
 import { createVerifierRegistry } from '../effects/verifiers/registry.js';
 import { fileDigestVerifier } from '../effects/verifiers/file.js';
+import { annotateMissionFailure, copyFailureModes, type FailureModeLabel } from './failure-modes.js';
+import type { WorkerResult, WorkerDirectResult } from '../mission-protocol/types.js';
+export { summarizeMissionLedger } from './mission-summary.js';
 
 /** A single worker cycle within a Mission — runs on exactly one stack. */
-export interface WorkerCycle {
+export interface WorkerCycle extends CycleSelection, ContractedStep {
   id: string;
+  loop?: MissionLoopV1;
+  /** Explicit prerequisite cycle IDs; omission retains legacy sequential behavior. */
+  dependsOn?: string[];
+  /** Declared JSON inputs used by opt-in input identity. */
+  inputs?: Record<string, unknown>;
   /** Which stack runs this worker (resolved to a `runtime:<name>` filter). */
   runtime: string;
   /** The worker task the dispatched executor drives via its native primitive. */
@@ -54,17 +70,27 @@ export interface WorkerCycle {
 
 /** A Mission: a goal + measurable completion criterion + worker cycles. */
 export interface MissionPlan {
+  growthPolicy?: MissionGrowthPolicy;
+  /** Versioned opt-in retry context and identity invalidation. */
+  recoveryPolicy?: MissionRecoveryPolicy;
   missionId: string;
   goal: string;
   /** Measurable completion criterion (per the vague-discretion rule). */
   completionCriterion: string;
   cycles: WorkerCycle[];
+  /** Opt-in revision 1: conductor owns typed step routing. */
+  flowRouting?: StepRoutingV1;
   /** Required when any cycle is projected from a GraphPlaybook. */
   graph?: GraphRunIdentity;
 }
 
 /** Outcome of dispatching one worker cycle. */
 export interface CycleResult {
+  loop?: MissionLoopResultV1;
+  /** SHA-256 of declared spec, inputs and parent identities, only when opted in. */
+  inputIdentity?: string;
+  /** Advisory MAST v1 labels, supplied with trace evidence; absence means unlabeled. */
+  failureModes?: FailureModeLabel[];
   cycleId: string;
   runtime: string;
   primitive: string;
@@ -73,6 +99,8 @@ export interface CycleResult {
   routed: boolean;
   reason: string;
   output?: string;
+  /** Existing adapter/verifier result, retained without creating an acceptance store. */
+  workerResult?: WorkerResult | WorkerDirectResult;
   /** Runtime-agnostic cost units (e.g. output tokens) for cross-stack aggregation. */
   cost: number;
   graph?: GraphExecutionMetadata;
@@ -83,6 +111,7 @@ export interface CycleResult {
  * here is populated the same way regardless of which stack ran each worker.
  */
 export interface MissionLedger {
+  growth?: MissionGrowthLedger;
   missionId: string;
   goal: string;
   completionCriterion: string;
@@ -98,7 +127,11 @@ export interface MissionLedger {
   /** Best-output selection (REF-015) across the cycles that produced output. */
   bestOutput?: { cycleId: string; runtime: string; output: string; score: number };
   /** Crash-resilient checkpoint: which cycles completed vs. remain. */
-  checkpoint: { completed: string[]; pending: string[]; failed: string[] };
+  checkpoint: { completed: string[]; pending: string[]; failed: string[]; blocked?: string[]; preserved?: string[] };
+  /** Present only for missions declaring dependencies. */
+  recovery?: MissionRecovery;
+  /** Separate terminal, coverage and strict measures, only for opted-in flows. */
+  flowRouting?: FlowRoutingReport;
   /** Distinct stacks a worker actually ran on. */
   runtimesUsed: string[];
   /** Optional for ordinary Missions; required for GraphPlaybook projections. */
@@ -114,13 +147,23 @@ export interface MissionLedger {
 export type RunWorker = (
   cycle: WorkerCycle,
   executor: ExecutorRegistration,
-  invocation: { runtimeCapability: string; primitive: string; describe: string },
-) => { output?: string; cost?: number } | Promise<{ output?: string; cost?: number }>;
+  invocation: RoutedWorkerInvocation & { retry?: MissionRetryEvidence; stepInputs?: Record<string, unknown>; loop?: LoopIteration },
+) => (WorkerTelemetryResult & { cost?: number; workerResult?: CycleResult['workerResult']; nextStep?: string })
+  | Promise<WorkerTelemetryResult & { cost?: number; workerResult?: CycleResult['workerResult']; nextStep?: string }>;
 
 /** Scores a worker output against the mission's outcome; higher is better. */
 export type ScoreOutput = (result: CycleResult) => number;
 
 export interface ConductorOptions {
+  observeOrchestratorContext?: ObserveOrchestratorContext;
+  verifyLoop?: VerifyMissionLoop;
+  /** Evaluate completed evidence before appending an opt-in dependency batch. */
+  evaluateGrowth?: EvaluateMissionGrowth;
+  /** Optional host diagnosis of a recorded failure; never changes retry or recovery policy. */
+  labelFailure?: (failure: Readonly<CycleResult>) => FailureModeLabel[] | undefined;
+  /** Host checks predecessor evidence and resolves remaining launcher health/attempt budgets. */
+  authorizeRetry?: AuthorizeMissionRetry;
+  cwd?: string;
   adapters?: StackAdapterRegistry;
   /** Worker execution seam (default: plan-only, no execution). */
   runWorker?: RunWorker;
@@ -146,7 +189,7 @@ export class MissionConductor {
   private scorerId: string | null;
   private effectLedger?: EffectLedger;
 
-  constructor(opts: ConductorOptions = {}) {
+  constructor(private readonly opts: ConductorOptions = {}) {
     this.adapters = opts.adapters ?? new StackAdapterRegistry();
     this.runWorker = opts.runWorker;
     this.scoreOutput = opts.scoreOutput;
@@ -160,15 +203,28 @@ export class MissionConductor {
    * crash-resilient resume path; their prior results are carried forward.
    */
   async conduct(plan: MissionPlan, pool: ExecutorRegistration[], resumeFrom?: MissionLedger): Promise<MissionLedger> {
+    const flow = prepareStepRouting(plan, resumeFrom);
+    // Typed flow routing (#4590) and evaluate-then-grow (#4589) are separate opt-in modes.
+    if (flow && plan.growthPolicy) {
+      throw new Error('MISSION_MODE_CONFLICT: a typed flow with explicit routing cannot also declare a growth policy');
+    }
+    if (flow) plan = flow.plan;
+    else plan = prepareMissionGrowth(plan, resumeFrom);
+    plan = prepareMissionLoops(plan, resumeFrom);
+    const ordered = flow ? undefined : declaredDependencies(plan, resumeFrom);
     assertMissionWorkerHandoff(plan, 'mission-conductor');
     for (const cycle of plan.cycles) assertMissionWorkerHandoff(cycle, 'mission-conductor');
     if (resumeFrom) {
       assertMissionWorkerHandoff(resumeFrom, 'mission-conductor');
-      for (const cycle of resumeFrom.cycles) assertMissionWorkerHandoff(cycle, 'mission-conductor');
+      for (const cycle of resumeFrom.cycles) {
+        assertMissionWorkerHandoff(cycle, 'mission-conductor');
+        copyFailureModes(cycle.failureModes);
+      }
     }
     if (plan.cycles.some((cycle) => cycle.graph) && !plan.graph) {
       throw new Error('Graph-projected worker cycles require MissionPlan.graph identity.');
     }
+    resumeFrom = prepareRecovery(plan, ordered, resumeFrom);
     const carried = new Map<string, CycleResult>();
     if (resumeFrom) {
       for (const c of resumeFrom.cycles) {
@@ -196,7 +252,10 @@ export class MissionConductor {
         (resumeFrom ? ` (resume: ${carried.size} carried)` : ''),
     );
 
-    for (const cycle of plan.cycles) {
+    const dependencies = ordered ? new MissionDependencies(ordered, ledger, resumeFrom, this.runWorker ? this.opts.authorizeRetry : undefined, plan.cycles, plan.recoveryPolicy) : undefined;
+    const growth = !flow && plan.growthPolicy ? new MissionGrowth(plan, ledger, this.opts.evaluateGrowth, resumeFrom) : undefined;
+    const scheduled = flow?.schedule(ledger) ?? (growth ? growth.schedule(dependencies!, !!this.runWorker) : dependencies?.schedule() ?? plan.cycles);
+    for await (const cycle of scheduled) {
       const graph = plan.graph && cycle.graph ? {
         ...structuredClone(plan.graph),
         ...structuredClone(cycle.graph),
@@ -204,7 +263,7 @@ export class MissionConductor {
         nodeRunId: cycle.graph.nodeRunId ?? `${plan.graph.runId}:${cycle.graph.nodeId}`,
       } : undefined;
       // Resume: carry a previously-completed cycle forward, identical bookkeeping.
-      const prior = carried.get(cycle.id);
+      const prior = flow ? flow.carried() : carried.get(cycle.id);
       if (prior) {
         ledger.cycles.push(prior);
         ledger.checkpoint.completed.push(cycle.id);
@@ -226,6 +285,8 @@ export class MissionConductor {
           ...(graph ? { graph } : {}),
         };
         ledger.cycles.push(result);
+        annotateMissionFailure(result, this.opts.labelFailure);
+        recordMissionFailure(ledger, result);
         ledger.checkpoint.failed.push(cycle.id);
         ledger.activityLog.push(`cycle ${cycle.id} UNROUTABLE — ${result.reason}`);
         continue;
@@ -247,13 +308,16 @@ export class MissionConductor {
           ...(graph ? { graph } : {}),
         };
         ledger.cycles.push(result);
+        annotateMissionFailure(result, this.opts.labelFailure);
+        recordMissionFailure(ledger, result);
         ledger.checkpoint.failed.push(cycle.id);
         ledger.activityLog.push(`cycle ${cycle.id} UNASSIGNED — ${result.reason}`);
         continue;
       }
 
       const executor = routing.selected.executor;
-      const invocation = adapter.invoke(cycle.prompt, graph);
+      const dispatched = dependencies?.retryEvidence.has(cycle.id) ? retryCycle(cycle, ledger) : cycle;
+      const invocation = adapter.invoke(dispatched.prompt, graph);
       ledger.activityLog.push(
         `cycle ${cycle.id} → executor ${executor.name} (${executor.executorId}) on ${cycle.runtime}: ${invocation.describe}`,
       );
@@ -274,9 +338,12 @@ export class MissionConductor {
       }
 
       let output: string | undefined;
+      let workerResult: CycleResult['workerResult'];
+      let loop: MissionLoopResultV1 | undefined;
       let cost = 0;
       let reason = routing.selected.matchReason;
       try {
+        const stepInputs = flow?.bind();
         let intent: EffectReceipt | undefined;
         let recovered = false;
         const effects = this.effectLedger;
@@ -306,10 +373,26 @@ export class MissionConductor {
           }
           if (recovered) reason = `file effect ${intent.effectId} completed; worker replay skipped`;
         }
+        if (cycle.loop && recovered) throw new Error('MISSION_LOOP_EFFECT_RECOVERY: recovered effect has no verified loop result');
+        if (flow && recovered) throw new Error('FLOW_INVALID_OUTPUT: recovered file effect has no typed output');
         if (!recovered) {
-          const ran = await this.runWorker(cycle, executor, invocation);
+          const selected = await routeCycleWorker(dispatched, invocation, ledger.activityLog, this.opts.cwd);
+          const retry = dependencies?.retryEvidence.get(cycle.id);
+          const workerInvocation = retry ? { ...selected, retry } : selected;
+          const bound = flow ? { ...workerInvocation, stepInputs } : workerInvocation;
+          const ran = cycle.loop
+            ? await runMissionLoop(dispatched, iteration => runRoutedWorker(bound, plan.missionId, () => this.runWorker!(structuredClone(dispatched), executor, { ...structuredClone(bound), loop: iteration }), this.opts.cwd, this.opts.observeOrchestratorContext), this.opts.verifyLoop && (async input => {
+              await markLatestWorkerTelemetry(plan.missionId, cycle.id, this.opts.cwd);
+              return this.opts.verifyLoop!(input);
+            }))
+            : await runRoutedWorker(bound, plan.missionId, () => this.runWorker!(dispatched, executor, bound), this.opts.cwd, this.opts.observeOrchestratorContext);
+          loop = cycle.loop && 'loop' in ran ? ran.loop as MissionLoopResultV1 : undefined;
           output = ran.output;
+          workerResult = ran.workerResult === undefined ? undefined : structuredClone(ran.workerResult);
           cost = ran.cost ?? 0;
+          if (flow && workerResult && workerResult.execution.status !== 'completed') throw new Error('FLOW_STEP_FAILED: adapter execution is not completed');
+          if (flow) { flow.accept(cycle, output, ran.nextStep); await markLatestWorkerTelemetry(plan.missionId, cycle.id, this.opts.cwd); }
+          if (dependencies && workerResult?.execution.status === 'failed') throw new Error('adapter recorded worker failure');
           if (intent) {
             const checked = await reconcile(intent.effectId);
             if (!checked.completed) throw new Error(`file effect ${intent.effectId} completion unverified: ${checked.result.verification.reason}`);
@@ -323,10 +406,18 @@ export class MissionConductor {
           executorId: executor.executorId,
           routed: true,
           reason: `worker error: ${err instanceof Error ? err.message : String(err)}`,
-          cost: 0,
+          ...(flow || loop
+            ? { output, ...(workerResult ? { workerResult } : {}) }
+            : (plan.recoveryPolicy?.attemptHistory && workerResult ? { workerResult } : {})),
+          cost: flow || loop ? cost : 0,
           ...(graph ? { graph } : {}),
+          ...(loop ? { loop } : {}), ...(cycle.loop ? loopFailure(err) : {}),
         };
         ledger.cycles.push(result);
+        if (cycle.loop) ledger.totalCost += result.cost;
+        if (flow) { if (!cycle.loop) ledger.totalCost += cost; ledger.checkpoint.completed = ledger.checkpoint.completed.filter(id => id !== cycle.id); }
+        annotateMissionFailure(result, this.opts.labelFailure);
+        recordMissionFailure(ledger, result);
         ledger.checkpoint.failed.push(cycle.id);
         ledger.activityLog.push(`cycle ${cycle.id} FAILED on ${cycle.runtime} — ${result.reason}`);
         continue;
@@ -339,10 +430,13 @@ export class MissionConductor {
         executorId: executor.executorId,
         routed: true,
         reason,
+        ...(loop ? { loop } : {}),
         output,
+        ...(workerResult ? { workerResult } : {}),
         cost,
         ...(graph ? { graph } : {}),
       };
+      completeMissionIdentity(plan, cycle, ledger, result);
       ledger.cycles.push(result);
       ledger.checkpoint.completed.push(cycle.id);
       ledger.totalCost += cost;
@@ -383,6 +477,7 @@ export class MissionConductor {
         `total cost ${ledger.totalCost}`,
     );
 
+    if (this.runWorker) await completeConductorTelemetry(ledger, this.opts.cwd, this.opts.observeOrchestratorContext);
     return ledger;
   }
 }

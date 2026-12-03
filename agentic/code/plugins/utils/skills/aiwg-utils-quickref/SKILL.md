@@ -32,6 +32,8 @@ If a user asks about a specific framework's surface, the corresponding quickref 
 - `media-curator-quickref` — media archive management
 - `marketing-quickref` — marketing operations and campaigns
 - `ops-quickref` — operational infrastructure and runbooks
+- `cicd-quickref` — end-user CI/CD lifecycle and pipeline/environment schemas
+- `ux-quickref` — UX studio tiers, design/review/handoff flow and human gates
 - `security-engineering-quickref` — applied security and crypto decisions
 - `knowledge-base-quickref` — wiki and documentation workflows
 
@@ -53,7 +55,7 @@ These ops **skills** are kernel-resident — already in your context regardless 
 
 | Skill (preferred) | Purpose | CLI it wraps |
 |---|---|---|
-| `steward` | Provider capability awareness + command routing | (no single CLI — orchestrates several) |
+| `aiwg-steward-routing` (Claude; `steward` on other providers) | Provider capability awareness + command routing | (no single CLI — orchestrates several) |
 | `aiwg-doctor` | Installation health check + remediation | `aiwg doctor` |
 | `aiwg-refresh` | Update CLI + redeploy frameworks with dry-run preview | `aiwg refresh` (alias: `aiwg sync`) |
 | `aiwg-regenerate` | Regenerate AIWG.md + AGENTS.md preserving team directives | `aiwg regenerate` |
@@ -63,9 +65,18 @@ These ops **skills** are kernel-resident — already in your context regardless 
 | `aiwg-pr` / `aiwg-delivery-pr` | AIWG-specific delivery PRs only (delivery-policy, no-attribution, CI gate); not generic repository PR work | (no single CLI) |
 | `use` | Deploy a framework or addon with validation gates | `aiwg use <name>` |
 
+`aiwg-steward-routing` is unrelated to Claude Code's built-in `/steward` (PR Steward).
+
 Pair with the `aiwg-steward` agent (always-deployed) for orchestrated repair: health check → refresh → re-doctor.
 
 **Discovery commands stay direct** — `aiwg discover`, `aiwg show`, `aiwg list`, `aiwg version`, `aiwg runtime-info`, status/info subcommands. They have no paired "priming skill" because they ARE the priming entry points.
+
+### Session handoff
+
+"handoff", "hand off to a new session", or "prepare a handoff" → `checkpoint` skill
+(`aiwg show skill checkpoint --body`), `--handoff` flow:
+`aiwg checkpoint create --handoff --name <n> --scope <scope> --todo <task> --constraint <rule> --artifact <path>`.
+Resume with `aiwg checkpoint recover <n>`.
 
 ### Status intent disambiguation
 
@@ -156,6 +167,17 @@ aiwg discover "reconcile effect"               # → effect-ledger (aiwg effect 
 aiwg discover "did this PR merge"              # → effect-ledger (reconcile tracker.pr.merged)
 ```
 
+### Agent orchestration
+
+```bash
+aiwg discover "delegate to subagent"            # → subagent-scoping
+aiwg discover "pick worker model"               # → subagent-scoping
+aiwg discover "reduce orchestrator context"     # → subagent-scoping
+```
+
+Guide: `$AIWG_ROOT/docs/guides/agent-orchestration.md` (prompts, modes, tiers,
+bounded briefs, condensed returns, provider limits).
+
 ### Steward & policy
 
 ```bash
@@ -169,7 +191,7 @@ aiwg discover "set up jev"                   # → decision-offload (Jev token s
 
 ### Feature domains the steward owns (expansion / persona / project)
 
-Three cross-cutting domains that no framework quickref owns — consult the `steward-quickref` kernel skill, or discover directly:
+Three cross-cutting domains that no framework quickref owns — consult the `aiwg-steward-quickref` kernel skill, or discover directly:
 
 ```bash
 aiwg discover "author an expansion"            # → scaffold-extension / -addon / -framework

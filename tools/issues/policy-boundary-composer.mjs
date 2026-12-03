@@ -1,11 +1,15 @@
 #!/usr/bin/env node
 
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { assessThreat } from '../security/threat-assessment.mjs';
+import { importImpl } from '../_resolve-impl.mjs';
+
+const { warnTemplateSections } = await importImpl(import.meta.url, 'delivery/template-sections.js');
 
 const ACQUISITION_RULES = new Set([
   'third-party-execution',
@@ -32,6 +36,21 @@ function digest(value) {
 
 function activeRuleIds(report) {
   return new Set(report.findings.filter((finding) => !finding.suppressed).map((finding) => finding.ruleId));
+}
+
+function blockingStatements(report) {
+  const rule = report.decision.matchedMandatoryRule;
+  const signals = rule === 'mandatory:credential-exfiltration-combination'
+    ? new Set([...PROTECTED_RULES, 'third-party-execution'])
+    : rule === 'mandatory:supply-chain-execution-combination'
+      ? new Set([...ACQUISITION_RULES, 'sensitive-file-target']) : null;
+  return report.findings.filter(finding => !finding.suppressed && (!signals || signals.has(finding.ruleId)))
+    .map(finding => ({
+      ruleId: finding.ruleId,
+      partId: finding.partId,
+      occurrence: finding.occurrence,
+      statement: finding.evidence,
+    }));
 }
 
 function assessDraft(draft, config, sourceId = 'draft') {
@@ -139,6 +158,7 @@ function segmentRejectedDraft(draft, config, originDigest) {
       body,
       labels: [...(draft.labels ?? [])],
       assignees: [...(draft.assignees ?? [])],
+      milestone: draft.milestone,
       priority: draft.priority,
       providerScope: draft.providerScope,
       marker,
@@ -149,15 +169,34 @@ function segmentRejectedDraft(draft, config, originDigest) {
   });
 }
 
+// Select the issue template independently of the policy assessment and plan digest.
+function issueTemplatePath(draft, options) {
+  const feature = draft.type === 'feature' || /^feat(?:\(|!?:)/i.test(draft.title.trim())
+    || (draft.labels ?? []).some(label => String(label).trim().toLowerCase() === 'enhancement');
+  const template = options.template ?? draft.template ?? (feature ? 'feature-request' : 'bug-report');
+  const kinds = ['bug-report', 'feature-request', 'tester-report', 'imported-report'];
+  if (kinds.includes(template)) return `agentic/code/addons/aiwg-utils/templates/issues/${template}.md`;
+  if (typeof template !== 'string' || !template.trim()) throw new Error('Issue template requires a non-empty name or path');
+  const templatePath = path.resolve(options.cwd ?? process.cwd(), template);
+  try {
+    readFileSync(templatePath, 'utf8');
+  } catch {
+    throw new Error(`Unknown or unreadable issue template '${template}'; expected ${kinds.join(', ')}, or a readable file path`);
+  }
+  return templatePath;
+}
+
 export function planIssueDraft(draft, options = {}) {
   if (!draft || typeof draft.title !== 'string' || !draft.title.trim()) {
     throw new Error('Issue draft requires a non-empty title');
   }
+  if (options.checkTemplate !== false) warnTemplateSections(String(draft.body ?? ''), issueTemplatePath(draft, options));
   const normalized = {
     title: draft.title.trim(),
     body: String(draft.body ?? '').trim(),
     labels: [...new Set((draft.labels ?? []).map(String))],
     assignees: [...new Set((draft.assignees ?? []).map(String))],
+    milestone: draft.milestone == null ? null : String(draft.milestone),
     priority: draft.priority ?? null,
     providerScope: draft.providerScope ?? null,
     actor: draft.actor,
@@ -209,6 +248,7 @@ export function planIssueDraft(draft, options = {}) {
       digest: originDigest,
       disposition: 'blocked',
       authorizationRequired: false,
+      blockingStatements: blockingStatements(assessment),
       blockingRule: assessment.decision.matchedMandatoryRule ?? assessment.decision.reason,
       originalAssessment: assessment,
       segments: [],
@@ -225,6 +265,7 @@ export function planIssueDraft(draft, options = {}) {
       digest: originDigest,
       disposition: 'blocked',
       authorizationRequired: false,
+      blockingStatements: blockingStatements(assessment),
       blockingRule: assessment.decision.matchedMandatoryRule ?? assessment.decision.reason,
       originalAssessment: assessment,
       segments: [],
@@ -258,7 +299,7 @@ function relatedBody(segment, created, index) {
 export async function executeIssuePlan(plan, adapter, options = {}) {
   if (!plan || plan.schema !== 'aiwg.issue-composition-plan.v1') throw new Error('Invalid issue composition plan');
   if (plan.disposition === 'blocked') {
-    return { status: 'blocked', digest: plan.digest, created: [], nextSegment: 0, blockingRule: plan.blockingRule };
+    return { status: 'blocked', digest: plan.digest, created: [], nextSegment: 0, blockingRule: plan.blockingRule, blockingStatements: plan.blockingStatements };
   }
   if (plan.authorizationRequired && options.authorizationDigest !== plan.digest) {
     return { status: 'authorization-required', digest: plan.digest, created: [], nextSegment: 0 };
@@ -276,6 +317,7 @@ export async function executeIssuePlan(plan, adapter, options = {}) {
         body: segment.body,
         labels: segment.labels,
         assignees: segment.assignees,
+        milestone: segment.milestone,
         priority: segment.priority,
         marker: segment.marker,
       });
@@ -324,6 +366,7 @@ function parseArgs(argv) {
     if (arg === '--title') args.title = argv[++index] ?? '';
     else if (arg === '--body') args.body = argv[++index] ?? '';
     else if (arg === '--body-file') args.bodyFile = argv[++index] ?? '';
+    else if (arg === '--template') args.template = argv[++index] ?? 'bug-report';
     else if (arg === '--project-root') args.projectRoot = argv[++index] ?? process.cwd();
     else if (arg === '--labels') args.labels = (argv[++index] ?? '').split(',').map((item) => item.trim()).filter(Boolean);
     else if (arg === '--help' || arg === '-h') args.command = 'help';
@@ -334,7 +377,7 @@ function parseArgs(argv) {
 async function cli(argv) {
   const args = parseArgs([...argv]);
   if (args.command === 'help') {
-    console.log('Usage: policy-boundary-composer.mjs plan --title <title> [--body <text>|--body-file <path>] [--labels a,b] [--project-root <path>]');
+    console.log('Usage: policy-boundary-composer.mjs plan --title <title> [--body <text>|--body-file <path>] [--template <kind|path>] [--labels a,b] [--project-root <path>]');
     return;
   }
   if (args.command !== 'plan') throw new Error(`Unknown command '${args.command}'`);
@@ -346,7 +389,7 @@ async function cli(argv) {
   } catch {
     threatAssessment = undefined;
   }
-  const plan = planIssueDraft({ title: args.title, body, labels: args.labels }, { threatAssessment });
+  const plan = planIssueDraft({ title: args.title, body, labels: args.labels }, { threatAssessment, template: args.template });
   console.log(JSON.stringify(plan, null, 2));
   if (plan.disposition === 'blocked') process.exitCode = 2;
   else if (plan.authorizationRequired) process.exitCode = 3;

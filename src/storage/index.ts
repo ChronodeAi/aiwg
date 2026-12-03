@@ -6,7 +6,7 @@
  * subsystem, and memoizes the adapter instance for the lifetime of the
  * process.
  *
- * @design @.aiwg/architecture/storage-design.md
+ * @design @docs/storage/overview.md
  * @issue #934
  * @issue #953
  */
@@ -189,7 +189,12 @@ export function resetStorage(): void {
  * Return the adapter for a subsystem. Loads `.aiwg/storage.config`
  * lazily on first call.
  */
-export async function resolveStorage(subsystem: SubsystemKey): Promise<StorageAdapter> {
+export async function resolveStorage(subsystem: SubsystemKey, projectRoot?: string): Promise<StorageAdapter> {
+  // Conductors may serve multiple projects concurrently; do not change the
+  // process-wide registry when a caller supplies an explicit project.
+  if (projectRoot) return createAdapter(subsystem, {
+    projectRoot, config: await loadStorageConfig(projectRoot), adapters: new Map(), loaded: true,
+  });
   if (!state || !state.loaded) {
     await initStorage(process.cwd());
   }

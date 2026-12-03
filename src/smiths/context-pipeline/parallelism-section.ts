@@ -24,9 +24,10 @@ import { ConfigLoader } from '../../models/config-loader.js';
 import type { DynamicModelCatalog } from '../../models/model-discovery.js';
 import { validateWorkerCatalogDiscovery } from '../../models/provider-policy.js';
 import { wrapperEnforcementReport } from '../../models/wrapper-enforcement.js';
+import { DELEGATION_BLOCK_START, DELEGATION_BLOCK_END, readDelegationPolicy, renderDelegationRubric } from './delegation-rubric.js';
 
-export const PARALLELISM_BLOCK_START = '<!-- AIWG-PARALLELISM-CAP:START -->';
-export const PARALLELISM_BLOCK_END = '<!-- AIWG-PARALLELISM-CAP:END -->';
+export const PARALLELISM_BLOCK_START = DELEGATION_BLOCK_START;
+export const PARALLELISM_BLOCK_END = DELEGATION_BLOCK_END;
 
 /** Plain-path pointer (not an `@` import) to the long health/supervision explanation. */
 export const WORKER_HEALTH_DOC_POINTER = '`docs/getting-started/worker-dispatch.md` ("Worker health windows and supervision")';
@@ -227,7 +228,7 @@ function workerDispatchStateLine(parallelism: ParallelismConfig | undefined, set
 function delegationSupport(provider: string | undefined): string {
   switch (provider) {
     case 'antigravity':
-      return '**Provider behavior (antigravity)**: AIWG team execution uses aiwg-mc emulation. The conservative cap is four workers; native Antigravity subagent limits and heterogeneous model pinning remain unqualified.';
+      return '**Provider behavior (antigravity)**: Native invoke_subagent supports Model inherit|flash_lite|flash|pro; swarm supports per-worker model and workspace inherit|share|branch; run_workflow coordinates tasks. Installed 1.3.3 embedded schemas establish these surfaces, not account availability or live execution. AIWG team execution still uses aiwg-mc; its conservative cap is four workers.';
     case 'claude':
     case 'codex':
     case 'copilot':
@@ -241,9 +242,12 @@ function delegationSupport(provider: string | undefined): string {
       return '**Provider behavior (openhuman)**: wrapper roles compile to OpenHuman agent definitions; exact pins validate while semantic hints may be routed dynamically.';
     case 'warp':
     case 'hermes':
+    case 'grokbot':
       return `**Provider behavior (${provider})**: delegation is available, but model selection is global/run-scoped. Use the wrapper rubric for task selection while reporting that heterogeneous per-worker pinning is not enforced.`;
-    case 'windsurf':
-      return '**Provider behavior (windsurf)**: portable subagent model selection is unsupported. Apply the decomposition rubric in the primary agent and do not claim wrapper pinning or parallel delegation.';
+    case 'grok-build':
+      return '**Provider behavior (grok-build)**: native per-worker model enforcement is pending (#2577); do not claim model pinning from reference wrappers.';
+    case 'devin':
+      return '**Provider behavior (devin)**: portable subagent model selection is unsupported. Apply the decomposition rubric in the primary agent and do not claim wrapper pinning or parallel delegation.';
     default:
       return `**Provider behavior (${provider ?? 'unknown'})**: delegation and per-worker model selection are unverified. Apply the rubric only where the active provider exposes those capabilities, and state any fallback explicitly.`;
   }
@@ -261,10 +265,11 @@ export async function buildParallelismSection(projectPath: string, deps: Paralle
   // Step 1: the project config, independently validated except for the
   // worker-model defaults (never throws solely because bundled defaults are
   // unreachable — any error here is a genuine config problem and stays fatal).
-  const cfg: AiwgConfig | null = deps.readConfig
+  const candidate: AiwgConfig | null = deps.readConfig
     ? await deps.readConfig(projectPath)
     : await readAiwgConfigCandidate(projectPath);
-  if (!cfg) return '';
+  const cfg = candidate ?? { providers: [] } as unknown as AiwgConfig;
+  const rubric = await renderDelegationRubric(await readDelegationPolicy(projectPath), !candidate);
 
   // Step 2: worker-model defaults validation, attempted only when dispatch
   // is enabled. A bundled-defaults failure degrades (health/group details
@@ -312,7 +317,7 @@ export async function buildParallelismSection(projectPath: string, deps: Paralle
     lines.push(`*Rationale*: ${resolved.rationale}`);
   }
   lines.push('');
-  lines.push('Delegation policy and model-worker selection: `aiwg show rule subagent-scoping`.');
+  lines.push(rubric);
   lines.push('After changing project parallelism with `aiwg config set/reset --project`, follow the emitted provider-specific regeneration commands and run `aiwg workspace-context doctor`.');
   lines.push('');
   for (const provider of cfg.providers.length ? cfg.providers : ['unknown']) {
@@ -359,7 +364,7 @@ export async function buildParallelismSection(projectPath: string, deps: Paralle
     const freshness = models.defaults.workerSelection!.freshness!;
     lines.push(`Resolver freshness limits from merged model policy: observation warning after ${freshness.warnHours} hours; observation blocked after ${freshness.blockHours} hours; verification blocked after ${freshness.policyDays} days. Future-dated evidence is blocked. Re-resolve before launch; cached ages do not establish eligibility.`);
     lines.push('');
-    lines.push('Cross-family review: when required, the reviewer must use a different observed model family from the writer. Different CLI names do not prove different families. The resolver requires unambiguous writer lineage in `reviewOf` with `requireDifferentFamily`; missing, conflicting, unknown, or same-family lineage blocks required review. The direct CLI does not accept review-lineage flags. Family diversity does not establish independent errors; same-vendor or cross-vendor agreement is not proof. Consequential claims require an executable check or human acceptance. Record observed evaluator model/vendor/family, criteria, disagreements and re-review links. Calibration guide: `$AIWG_ROOT/docs/decision/evaluator-calibration.md`.');
+    lines.push('Cross-family review: when required, the reviewer must use a different observed model family from the writer. Different CLI names do not prove different families. The resolver requires unambiguous writer lineage in `reviewOf` with `requireDifferentFamily`; missing, conflicting, unknown, or same-family lineage blocks required review. The direct CLI does not accept review-lineage flags. Every reviewer, judge and voter must receive the same full evidence packet and record its digest. Partial-information agreement is not consensus; missing or different packets exclude the panel from agreement statistics. Family diversity does not establish independent errors; same-vendor or cross-vendor agreement is not proof. Consequential claims require an executable check or human acceptance. Record observed evaluator model/vendor/family, criteria, disagreements and re-review links. Calibration guide: `$AIWG_ROOT/docs/decision/evaluator-calibration.md`.');
     lines.push('');
     lines.push(capacitySummary(cfg.parallelism));
     lines.push('');
@@ -390,18 +395,14 @@ export async function buildParallelismSection(projectPath: string, deps: Paralle
  * already has a parallelism block from a prior regeneration.
  */
 export function replaceOrAppendParallelismBlock(content: string, newSection: string): string {
-  const startIdx = content.indexOf(PARALLELISM_BLOCK_START);
-  const endIdx = content.indexOf(PARALLELISM_BLOCK_END);
-
-  if (startIdx >= 0 && endIdx > startIdx) {
-    const before = content.slice(0, startIdx);
-    const after = content.slice(endIdx + PARALLELISM_BLOCK_END.length);
-    // Trim leading newline from `after` if present, since newSection ends with one
-    const cleanAfter = after.startsWith('\n') ? after.slice(1) : after;
-    return before + newSection + cleanAfter;
-  }
-
-  if (!newSection) return content;
-  // No existing block — append before the final trailing newline
-  return content.trimEnd() + '\n\n' + newSection;
+  // Consume old and new blocks together, retaining one insertion position and
+  // preserving all operator text. Regenerate is idempotent even after a mixed migration.
+  const blocks = /<!-- (AIWG-PARALLELISM-CAP|AIWG-DELEGATION):START -->[\s\S]*?<!-- \1:END -->\r?\n?/g;
+  let inserted = false;
+  const result = content.replace(blocks, () => {
+    if (inserted) return '';
+    inserted = true;
+    return newSection;
+  });
+  return inserted || !newSection ? result : content.trimEnd() + '\n\n' + newSection;
 }

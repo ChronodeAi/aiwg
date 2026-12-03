@@ -9,6 +9,7 @@ import {
   showArtifact,
 } from "../../../src/artifacts/query-engine.js";
 import { buildIndex } from "../../../src/artifacts/index-builder.js";
+import * as indexBuilder from "../../../src/artifacts/index-builder.js";
 import { main as indexCliMain } from "../../../src/artifacts/cli.js";
 import { showDeps } from "../../../src/artifacts/dep-graph.js";
 import { showNeighbors } from "../../../src/artifacts/graph-query.js";
@@ -202,14 +203,13 @@ describe("Fortemi Core discover/show parity adapter (#1688)", () => {
         const found = readConsoleJson();
         expect(found.results[0].name).toBe('fortemi-roadmap-skill');
         expect(found.results[0].provenance).toEqual({ graph: 'project', scope: 'project' });
-        expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
-        expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('using the local project index'));
+        expect(consoleErrorSpy).not.toHaveBeenCalled(); // Complete metadata preserves discovery.
         for (const name of ['fortemi-roadmap-skill', found.results[0].id]) {
           consoleSpy.mockClear();
           consoleErrorSpy.mockClear();
           await indexCliMain(['show', 'skill', name, '--body', '--json']);
           expect(readConsoleJson().content).toContain('Follow the required project roadmap procedure.');
-          expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+          expect(consoleErrorSpy).not.toHaveBeenCalled();
         }
       } finally {
         cwdSpy.mockRestore();
@@ -217,8 +217,10 @@ describe("Fortemi Core discover/show parity adapter (#1688)", () => {
     },
   );
 
-  it.each(['missing', 'empty'])('warns when the project cache is absent and its index is %s', async (state) => {
+  it.each(['missing', 'empty'])('warns when building the %s project index fails', async (state) => {
+    vi.spyOn(indexBuilder, 'buildIndex').mockRejectedValue(new Error('Synthetic build failure'));
     fs.mkdirSync(path.join(tmp, '.aiwg/extensions/existing/skills'), { recursive: true });
+    fs.writeFileSync(path.join(tmp, '.aiwg/extensions/existing/skills/unindexed.md'), '# Unindexed skill');
     if (state === 'empty') writeProjectGraph(tmp, []);
     writeProjectGraph(tmp, [entry({
       path: 'agentic/code/addons/intake/skills/intake-wizard/SKILL.md',
@@ -228,13 +230,13 @@ describe("Fortemi Core discover/show parity adapter (#1688)", () => {
     consoleErrorSpy.mockClear();
     await discoverCapability(tmp, { phrase: 'intake', json: true });
     expect(readConsoleJson().results[0].name).toBe('intake-wizard');
-    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+    expect(consoleErrorSpy).toHaveBeenCalledTimes(2); // First-use notice, then existing fallback warning.
     expect(consoleErrorSpy).toHaveBeenCalledWith(expect.stringContaining('aiwg index build --graph project'));
     consoleSpy.mockClear();
     consoleErrorSpy.mockClear();
     await showArtifact(tmp, { body: true, name: 'intake-wizard', json: true, backend: 'fortemi-core' });
     expect(readConsoleJson().content).toContain('Intake Wizard');
-    expect(consoleErrorSpy).toHaveBeenCalledTimes(1);
+    expect(consoleErrorSpy).not.toHaveBeenCalled(); // Same degraded source state was already reported.
   });
 
   it("refreshes the project Fortemi Core cache after index build", async () => {
@@ -373,7 +375,7 @@ describe("Fortemi Core discover/show parity adapter (#1688)", () => {
       const resolveWeb = vi.spyOn(web, 'resolveWebRelease')
         .mockRejectedValue(new Error('Unexpected web resolution in offline discovery test'));
       const graph = explicitGraph ?? 'framework';
-      const old = entry({ name: 'retired-intake', title: 'Retired Intake' });
+      const old = entry({ path: 'agentic/code/frameworks/test/skills/retired-intake/SKILL.md', name: 'retired-intake', title: 'Retired Intake' });
       writeProjectGraph(tmp, [old], undefined, graph);
       syncFortemiCoreIndex(tmp, { graph });
       const current = entry({

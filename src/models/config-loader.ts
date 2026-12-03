@@ -3,11 +3,12 @@ import { workerDispatchBlocked, isWorkerMaintenance, workerRecoveryDiagnostic } 
  * Model Configuration Loader
  * Loads and merges model configurations from multiple sources with proper precedence
  *
- * @implements @.aiwg/architecture/ADR-015-enhanced-model-selection.md
- * @architecture @.aiwg/architecture/enhanced-model-selection-design.md
+ * @implements @docs/models/supported-models.md
+ * @architecture @docs/models/supported-models.md
  */
 
 import { readFile } from 'fs/promises';
+import { normalizeDesktopModelConfig } from '../providers/devin-compat.mjs';
 import { dirname, resolve } from 'path';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'os';
@@ -61,9 +62,12 @@ export class ConfigLoader {
       || findPackageRoot(dirname(fileURLToPath(import.meta.url)));
     if (!aiwgHome) throw new Error('Failed to load AIWG default config: could not locate the running AIWG package root');
     const userConfigDir = process.env.AIWG_CONFIG || resolve(homedir(), '.config/aiwg');
+    const corpusDefault = resolve(aiwgHome, 'agentic/code/frameworks/sdlc-complete/config/models-v2.json');
+    // The slim CLI ships runtime defaults without creating a bundled-corpus directory.
+    const runtimeDefault = resolve(aiwgHome, 'dist/src/models/models-v2.json');
 
     this.locations = {
-      aiwgDefault: resolve(aiwgHome, 'agentic/code/frameworks/sdlc-complete/config/models-v2.json'),
+      aiwgDefault: !existsSync(corpusDefault) && existsSync(runtimeDefault) ? runtimeDefault : corpusDefault,
       userConfig: resolve(userConfigDir, 'models.json'),
       projectConfig: resolve(projectPath || process.cwd(), 'models.json'),
     };
@@ -89,7 +93,7 @@ export class ConfigLoader {
     if (this.cache && this.cacheDigest === digest) return this.cache;
 
     // Merge with precedence
-    const merged = this.merge(aiwgDefault, userConfig, projectConfig);
+    const merged = this.merge(aiwgDefault, normalizeDesktopModelConfig(userConfig), normalizeDesktopModelConfig(projectConfig));
 
     // A group-bound wrapper's inherited exact pin survives a higher-precedence
     // tier-only preference. Preserve the legacy unbound merge otherwise.

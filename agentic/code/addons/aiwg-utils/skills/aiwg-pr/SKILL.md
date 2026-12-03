@@ -4,6 +4,11 @@ name: aiwg-pr
 platforms: [all]
 kernel: true
 description: AIWG-specific pull request delivery workflow for AIWG product/workspace changes; not the generic repository PR process
+script:
+  entrypoint: scripts/deliver.mjs
+  runtime: node
+  cwd: project-root
+  argsHint: open --title <title> --body-file <path> | merge <number>
 triggers:
   - "AIWG PR"
   - "AIWG delivery PR"
@@ -15,6 +20,12 @@ triggers:
 # Opening AIWG Pull Requests
 
 You are helping a user (or yourself, as an autonomous agent) open a high-quality AIWG product/workspace pull request. The bar is set by the project's `delivery-policy` and `no-attribution` rules.
+
+## Output template
+
+Required: @$AIWG_ROOT/agentic/code/addons/aiwg-utils/templates/pull-requests/description.md.
+Fill every required section: Summary, Cause, Changes, Verification (exact commands
+and pass/fail counts), Related issues, and Risk and rollback before posting.
 
 ## Routing Boundary
 
@@ -63,7 +74,31 @@ enforce-mode `flag`/`require-authorization` pauses and `reject` blocks the
 mutation. Off mode disables only this AIWG classifier, not delivery,
 authorization, provider, or platform safeguards.
 
+## Before editing
+
+Run `aiwg discover "<change capability>"` before editing. Read the selected
+skill and its bound rules with `aiwg show skill <name> --body --rules --with-rule-bodies`.
+Follow the target project's installed workflow and verification gates.
+
 ## The walkthrough
+
+### Lookup-before-ask
+
+Before asking the person to authorize a commit, push, PR write, merge or closure,
+MUST check each exact pending action from a private host-built action file:
+
+```bash
+aiwg config authorization check --action-file "$ACTION_FILE" --target "$TARGET_REPO"
+```
+
+Only `auto-authorized` with a receipt permits that action without asking. On
+`escalate`, keep today's prompt; on `deny`, retain the refusal. Errors, invalid
+output or a missing receipt retain review. Classify every actual effect using
+the resolved member's repo/target, workspace, environment, verb and all resources;
+remote tracker mutations are `tracker.write`. A grant for local edits never
+authorizes a push or merge. Recheck every changed action. Destructive, secret,
+production and override actions always retain review. Platform prompts are never bypassed.
+Delivery, signing/identity, repo access, threat-policy and CI gates remain required.
 
 ### 1. Find or file the issue first
 
@@ -135,28 +170,50 @@ Closes #1262
 Closes #1263
 ```
 
-### 6. Push
+### 6. Commit, push, and open through configured identities
+
+For `pr-required`, use the runnable delivery step after verification. It commits
+already staged changes only when `--commit-message-file` is supplied; otherwise
+it ships the current branch commit. The configured `remotes.transport.helper`
+receives push arguments and owns the primary remote. Without a helper, ordinary
+Git push is used. Failures stop; there is no automatic force push.
 
 ```bash
-# For direct mode
-git push origin main
-
-# For feature-branch / pr-required
-git push origin fix/{issue-number}-{slug}
+aiwg run skill aiwg-pr -- open --title '<title>' --body-file /tmp/pr-body.md --commit-message-file /tmp/commit-message.txt
 ```
 
-### 7. Open the PR (only for pr-required mode)
+Use the required output template above, including cause, linked issues, changes,
+verification commands and counts, and risk/rollback. `remotes.tracker_actor.credential` selects an existing
+sensitive-input reference (`{"store":"tracker-token"}` or
+`{"env":"PROJECT_TRACKER_TOKEN"}`). Before every API write, the API user must
+match `tracker_actor.login` and must not appear in `forbid_actors`. Tokens stay
+inside the HTTP client; never put tokens in argv or PR files.
 
-Use the template at `.gitea/pull_request_template.md` (or `.github/pull_request_template.md`). Required sections:
+For `direct` or `feature-branch`, follow the configured push helper and delivery
+policy without opening a PR.
 
-- **Summary**: what changed and why (one paragraph)
-- **Linked issues**: `Closes #N` (or `Refs #N`)
-- **Changes**: bullets of meaningful changes (not file count)
-- **Verification**: filled-in checklist showing typecheck/test/CI status
-- **Risk and rollback**: even if "low / git revert"
-- **Policy reminders**: delivery mode + no-attribution + CI-green-before-done
+### 7. Merge through the configured route
 
-The body should be **agent-readable**: clear sections, specific paths, no marketing speak.
+```bash
+aiwg run skill aiwg-pr -- merge <number>
+# Optional mirror; must be a configured secondary remote permitted by project handling:
+aiwg run skill aiwg-pr -- merge <number> --mirror <remote>
+```
+
+`delivery.merge` selects `tracker` (the default), `local`, or `local-signed`.
+Unsigned projects need no signing setup. Signed local merges are recommended
+where repository policy permits them: run `aiwg steward signed-merges` for a
+preview and setup instructions, or `--skip` to preserve current settings.
+Signing checks run only when commit signing is configured or required; a signed
+project must select a local route to verify the actual merge signature.
+
+Local routes require an open PR targeting the default branch, a branch base
+with the current main tree, and an unchanged PR head. They verify all branch
+signatures and author/committer identities when signing is enabled, create a
+`--no-ff` merge in a temporary worktree, require the head and merge trees to
+match, verify its signature when enabled, push through the helper, close the
+PR, and check the remote default branch equals the local merge. A failure after
+push may leave the PR open; inspect remote state before retrying.
 
 ### 8. Sync with current main before readiness (#2654)
 
@@ -187,11 +244,8 @@ project's local verification; CI status then applies to the post-merge run.
 
 A commit isn't done until CI is green. After push:
 
-```bash
-# Check the latest run on origin
-aiwg run skill aiwg-pr -- check-ci
-# (or manually inspect the tracker)
-```
+Inspect the latest run on the configured `remotes.ci` tracker. Where PRs do
+not run CI, this check applies to the post-merge run on the default branch.
 
 AIWG CI runs ~2 minutes. **Wait for it.** If it fails:
 
@@ -225,7 +279,7 @@ If the verification gates fail and you can't fix them in 3 attempts, **escalate*
 ## Related
 
 - Skills: `aiwg-issue` (filing issues), `steward-prep-delivery` (interactive walkthrough), `issue-create` (low-level filing), `issue-auto-sync` (commit↔issue linking), `address-issues` (issue-driven loops)
-- Templates: `.gitea/pull_request_template.md`, `.github/pull_request_template.md`
+- Template: @$AIWG_ROOT/agentic/code/addons/aiwg-utils/templates/pull-requests/description.md
 - Docs: `CONTRIBUTING.md` (full contributor guide)
 - Rules: `delivery-policy` (kernel), `no-attribution` (kernel), `anti-laziness`, `dev-pipeline-safety`, `ci-green-before-done`
 - Origin: #1269 (templates), #1264–#1268 (tester report sweep that motivated this)

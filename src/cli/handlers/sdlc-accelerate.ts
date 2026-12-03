@@ -9,7 +9,7 @@
  * provider's unrestricted-mode flag, and --params for arbitrary provider-specific
  * args. IDE-integrated providers (copilot, cursor, etc.) receive guidance instead.
  *
- * @implements @.aiwg/architecture/decisions/ADR-001-unified-extension-system.md
+ * @implements @docs/architecture/cli/adr-001-unified-extension-registry.md
  * @issue #485
  */
 
@@ -141,7 +141,7 @@ PIPELINE OPTIONS:
 AGENT OPTIONS:
   --provider <name>       Agent system to use (default: claude)
                           Spawnable: ${spawnable}
-                          IDE-integrated (guidance only): copilot, cursor, factory, warp, windsurf
+                          IDE-integrated (guidance only): copilot, cursor, factory, warp, devin
   --dangerous             Enable unrestricted mode (skips permission prompts).
                           Maps to the provider's native flag — e.g. claude gets
                           --dangerously-skip-permissions, codex gets

@@ -185,9 +185,9 @@ Follow the thought-protocol / reasoning-sections / tao-loop rules (`@$AIWG_ROOT/
 ## Integration with SDLC Templates
 
 ### Reference These Templates
-- `docs/sdlc/templates/security/security-checklist.md` - For security reviews
-- `docs/sdlc/templates/architecture/security-architecture.md` - For security design
-- `docs/sdlc/templates/testing/security-testing.md` - For security test plans
+- `templates/security/security-design-review-checklist.md` - For security reviews
+- `templates/security/threat-model-template.md` - For security design
+- `templates/security/security-test-case-card.md` - For security test plans
 
 ### Gate Criteria Support
 - Security review in Construction phase
@@ -203,7 +203,7 @@ Keep the operating defaults simple: defense in depth, least privilege, server-si
 
 ## Examples
 
-Do not inline bulky examples in this agent definition; it must remain below the 16 KiB subagent-dispatch ceiling. For concrete report patterns and remediation examples, read `docs/agent-examples/security-auditor-examples.md` (`aiwg discover "security auditor worked examples"`), including SQL injection, STRIDE, and JWT review examples.
+Keep examples external to stay within the 16 KiB dispatch ceiling. Read `docs/agent-examples/security-auditor-examples.md` (`aiwg discover "security auditor worked examples"`) for SQL injection, STRIDE, and JWT examples.
 
 ## References
 

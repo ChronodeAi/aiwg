@@ -1,3 +1,5 @@
+import { workerPromptBrief } from '../../../tools/ralph-external/lib/worker-prompt.mjs';
+import { workerMarkerNames } from '../../fixtures/worker-attribution.js';
 import { copyWorkerAdapterRuntime } from '../../helpers/worker-adapter-runtime.mjs';
 /**
  * #2904 (B-OG-39) OpenCode promotion: offline S1 profile work.
@@ -235,8 +237,8 @@ function messages(plan: any): string {
 describe('OpenCode version-bound profile (B-OG-39)', () => {
   it('OC01 pins the evidenced release, driver, template and health grammar; unknown controls stay unqualified', () => {
     const adapter = loadProviderModelCapabilities().providers.opencode.workerHealthAdapter!;
-    expect(OPENCODE_SUPPORTED_VERSIONS).toEqual([VERSION]);
-    expect(adapter).toMatchObject({ supportedVersions: VERSION, adapterVersion: '1',
+    expect(OPENCODE_SUPPORTED_VERSIONS).toEqual(['>=1.18.0 <2.0.0', '>=2.0.26 <3.0.0']);
+    expect(adapter).toMatchObject({ supportedVersions: OPENCODE_SUPPORTED_VERSIONS.join(' || '), adapterVersion: '1',
       runtimeDriver: 'installed:opencode',
       catalogAdapter: { kind: 'file', locator: 'agentic/code/providers/model-catalog.v1.json' },
       invocation: { kind: 'process', executable: 'opencode', stdin: 'closed', versionArgv: ['--version'] },
@@ -245,7 +247,7 @@ describe('OpenCode version-bound profile (B-OG-39)', () => {
       'Follow the instructions in the attached file exactly.']);
     expect(adapter.invocation.argv.join(' ')).not.toMatch(/--auto|bypass|dangerous|--effort/);
     const profile = adapter.invocationProfiles!['direct-shell'];
-    expect(profile.supportedVersions).toBe(VERSION);
+    expect(profile.supportedVersions).toBe(OPENCODE_SUPPORTED_VERSIONS.join(' || '));
     expect(profile.transport).toBe('shell');
     expect(profile.mcp).toBeUndefined();
     expect(Object.keys(profile.controls).sort()).toEqual(['approval', 'children', 'effort', 'fallback', 'finalOutput', 'model',
@@ -282,7 +284,7 @@ describe('OpenCode version-bound profile (B-OG-39)', () => {
     expect(installed.owner.getName()).toBe('opencode-direct');
     expect(installed.owner.constructor.name).toBe('OpenCodeDirectAdapter');
     expect(installed.owner.buildWorkerArgs(
-      { selected: { model: MODEL, effort: { value: null } }, cwd: '/w', briefPath: '/w/brief.md' }, null, {}))
+      { cliVersion: VERSION, selected: { model: MODEL, effort: { value: null } }, cwd: '/w', briefPath: '/w/brief.md' }, null, {}))
       .toEqual(['run', '--format', 'json', '-m', MODEL, '-f', '/w/brief.md', OPENCODE_FIXED_MESSAGE]);
     expect(OPENCODE_DIRECT_STDIN).toBe('closed');
   });
@@ -293,7 +295,7 @@ describe('OpenCode version-bound profile (B-OG-39)', () => {
     let error: any;
     try {
       await inspectWorkerInstallation(installed.owner, { adapter, platform: 'linux', profile: 'direct-shell',
-        cliVersion: adapter.supportedVersions, workerWritableRoots: [], effectiveConfigDigest: `sha256:${'a'.repeat(64)}`,
+        cliVersion: VERSION, workerWritableRoots: [], effectiveConfigDigest: `sha256:${'a'.repeat(64)}`,
         accountScope: 'synthetic', boundary: null, cwd: '/tmp' });
     } catch (e) { error = e; }
     // Before this fix, this threw 'Unsupported installation identity/platform'
@@ -343,14 +345,14 @@ describe('T-OG-15 OpenCode direct command contract', () => {
       env: { PATH: process.env.PATH, AIWG_FAKE_WORKER_CONFIG: file, OPENCODE_UNRELATED_SECRET: '[REDACTED]' } });
     expect(result.code, result.stderr).toBe(0);
     const record = JSON.parse(await readFile(recordPath, 'utf8'));
-    expect(record).toMatchObject({ model: MODEL, format: 'json', message: OPENCODE_FIXED_MESSAGE, file: brief, brief: payload, cwd: workdir });
-    expect(record.argv).toEqual(invocation.argv.slice(2));
+    expect(record).toMatchObject({ model: MODEL, format: 'json', message: OPENCODE_FIXED_MESSAGE, file: `${invocation.finalPath}.worker-brief`, brief: workerPromptBrief(payload, invocation.finalPath!).toString(), cwd: workdir });
+    expect(record.argv).toEqual(invocation.argv.slice(2).map(token => token === invocation.briefPath ? `${invocation.finalPath}.worker-brief` : token));
     expect(JSON.stringify(record.argv)).not.toContain(MARKER);
     // The marker DOES reach the fake, but only through the attached file.
     expect(record.brief).toContain(MARKER);
-    expect(record.envNames.filter((name: string) => !['PWD', 'SHLVL', '_'].includes(name))).toEqual(['AIWG_FAKE_WORKER_CONFIG']);
+    expect(record.envNames.filter((name: string) => !['PWD', 'SHLVL', '_'].includes(name))).toEqual(['AIWG_FAKE_WORKER_CONFIG', ...workerMarkerNames]);
     const stdout = await readFile(invocation.stdoutPath, 'utf8');
-    expect(owner.parseOutput(stdout)).toEqual({ text: `synthetic reply (${payload.length} chars)` });
+    expect(owner.parseOutput(stdout)).toEqual({ text: `synthetic reply (${workerPromptBrief(payload, invocation.finalPath!).toString().length} chars)` });
     const events = stdout.trim().split('\n').map(line => JSON.parse(line));
     expect(events.map(event => owner.observeHealthEvent(event, { kind: 'stdout', id: 'stdout', generation: 0, offset: 0 },
       { invocationId: 'oc02' })?.kind ?? null)).toEqual(['setup', 'activity', 'terminal']);
@@ -370,7 +372,7 @@ describe('T-OG-15 OpenCode direct command contract', () => {
   });
 
   it('OC04 the driver argv maps an explicit effort to #<variant>, refuses malformed effort/alias/path', () => {
-    const input = { selected: { model: MODEL, effort: { value: null } }, cwd: '/w', briefPath: '/w/brief.md' };
+    const input = { cliVersion: VERSION, selected: { model: MODEL, effort: { value: null } }, cwd: '/w', briefPath: '/w/brief.md' };
     expect(owner.buildWorkerArgs(input, null, {})).toEqual(['run', '--format', 'json', '-m', MODEL, '-f', '/w/brief.md', OPENCODE_FIXED_MESSAGE]);
     // An explicit effort is a reasoning-effort variant id, appended as #<effort>.
     expect(owner.buildWorkerArgs({ ...input, selected: { ...input.selected, effort: { value: 'high' } } }, null, {}))
@@ -407,7 +409,7 @@ describe('T-OG-20 OpenCode run identity and signals', () => {
   const profile = () => loadProviderModelCapabilities().providers.opencode.workerHealthAdapter!.invocationProfiles!['direct-shell'];
   const BRIEF = 'synthetic brief';
   const argv = (briefPath: string) => [FAKE, ...owner.buildWorkerArgs(
-    { selected: { model: MODEL, effort: { value: null } }, cwd: '/unused', briefPath }, profile(), {})];
+    { cliVersion: VERSION, selected: { model: MODEL, effort: { value: null } }, cwd: '/unused', briefPath }, profile(), {})];
   const source = { kind: 'stdout' as const, id: 'stdout', generation: 0, offset: 0 };
   const observer = (clock: { t: number }) => owner.createHealthObserver({ provider: 'opencode',
     profile: { health: health() }, invocationId: 'opencode-fixture', now: () => clock.t, wallNow: () => 0, startedAt: 0 });

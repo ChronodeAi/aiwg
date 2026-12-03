@@ -1,6 +1,37 @@
 [
   {
     "kind": "frameworks",
+    "name": "cicd-complete",
+    "source": "agentic/code/frameworks/cicd-complete/docs",
+    "dest": "docs/frameworks/cicd-complete",
+    "files": [
+      "agent-guide.md",
+      "capability-evidence.md",
+      "ci-schema-contracts.md",
+      "constraint-profiles.md",
+      "overview.md",
+      "phases/assess.md",
+      "phases/design.md",
+      "phases/implement.md",
+      "phases/operate.md",
+      "quickstart.md"
+    ]
+  },
+  {
+    "kind": "frameworks",
+    "name": "film-production",
+    "source": "agentic/code/frameworks/film-production/docs",
+    "dest": "docs/frameworks/film-production",
+    "files": [
+      "failure-modes.md",
+      "integration.md",
+      "interfaces.md",
+      "sources.md",
+      "taxonomy.md"
+    ]
+  },
+  {
+    "kind": "frameworks",
     "name": "forensics-complete",
     "source": "agentic/code/frameworks/forensics-complete/docs",
     "dest": "docs/frameworks/forensics-complete",
@@ -40,6 +71,7 @@
     "files": [
       "agent-examples.md",
       "agent-examples/acquisition-manager-examples.md",
+      "llm-model-archive-templates.md",
       "overview.md",
       "standards-reference.md",
       "type-flexible-curation.md",
@@ -70,10 +102,12 @@
     "source": "agentic/code/frameworks/ops-complete/docs",
     "dest": "docs/frameworks/ops-complete",
     "files": [
+      "agent-runner-host-plan.md",
       "extensions-guide.md",
       "overview.md",
       "packet-verification.md",
-      "quickstart.md"
+      "quickstart.md",
+      "runbook-scripts.md"
     ]
   },
   {
@@ -88,6 +122,7 @@
       "agent-examples/documentation-agent-examples.md",
       "agent-examples/quality-agent-examples.md",
       "agent-examples/research-acquisition-agent-examples.md",
+      "bibliographic-services.md",
       "corpus-data-model.md",
       "overview.md",
       "packet-evidence.md",
@@ -140,6 +175,7 @@
       "agent-examples/test-engineer-examples.md",
       "agent-permission-rationale.md",
       "agent-permission-tiers.md",
+      "feature-flags.md",
       "flow-cleanup-checklist.md",
       "multi-agent-documentation-pattern.md",
       "orchestrator-architecture.md",
@@ -160,6 +196,18 @@
     ]
   },
   {
+    "kind": "frameworks",
+    "name": "ux-complete",
+    "source": "agentic/code/frameworks/ux-complete/docs",
+    "dest": "docs/frameworks/ux-complete",
+    "files": [
+      "handoff-index.md",
+      "live-verification.md",
+      "overview.md",
+      "user-guide.md"
+    ]
+  },
+  {
     "kind": "addons",
     "name": "agent-loop",
     "source": "agentic/code/addons/agent-loop/docs",
@@ -172,10 +220,11 @@
       "examples/migration.md",
       "examples/test-fix-loop.md",
       "executable-feedback-guide.md",
+      "hitl-authorization.md",
       "quickstart.md",
       "reflection-memory-guide.md",
       "troubleshooting.md",
-      "when-to-use-ralph.md"
+      "when-to-use-agent-loop.md"
     ]
   },
   {
@@ -215,6 +264,10 @@
       "agent-examples.md",
       "agent-examples/aiwg-steward-examples.md",
       "agent-examples/aiwg-steward-routing-reference.md",
+      "choosing-orchestration.md",
+      "flow-step-contracts.md",
+      "mast-failure-modes.md",
+      "mission-recovery.md",
       "overview.md",
       "rules-reference.md",
       "security/supply-chain/external-npm/_commands.md",
@@ -362,6 +415,17 @@
   },
   {
     "kind": "addons",
+    "name": "launchdarkly",
+    "source": "agentic/code/addons/launchdarkly/docs",
+    "dest": "docs/addons/launchdarkly",
+    "files": [
+      "capability-contract.md",
+      "hosted-mcp.md",
+      "user-guide.md"
+    ]
+  },
+  {
+    "kind": "addons",
     "name": "line-memory",
     "source": "agentic/code/addons/line-memory/docs",
     "dest": "docs/addons/line-memory",
@@ -407,6 +471,25 @@
   },
   {
     "kind": "addons",
+    "name": "pm-os",
+    "source": "agentic/code/addons/pm-os/docs",
+    "dest": "docs/addons/pm-os",
+    "files": [
+      "install-claude-code.md",
+      "install-codex.md",
+      "install-cowork.md",
+      "install-cursor.md",
+      "limitations-cowork.md",
+      "mcp-servers.md",
+      "memory/CAPTURE-MEMORY.md",
+      "memory/MEMORY-SCHEMA.md",
+      "README.md",
+      "rules-brief.md",
+      "upgrade.md"
+    ]
+  },
+  {
+    "kind": "addons",
     "name": "prose-integration",
     "source": "agentic/code/addons/prose-integration/docs",
     "dest": "docs/addons/prose-integration",
@@ -437,6 +520,7 @@
     "source": "agentic/code/addons/testing-quality/docs",
     "dest": "docs/addons/testing-quality",
     "files": [
+      "conformance-workflow.md",
       "overview.md",
       "quickstart.md"
     ]
@@ -447,12 +531,32 @@
     "source": "agentic/code/addons/voice-framework/docs",
     "dest": "docs/addons/voice-framework",
     "files": [
+      "contextual-diagnostics-evaluation.md",
+      "contextual-diagnostics.md",
       "custom-output-modes.md",
+      "natural-voice/ADR-001-evidence-and-ownership.md",
+      "natural-voice/verification-2026-09-06.md",
       "output-mode-integration.md",
       "output-mode-troubleshooting.md",
       "output-modes.md",
       "overview.md",
-      "quickstart.md"
+      "quickstart.md",
+      "voice-output-impact.md",
+      "writing-workflows.md"
+    ]
+  },
+  {
+    "kind": "tools",
+    "name": "eval",
+    "source": "tools/eval/docs",
+    "dest": "docs/tools/eval",
+    "files": [
+      "topology-search-4592-plan.md",
+      "topology-search-4592-readiness.md",
+      "topology-search-4612-notes.md",
+      "topology-search-4612-plan-r2.md",
+      "topology-search-4612-plan.md",
+      "topology-search-4612-results.md"
     ]
   },
   {

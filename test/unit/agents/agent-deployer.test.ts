@@ -383,9 +383,9 @@ Content`,
       expect(existsSync(agentsDir)).toBe(true);
     });
 
-    it('should deploy Windsurf agents to the ProviderDefinition artifact path', async () => {
+    it('should deploy Devin Desktop agents to the ProviderDefinition artifact path', async () => {
       const target: DeploymentTarget = {
-        platform: 'windsurf',
+        platform: 'devin',
         projectPath: projectDir,
       };
 
@@ -394,7 +394,7 @@ Content`,
 
       await deployer.deploy(target);
 
-      const agentsDir = path.join(projectDir, '.windsurf/agents');
+      const agentsDir = path.join(projectDir, '.devin/agents');
       expect(existsSync(agentsDir)).toBe(true);
       const files = await fs.readdir(agentsDir);
       expect(files.some((f) => f === 'writing-validator.md')).toBe(true);

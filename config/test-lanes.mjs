@@ -1,5 +1,28 @@
-// Required offline lane ownership. Live UAT is separately declared by its configs.
+export { reviewedBoundaries as reviewedDispositions } from '../tools/testing/reviewed-boundaries.mjs';
+
+// Runner source ownership and explicit reasons for lanes unavailable in main CI.
+export const unavailableLanes = {
+  'config/vitest.flue-cloudflare-deployed.config.js': 'Manual only: paid Cloudflare Worker deployment requires explicit AIWG_FLUE_CF_DEPLOY=1 and account credentials; never automatic.',
+  'config/vitest.uat-cockpit-live.config.js': 'Requires a live agentic-sandbox executor; the offline CI image does not provide that service.',
+  'config/vitest.uat-daemon.config.js': 'Requires an authenticated provider CLI/account and a real daemon with isolated sockets.',
+  'config/vitest.uat-fleet-sandbox.config.js': 'Requires live fleet SSH targets and agentic-sandbox hosts; unavailable in offline CI.',
+  'config/vitest.uat-live.config.js': 'Requires authenticated Claude/Codex accounts and paid live provider calls.',
+  'config/vitest.uat-serve-live.config.js': 'Requires a live agentic-sandbox service for aiwg serve integration.',
+  'config/vitest.uat-workers-live.config.js': 'Manual fake-CLI subprocess readiness diagnostic; kept separate from stub UAT because process-probe timing needs a dedicated runner budget.',
+  'vscode-extension': 'Requires the VS Code Electron extension host and a display (xvfb on Linux); neither is provisioned in the default CI image.',
+};
+
+// Input-fixture dispositions are checked against their consuming source above.
+export const unavailableTestFiles = {};
+
+// Paths are relative to the owning package. A package script alone never owns
+// all its sources: files must match one of these patterns or an existing lane.
+export const packageRunnerLanes = [
+  { id: 'cockpit-web', runner: 'vitest', package: 'apps/cockpit/web', script: 'test', files: ['src/**/*.test.{ts,tsx}'] },
+  { id: 'vscode-extension', runner: 'mocha', package: 'vscode-extension', script: 'test', files: ['test/**/*.ts'] },
+];
 export const packagingFiles = [
+  'test/integration/flue-package-packaging.test.ts',
   'test/integration/relations-prebuilt-packaging.test.ts',
   'test/integration/artifacts/aiwg-tracking.test.ts',
   'test/smoke/cockpit-base-footprint.test.js',
@@ -21,18 +44,68 @@ export const artifactIndexFiles = [
   'test/integration/artifacts/incremental-build.test.ts',
   'test/integration/artifacts/multi-graph.test.ts',
 ];
-export const discoveryFiles = ['test/integration/artifacts/discover-fortemi-corpus.test.ts'];
+export const discoveryFiles = [
+  'test/integration/artifacts/discover-fortemi-corpus.test.ts',
+  'test/integration/mcpb-release.test.ts',
+];
 // Full-corpus provider deployment owns one shared immutable source cache and
 // runs serially so multiple child CLIs do not compete inside the default lane.
 export const deploymentFiles = [
+  'test/integration/ux-complete-deployment.test.ts',
+  'test/integration/flue-deployment.test.ts',
   'test/integration/use-all-deployment.test.ts',
+  'test/integration/devin-legacy-migration.test.ts',
   'test/integration/hermes-deployment.test.ts',
   'test/integration/guided-setup-walkthrough.test.ts',
+  // Real sdlc and marketing deploys followed by `aiwg remove` (#3769).
+  'test/integration/remove-deployment.test.ts',
+  // Repeated real CLI updates read the same immutable corpus and source index.
+  'test/integration/bundle-reconciliation-cli.test.ts',
+  'test/integration/bundle-reconciliation-codex-cli.test.ts',
+  // Spawns real `aiwg refresh` runs per provider; too slow for the parallel default lane (#3898 tests).
+  'test/integration/refresh-managed-deployment.test.ts',
+  // Offline #3935 inventory: built CLI deploy/refresh across the 18 harnesses.
+  'test/integration/harness-bootstrap-audit.test.ts',
+  // sdlc-complete and ux-complete together, and each framework alone (#4535).
+  'test/integration/sdlc-ux-complement-deployment.test.ts',
+];
+// CI keeps full-corpus deployments serial within each shard. Greedy longest-first
+// packing from CI runs 121250/121405 (#4597) estimates 612927/564770/572148 ms,
+// each below 18 minutes (60% of the 30-minute timeout). Repack when costs change.
+// Partition guards live in test/unit/testing/deployment-lane.test.ts.
+// Reproduce each file alone: nice -n 19 npm run test:deployment -- <file>.
+export const deploymentShards = [
+  [
+    'test/integration/remove-deployment.test.ts',
+    'test/integration/bundle-reconciliation-codex-cli.test.ts',
+    'test/integration/ux-complete-deployment.test.ts',
+    'test/integration/guided-setup-walkthrough.test.ts',
+  ],
+  [
+    'test/integration/flue-deployment.test.ts',
+    'test/integration/use-all-deployment.test.ts',
+    'test/integration/devin-legacy-migration.test.ts',
+    'test/integration/hermes-deployment.test.ts',
+  ],
+  [
+    'test/integration/bundle-reconciliation-cli.test.ts',
+    'test/integration/refresh-managed-deployment.test.ts',
+    'test/integration/harness-bootstrap-audit.test.ts',
+    'test/integration/sdlc-ux-complement-deployment.test.ts',
+  ],
 ];
 // Exhaustive provider deployment matrices run before releases, while focused
 // CLI contracts and a small provider smoke matrix remain in the default lane.
 // These do not overlap the required post-merge deploymentFiles lane above.
 export const releaseSlowFiles = [
+  'test/integration/flue-cloudflare-e2e.test.ts',
+  'test/integration/flue-package-consumer.test.ts',
+  // Real Flue/Pi graph is provisioned from the example lockfile before this lane.
+  'test/integration/flue-node-e2e.test.ts',
+  'test/integration/flue-mcp-http.test.ts',
+  'test/integration/flue-remote-package-consumer.test.ts',
+  // Full-copy marketing ownership includes every addon/extension and a redeploy.
+  'test/integration/ownership-matrix-deployment.test.ts',
   'test/integration/provider-file-locations.test.ts',
   'test/integration/kernel-deployment-conformance.test.ts',
   'test/integration/deployment-completeness.test.ts',
@@ -58,8 +131,9 @@ export const orchestrationConformanceFiles = [
   'test/conformance/mission-v1/**/*.test.ts',
 ];
 // Workspace package test ownership (#3729). Every `test`/`test:*` script in
-// apps/*/package.json must be invoked by a canonical CI job, or be listed in
-// optInPackageTests with a non-empty reason. Non-test harness scripts may also
+// nested package.json must be invoked by a main CI job, owned by a reasoned
+// unavailable lane, or listed in optInPackageTests with a non-empty reason.
+// Non-test harness scripts may also
 // be listed to document a manual-only classification; listed scripts must exist
 // and must NOT be CI-invoked (no redundant entries).
 // Cockpit harness classification: the four smoke harnesses run in CI because
@@ -68,6 +142,7 @@ export const orchestrationConformanceFiles = [
 // shell-core: isolated mkdtemp HOME; vscode: stubbed vscode module + fetch).
 // The two poc harnesses stay manual-only (see entries below).
 export const optInPackageTests = [
+  { package: 'droid-mcp-server', script: 'test', reason: 'Focused package alias; root test:node already executes test/bridge.test.mjs via the CI-owned addon Node pattern.' },
   { package: '@aiwg/cockpit', script: 'test', reason: 'Local aggregate chaining CI-owned smoke with manual-only poc harnesses; CI invokes test:web and smoke directly.' },
   { package: '@aiwg/cockpit', script: 'poc', reason: 'Manual-only PoCs: kill-bridge-isolation.mjs needs fixed ports plus SIGKILL timing (flake-prone on shared runners); security-checks.mjs reads/writes the real $HOME runtime file (non-hermetic).' },
 ];
@@ -97,6 +172,8 @@ export const d17SlowFiles = [
   'test/unit/decision/ensemble-staged-lattice.test.ts',
   // D17-MF probe (#2850): full 5,772-row preparation, shortcut audit, bundle planning and calibrated scoring (about 22 s).
   'test/unit/decision/d17-multifact.test.ts',
+  // Rendering ablation (#2871): full offline generation, shared shortcut audit and request sizing.
+  'test/unit/decision/d17-rendering-ablation.test.ts',
 ];
 export const d29SlowFiles = [
   'test/unit/decision/d29-synthetic-v8.test.mjs',
@@ -110,6 +187,7 @@ export const d29SlowFiles = [
 // Root gate-script exceptions: one explicit owner/reason per non-main invocation.
 // `unwired` is census debt for the release conductor, not an approved manual policy.
 export const scriptLaneExemptions = [
+  { script: 'test:flue-cloudflare-deployed', kind: 'manual', owner: 'provider-maintainers', reason: 'Paid real Cloudflare deployment; explicit opt-in and credentials required. Never CI or release automation.' },
   { script: 'lint:rule-triggers', kind: 'manual', owner: 'discovery-maintainers', reason: 'Advisory trigger coverage report; source explicitly defers --fail-on-missing until coverage closes.' },
   { script: 'lint:tarball', kind: 'release-only', owner: 'release-maintainers', reason: 'Release candidate routine/full profiles invoke the tarball audit in tools/release/release-candidate.mjs.' },
   { script: 'lint:test-process-timeouts:report', kind: 'manual', owner: 'testing-maintainers', reason: 'Advisory full timeout report; main invokes the --enforce-product variant.' },

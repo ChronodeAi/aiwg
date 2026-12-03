@@ -15,6 +15,7 @@ const CURRENT_PLATFORM_IDS = [
   'cursor',
   'deepseek-harness',
   'factory',
+  'flue',
   'grokbot',
   'grok-build',
   'hermes',
@@ -25,11 +26,23 @@ const CURRENT_PLATFORM_IDS = [
   'pi',
   'omp',
   'warp',
-  'windsurf',
+  'devin',
   'generic',
 ];
 
 describe('provider definition registry', () => {
+  it('declares the deployed prompt discovery delivery paths (#3996)', () => {
+    for (const id of ['copilot', 'grok-build']) {
+      const definition = getProviderDefinition(id)!;
+      expect(definition.context).toMatchObject({ promptDiscovery: {
+        delivery: 'bootstrap-rule', files: [id === 'copilot' ? '.github/copilot-instructions.md' : 'AGENTS.md'],
+      } });
+    }
+    expect(getProviderDefinition('hermes')!.context).toMatchObject({ promptDiscovery: {
+      delivery: 'hook-bridge', event: 'pre_llm_call', optIn: true,
+    } });
+  });
+
   it('has a valid definition for every current Platform value', () => {
     const definitions = validateProviderDefinitionRegistry();
 
@@ -55,14 +68,21 @@ describe('provider definition registry', () => {
     }
   });
 
+  it('declares both OpenClaw default active-workspace bootstrap files', () => {
+    expect(getProviderDefinition('openclaw')?.context.bootstrapTargets).toEqual([
+      '~/.openclaw/workspace/AGENTS.md',
+      '~/.openclaw/workspace/SOUL.md',
+    ]);
+  });
+
   it('normalizes existing provider aliases through definition data', () => {
     expect(normalizeProviderDefinitionId('claude-code')).toBe('claude');
     expect(normalizeProviderDefinitionId('openai')).toBe('codex');
     expect(normalizeProviderDefinitionId('tinyhumansai')).toBe('openhuman');
-    expect(normalizeProviderDefinitionId('devin')).toBe('windsurf');
-    expect(normalizeProviderDefinitionId('devin-desktop')).toBe('windsurf');
-    expect(normalizeProviderDefinitionId('devin-local')).toBe('windsurf');
-    expect(normalizeProviderDefinitionId('cascade')).toBe('windsurf');
+    expect(normalizeProviderDefinitionId('devin')).toBe('devin');
+    expect(normalizeProviderDefinitionId('devin-desktop')).toBe('devin');
+    expect(normalizeProviderDefinitionId('devin-local')).toBe('devin');
+    expect(normalizeProviderDefinitionId('cascade')).toBe('devin');
     expect(normalizeProviderDefinitionId('pi-coding-agent')).toBe('pi');
     expect(normalizeProviderDefinitionId('dsh')).toBe('deepseek-harness');
     expect(normalizeProviderDefinitionId('missing-provider')).toBeNull();
@@ -122,7 +142,7 @@ describe('provider definition registry', () => {
     // Project skill root only; the user root resolves from XDG_CONFIG_HOME at
     // deploy time. Never advertise ~/.muse as a default skill root.
     expect(muse?.paths.kernelSkills).toBe('.agents/skills');
-    expect(muse?.paths.artifacts.skills).toBe('.agents/skills');
+    expect(muse?.paths.artifacts.skills).toBe('.agents/.aiwg/skills');
     expect(muse?.paths.deployTarget).toBe('mixed');
     expect(JSON.stringify(muse)).not.toContain('~/.muse');
     expect(muse?.paths.contextFiles.contextFile).toBe('AGENTS.md');
@@ -151,27 +171,27 @@ describe('provider definition registry', () => {
     expect(getProviderDefinition('codex')?.paths.kernelSkills).toBe('.agents/skills');
     expect(getProviderDefinition('openhuman')?.paths.deployTarget).toBe('mixed');
     expect(getProviderDefinition('openhuman')?.paths.kernelSkills).toBe('~/.openhuman/skills');
-    expect(getProviderDefinition('windsurf')?.surfaces.precedence).toContain('.devin/rules/');
-    expect(getProviderDefinition('windsurf')?.paths.artifacts.rules).toBe('.windsurf/rules');
-    expect(getProviderDefinition('windsurf')?.paths.kernelSkills).toBe('.windsurf/skills');
+    expect(getProviderDefinition('devin')?.surfaces.precedence).toContain('.devin/rules/');
+    expect(getProviderDefinition('devin')?.paths.artifacts.rules).toBe('.devin/rules');
+    expect(getProviderDefinition('devin')?.paths.kernelSkills).toBe('.devin/skills');
   });
 
-  it('records the Devin/Windsurf topology decision without enabling .devin writes', () => {
-    const windsurf = getProviderDefinition('windsurf');
+  it('records the Devin Desktop topology decision without enabling .devin writes', () => {
+    const windsurf = getProviderDefinition('devin');
     expect(windsurf).toBeDefined();
     expect(windsurf?.displayName).toBe('Devin Desktop');
     expect(windsurf?.status).toBe('stable');
-    expect(normalizeProviderDefinitionId('devin')).toBe('windsurf');
-    expect(normalizeProviderDefinitionId('devin-desktop')).toBe('windsurf');
+    expect(normalizeProviderDefinitionId('devin')).toBe('devin');
+    expect(normalizeProviderDefinitionId('devin-desktop')).toBe('devin');
     expect(normalizeProviderDefinitionId('devin-cli')).toBeNull();
 
     const desktop = windsurf?.surfaces.related.find((surface) => surface.id === 'devin-desktop');
     expect(desktop?.relationship).toBe('same-provider');
     expect(desktop?.deployable).toBe(true);
-    expect(windsurf?.aliases).toEqual(expect.arrayContaining(['devin', 'devin-desktop', 'devin-local', 'cascade']));
+    expect(windsurf?.aliases).toEqual(expect.arrayContaining(['windsurf', 'devin-desktop', 'devin-local', 'cascade']));
     expect(desktop?.paths.rules).toEqual(['.devin/rules/*.md', '.windsurf/rules/*.md']);
     expect(desktop?.paths.agentsMd).toEqual(['AGENTS.md', 'agents.md']);
-    expect(desktop?.notes.join('\n')).toContain('AIWG keeps .devin/ as ignored local provider output');
+    expect(desktop?.notes.join('\n')).toContain('Devin 3.14 loads .devin/rules/, .devin/skills/, .devin/agents/, and .agents/skills/ natively');
     expect(windsurf?.surfaces.precedence).toEqual([
       '.devin/rules/',
       '.windsurf/rules/',
@@ -200,6 +220,14 @@ describe('provider definition registry', () => {
     expect(getProviderDefinition('openhuman')?.smithPaths.skills).toBe('~/.openhuman/skills');
   });
 
+  it('uses native Copilot instructions for deploy, discovery and smith rule paths', () => {
+    const copilot = getProviderDefinition('copilot')!;
+    expect(copilot.paths.artifacts.rules).toBe('.github/instructions');
+    expect(copilot.paths.artifacts.behaviors).toBe('.github/instructions');
+    expect(copilot.paths.contextDiscovery.rules).toBe('.github/instructions');
+    expect(copilot.smithPaths.rules).toBe('.github/instructions');
+  });
+
   it('models context-discovery paths separately where regenerate differs from deploy paths', () => {
     expect(getProviderDefinition('pi')?.paths.artifacts.rules).toBe('.pi/rules');
     expect(getProviderDefinition('pi')?.paths.contextDiscovery.rules).toBeNull();
@@ -207,8 +235,6 @@ describe('provider definition registry', () => {
     expect(getProviderDefinition('hermes')?.paths.contextDiscovery.rules).toBeNull();
     expect(getProviderDefinition('codex')?.paths.artifacts.skills).toBe('.codex/.aiwg/skills');
     expect(getProviderDefinition('codex')?.paths.contextDiscovery.skills).toBe('.agents/skills');
-    expect(getProviderDefinition('copilot')?.paths.artifacts.rules).toBe('.github/copilot-rules');
-    expect(getProviderDefinition('copilot')?.paths.contextDiscovery.rules).toBe('.github/instructions');
     expect(getProviderDefinition('openhuman')?.paths.artifacts.agents).toBeNull();
     expect(getProviderDefinition('openhuman')?.paths.contextDiscovery.agents).toBe('.agents/agents');
   });

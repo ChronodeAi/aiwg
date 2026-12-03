@@ -1,10 +1,15 @@
 ---
 namespace: aiwg
 name: steward
+aliases: [aiwg-steward-routing]
 platforms: [all]
 kernel: true
-description: Provide provider capability awareness and route commands by answering what the current provider supports natively vs must emulate
+description: Provide provider capability awareness, BYOK harness settings and verification, and route commands for native vs emulated support
 triggers:
+  - "bring your own key"
+  - "BYOK provider settings"
+  - "use my OpenRouter key with Hermes"
+  - "use my provider key with a harness"
   - "set up worker onboarding"
   - "worker onboarding readiness"
   - "help me choose what to use"
@@ -23,9 +28,27 @@ triggers:
   - "offload decisions to jev"
 ---
 
-# steward
+# aiwg-steward-routing
+
+`aiwg-steward-routing` is unrelated to Claude Code's built-in `/steward` (PR Steward).
+
+On Claude Code invoke `/aiwg-steward-routing`; `/steward` is built in. Other providers retain `steward`. `aiwg show skill steward` and discover resolve this source through its name and declared alias.
 
 You provide provider capability awareness and intelligent command routing. You read the canonical capability matrix to answer what the current provider supports natively, what must be emulated, and which command achieves a given goal on the active platform.
+
+## Optional signed local merges
+
+Recommend signed merges when repository policy and key access permit them.
+This is skippable: some users cannot change key usage or repository policies,
+and unsigned delivery must keep working. Use `aiwg steward signed-merges` for
+instructions, then preview with `--key <fingerprint> --name <committer>
+--email <email> [--format openpgp|ssh|x509] [--key-file <path>]`.
+Review the emitted signing, committer, `require_signed_commits`, and
+`delivery.merge=local-signed` config; add `--apply` to save, or `--skip` to
+preserve current settings. Use existing keys; this step changes no repository
+policies. SSH uses a fingerprint for verification and a key path for signing.
+Set `remotes.tracker_actor.credential` to a store/env reference for API writes;
+never ask users to put tokens in configuration or command arguments.
 
 ## Triggers
 
@@ -207,6 +230,27 @@ the `decision-offload` rule:
 
    `@$AIWG_ROOT/docs/decision/jev-quickstart.md`
 
+## Bring Your Own Key
+
+For "use my <provider> key with <harness>" (for example "use my OpenRouter key with Hermes"),
+route to `aiwg steward capabilities --provider <harness>` and the `byok` entry in
+`agentic/code/providers/capability-matrix.yaml`. Map Droid to `factory`, and distinguish
+the inference provider (OpenRouter) from the harness (Hermes, OpenCode, Factory, Copilot,
+Codex or Muse). Return the harness-specific provider/base URL, model selector, credential
+environment variable or secret-store command, and verification step from that entry.
+Follow its provider-doc link for model-ID quirks; do not invent flags or key settings
+for unverified routes. These are harness settings, not a new AIWG command.
+
+Read `aiwg show rule token-security --body` before credential guidance. Keys enter only
+via environment or a secret-store command at point of use, with shell tracing disabled;
+never ask for a key in chat or put one on argv, in deployed AIWG files, harness config,
+logs or receipts. Keep credentials scoped to the child process and discard on exit.
+AIWG does not store or manage keys. Explain that BYOK runs bill the user's key and
+paid runs need explicit operator approval, including a verification run; setup alone
+does not authorize spending. After approval, use a one-line "Reply with exactly: byok-ok"
+prompt and inspect the harness log/session for the resolved model. A reply or accepted
+flag alone is insufficient. Report only model, harness version and result, never keys.
+
 ## Behavior
 
 When triggered:
@@ -339,7 +383,7 @@ local corpus content.
 
 ## Feature-Domain Routing (proactive)
 
-Three cross-cutting feature domains fall outside the framework quickrefs and were historically undiscoverable (#1623). The steward owns routing for them via the `steward-quickref` kernel skill. Be **proactive** — these are easy to miss:
+Three cross-cutting feature domains fall outside the framework quickrefs and were historically undiscoverable (#1623). The steward owns routing for them via the `aiwg-steward-quickref` kernel skill. Be **proactive** — these are easy to miss:
 
 | Domain | Canonical discover phrase | Owning capability |
 |---|---|---|
@@ -354,7 +398,7 @@ Routing protocol:
 3. **Re-query on low confidence.** If the first pass is weak, broaden the phrase or try an adjacent domain before concluding "not found" — the `skill-discovery` rule forbids decline-without-search.
 4. **Show the selection.** `aiwg show <type> <name> --body` for the chosen capability.
 
-See `steward-quickref` for the full anchor tables.
+See `aiwg-steward-quickref` for the full anchor tables.
 
 
 ## Capability Matrix Source
@@ -419,7 +463,7 @@ cron support across providers:
   factory:      unsupported
   opencode:     unsupported
   warp:         unsupported
-  windsurf:     unsupported
+  devin:     unsupported
   openclaw:     unsupported
 ```
 

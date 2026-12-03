@@ -70,6 +70,26 @@ describe('B1 rule delivery regressions', () => {
     }, 90_000);
   }
 
+  it.each(['codex', 'muse', 'antigravity'])('%s: startup and index forbid discovered mirror reads (#4234)', provider => {
+    const { source, target } = setup();
+    deploy(source, target, provider);
+    const startup = fs.readFileSync(path.join(target, 'AGENTS.md'), 'utf8');
+    const index = fs.readFileSync(path.join(target, `.${provider}/rules/RULES-INDEX.md`), 'utf8');
+    const rendered = renderRuleKernelIndex([{ name: 'fixture-kernel', tagged: true, activation: 'kernel' }],
+      false, true, (rule: { name: string }) => `${rule.name}.md`);
+    for (const text of [startup, index, rendered]) {
+      expect(text).toContain('never open `.agents/skills/**` or `agentic/code/**`');
+      expect(text).toContain("including a discovered skill's mirror file or a template");
+      expect(text).toContain('After discover, use `aiwg show <type> <name>` and its drill-ins');
+    }
+    {
+      const hook = startup.split(`<!-- AIWG:rule-hook-${provider}:start -->`)[1];
+      expect(hook).toContain('first information-gathering call');
+      expect(hook.indexOf('aiwg discover')).toBeLessThan(hook.indexOf('RULES-INDEX.md'));
+      expect(hook).toContain('After discovery, read and follow');
+    }
+  }, 90_000);
+
   it('preserves an unmanaged core file with an advisory, then replaces it under --force', () => {
     const { source, target } = setup();
     const file = path.join(target, '.claude/rules/core-core-policy.md');
@@ -125,7 +145,7 @@ describe('B1 rule delivery regressions', () => {
     ];
     expect(renderRuleKernelIndex(rules)).toBe([
       '# Rule kernel index', '',
-      "Fetch and follow each rule's full body before governed work: `aiwg show rule <name> --body`.", '',
+      "Fetch a rule's full body when a task or discovered component needs it: `aiwg show rule <name> --body`.", '',
       '- unsummarized', '', '- safety — Keep `literal` wording — including punctuation!', '',
       '- guide — Read guidance.', '',
     ].join('\n'));
@@ -137,8 +157,8 @@ describe('B1 rule delivery regressions', () => {
       { name: 'guide', tagged: true, activation: 'summary', summary: 'Read guidance.' },
     ], false, true)).toBe([
       '# Rule kernel index', '',
-      '- safety — Fetch and follow the full rule before governed work. Fetch and follow: `aiwg show rule safety --body`.', '',
-      '- guide — Read guidance. Fetch and follow: `aiwg show rule guide --body`.', '',
+      '- safety — Binding kernel rule. Full rule: `aiwg show rule safety --body`.', '',
+      '- guide — Read guidance. Fetch when a task or discovered component needs it: `aiwg show rule guide --body`.', '',
     ].join('\n'));
   });
 

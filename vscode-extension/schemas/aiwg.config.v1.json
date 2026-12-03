@@ -154,14 +154,14 @@
     },
     "installed": {
       "type": "object",
-      "description": "Installed AIWG frameworks",
+      "description": "Declared bundles per provider, including pending deployments",
       "additionalProperties": {
         "$ref": "#/definitions/InstalledFramework"
       }
     },
     "providers": {
       "type": "array",
-      "description": "Active AI provider targets",
+      "description": "Active AI provider targets; devin is canonical, windsurf is a deprecated alias",
       "items": {
         "type": "string",
         "enum": [
@@ -169,6 +169,7 @@
           "copilot",
           "cursor",
           "warp",
+          "devin",
           "windsurf",
           "openclaw",
           "codex",
@@ -507,6 +508,10 @@
       "description": "Repo control / delivery policy \u2014 how AIWG agents are expected to ship code (#995)",
       "additionalProperties": false,
       "properties": {
+        "pr_steward_guidance": {
+          "type": "boolean",
+          "description": "Override managed Claude PR Steward guidance. When absent, project the loaded delivery policy; false disables it."
+        },
         "mode": {
           "type": "string",
           "enum": [
@@ -515,6 +520,11 @@
             "pr-required"
           ],
           "description": "How agents deliver code. direct = commit/push to default_branch; feature-branch = push branch, no PR; pr-required = branch + PR (default)"
+        },
+        "merge": {
+          "type": "string",
+          "enum": ["local-signed", "local", "tracker"],
+          "description": "Merge execution route. Defaults to tracker; local-signed is optional and requires signing configuration."
         },
         "default_branch": {
           "type": "string",
@@ -738,10 +748,8 @@
                   "minimum": 0,
                   "default": 2
                 },
-                "max_workers": {
-                  "type": "integer",
-                  "minimum": 1
-                }
+                "max_workers": { "type": "integer", "minimum": 1 },
+                "max_snapshot_age_seconds": { "type": "number", "exclusiveMinimum": 0, "default": 300 }
               }
             }
           }
@@ -1236,6 +1244,26 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "precedence": {
+          "type": "object",
+          "description": "Per-rule ordering overrides. Non-overridable rules reject every override; rule IDs must resolve unambiguously.",
+          "propertyNames": {
+            "minLength": 1,
+            "not": { "enum": ["__proto__", "prototype", "constructor"] }
+          },
+          "additionalProperties": {
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": false,
+            "properties": {
+              "tier": { "type": "string", "enum": ["critical", "high", "medium", "low"] },
+              "project_context": {
+                "type": "boolean",
+                "description": "Explicitly allow WORKSPACE.md project context to outrank this rule."
+              }
+            }
+          }
+        },
         "inline_budget_tokens": {
           "type": "integer",
           "minimum": 0,
@@ -1374,6 +1402,55 @@
           "type": "string",
           "minLength": 1,
           "format": "uri"
+        },
+        "extraWritableRoots": {
+          "type": "array", "maxItems": 16, "uniqueItems": true,
+          "description": "Opt-in narrow Codex cache directories. Absolute or ~-relative; HOME, system and broad roots are rejected at runtime.",
+          "items": { "type": "string", "minLength": 3, "pattern": "^(?:/|~/)[^\\u0000-\\u001f\\u007f]+$" }
+        },
+        "nixDaemonSocket": {
+          "type": "boolean", "default": false,
+          "description": "Opt in to the Nix daemon socket only; no general worker network access. Requires Codex 0.163.0 or newer."
+        },
+        "modelLimits": {
+          "type": "object",
+          "propertyNames": { "type": "string", "minLength": 1 },
+          "description": "Operator-declared per-selector limits for CLI model discovery; overrides provider display-name limits.",
+          "additionalProperties": {
+            "type": "object", "additionalProperties": false,
+            "required": ["contextTokens"],
+            "properties": {
+              "contextTokens": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+              "maxOutputTokens": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 }
+            }
+          }
+        },
+        "localModels": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["endpoint", "models"],
+          "description": "Operator-declared self-hosted execution path; GET endpoint/models observes presence, not backend identity or privacy guarantees.",
+          "properties": {
+            "endpoint": { "type": "string", "format": "uri", "pattern": "^https?://" },
+            "authEnv": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+            "allowedHosts": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+            "timeoutMs": { "type": "integer", "minimum": 1, "maximum": 30000 },
+            "models": {
+              "type": "array", "minItems": 1,
+              "items": {
+                "type": "object", "additionalProperties": false,
+                "required": ["id", "checkpoint"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "checkpoint": { "type": "string", "minLength": 1 },
+                  "family": { "type": "string", "minLength": 1 },
+                  "contextTokens": { "type": "integer", "minimum": 1 },
+                  "maxOutputTokens": { "type": "integer", "minimum": 1 },
+                  "efforts": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "minLength": 1 } }
+                }
+              }
+            }
+          }
         },
         "accountScope": {
           "type": "string",
@@ -2488,6 +2565,16 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "credential": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "store": { "type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$" },
+            "env": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" }
+          },
+          "oneOf": [{ "required": ["store"], "properties": { "store": {} } }, { "required": ["env"], "properties": { "env": {} } }],
+          "description": "Sensitive-input reference only; never a literal token."
+        },
         "login": {
           "type": "string",
           "description": "Forge login that should author delivery writes."
@@ -3233,29 +3320,54 @@
     },
     "InstalledFramework": {
       "type": "object",
-      "description": "Metadata for an installed AIWG framework",
+      "description": "A bundle declaration; empty provider counts mean pending deployment",
+      "required": ["deployedTo"],
       "properties": {
-        "version": {
-          "type": "string",
-          "description": "Installed framework version (CalVer: YYYY.M.PATCH)"
+        "version": { "type": "string" },
+        "source": { "type": "string" },
+        "installedAt": { "type": "string", "format": "date-time" },
+        "manifestHash": { "type": "string" },
+        "localPath": { "type": "string" },
+        "localType": { "type": "string" },
+        "manifestVersion": { "type": "string" },
+        "artifactHashes": { "type": "object", "additionalProperties": { "type": "string" } },
+        "deployedArtifactHashes": {
+          "type": "object",
+          "additionalProperties": { "type": "object", "additionalProperties": { "type": "string" } }
         },
-        "providers": {
-          "type": "array",
-          "description": "Providers this framework was deployed to",
-          "items": {
-            "type": "string"
+        "deployedTo": {
+          "type": "object",
+          "allOf": [{ "patternProperties": { "^(?!flue$)": { "type": "object", "properties": { "package": false } } } }],
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "agents": { "type": "integer", "minimum": 0 },
+              "commands": { "type": "integer", "minimum": 0 },
+              "skills": { "type": "integer", "minimum": 0 },
+              "rules": { "type": "integer", "minimum": 0 },
+              "entries": { "type": "object" },
+              "skipUtils": { "type": "boolean", "description": "Effective --no-utils flag at deployment" },
+              "kernelOnly": { "type": "boolean", "description": "Effective kernel-only deployment scope" },
+              "copy": { "type": "boolean", "description": "Keep project copies during refresh/update; only explicit remove deletes them" },
+              "package": { "type": "boolean", "description": "Import Flue skills from @aiwg/flue instead of copying them" }
+            },
+            "additionalProperties": false,
+            "anyOf": [
+              { "propertyNames": { "enum": ["copy", "package", "skipUtils", "kernelOnly"] } },
+              { "required": ["agents", "commands", "skills", "rules"], "properties": { "agents": {}, "commands": {}, "skills": {}, "rules": {} } }
+            ]
           }
-        },
-        "installedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "ISO 8601 timestamp of installation"
-        },
-        "source": {
-          "type": "string",
-          "description": "Source registry or path"
         }
       },
+      "anyOf": [
+        {
+          "properties": {
+            "version": false, "source": false, "installedAt": false,
+            "deployedTo": { "type": "object", "additionalProperties": { "type": "object", "propertyNames": { "enum": ["copy", "package", "skipUtils", "kernelOnly"] } } }
+          }
+        },
+        { "required": ["version", "source", "installedAt"], "properties": { "version": {}, "source": {}, "installedAt": {} } }
+      ],
       "additionalProperties": false
     }
   }

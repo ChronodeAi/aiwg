@@ -408,6 +408,9 @@ describe("injectServers", () => {
   beforeEach(async () => {
     tempDir = await mkdtemp(join(tmpdir(), "aiwg-mcp-inject-"));
     filesystemBoundary.root = tempDir;
+    vi.stubEnv('HOME', join(tempDir, 'provider-home'));
+    vi.stubEnv('USERPROFILE', join(tempDir, 'provider-home'));
+    vi.stubEnv('APPDATA', join(tempDir, 'provider-home/AppData/Roaming'));
     projectDir = join(tempDir, "project");
     await mkdir(projectDir, { recursive: true });
 
@@ -474,9 +477,10 @@ describe("injectServers", () => {
     { provider: "cursor", location: "project", file: ".cursor/mcp.json", shape: "plain" },
     { provider: "factory", location: "home", file: ".factory/mcp.json", shape: "factory" },
     { provider: "opencode", location: "project", file: "opencode.json", shape: "opencode" },
-    { provider: "antigravity", location: "project", file: ".agents/mcp_config.json", shape: "antigravity" },
-    { provider: "agy", location: "project", file: ".agents/mcp_config.json", shape: "antigravity" },
-    { provider: "windsurf", location: "home", file: ".codeium/windsurf/mcp_config.json", shape: "plain" },
+    { provider: "antigravity", location: "project", file: ".agents/plugins/aiwg/mcp_config.json", shape: "antigravity" },
+    { provider: "agy", location: "project", file: ".agents/plugins/aiwg/mcp_config.json", shape: "antigravity" },
+    { provider: "devin", location: "project", file: ".devin/mcp_config.json", shape: "plain" },
+    { provider: "windsurf", location: "project", file: ".devin/mcp_config.json", shape: "plain" },
     { provider: "warp", location: "home", file: ".warp/mcp.json", shape: "plain" },
   ] as const;
 
@@ -521,6 +525,7 @@ describe("injectServers", () => {
       const configPath = getProviderConfigPath(provider, projectDir);
       const outside = join(tempDir, "outside");
       await mkdir(outside);
+      await mkdir(dirname(dirname(configPath)), { recursive: true });
       await symlink(outside, dirname(configPath));
       const before = await readFile(registry.getPath(), "utf-8");
       filesystemBoundary.mutations = [];
@@ -531,7 +536,7 @@ describe("injectServers", () => {
     },
   );
 
-  it.each(["claude", "antigravity", "omp", "grok-build", "factory", "codex", "openai", "windsurf", "warp"] as const)(
+  it.each(["claude", "antigravity", "omp", "grok-build", "factory", "codex", "openai", "devin", "warp"] as const)(
     "allows user root aliases for %s", async provider => {
       vi.stubEnv("HOME", join(tempDir, "provider-home"));
       vi.stubEnv("PI_CODING_AGENT_DIR", join(tempDir, "provider-home", ".omp", "agent"));
@@ -643,7 +648,7 @@ describe("injectServers", () => {
   it("allows literal credentials for the private home-scope windsurf target, by design", async () => {
     vi.stubEnv("HOME", join(tempDir, "provider-home"));
     await registry.add({ name: "local", type: "stdio", command: "synthetic-command", env: { API_TOKEN: "canary-env-123" } });
-    const result = await inject(registry, "windsurf", { projectDir });
+    const result = await inject(registry, "windsurf", { projectDir, scope: "user" });
     expect(result.error).toBeUndefined();
     const data = JSON.parse(await readFile(result.configPath, "utf-8"));
     expect(data.mcpServers.local.env).toEqual({ API_TOKEN: "canary-env-123" });
@@ -668,7 +673,7 @@ describe("injectServers", () => {
   it("allows credential-looking args at the private home-scope windsurf target, by design (PR #279: 'Credential heuristics for args' not changed)", async () => {
     vi.stubEnv("HOME", join(tempDir, "provider-home"));
     await registry.add({ name: "local", type: "stdio", command: "synthetic-command", args: ["--token=canary-arg-123"] });
-    const result = await inject(registry, "windsurf", { projectDir });
+    const result = await inject(registry, "windsurf", { projectDir, scope: "user" });
     expect(result.error).toBeUndefined();
     const data = JSON.parse(await readFile(result.configPath, "utf-8"));
     expect(data.mcpServers.local.args).toEqual(["--token=canary-arg-123"]);
@@ -748,7 +753,7 @@ describe("injectServers", () => {
       // OMP files can carry oauth/auth secrets, so they are always owner-only,
       // independent of scope - unlike the other home-scope-only providers below.
       expect(after.mode & 0o777).toBe(
-        scope === "user" || ["factory", "codex", "openai", "windsurf", "warp", "omp", "oh-my-pi"].includes(provider)
+        scope === "user" || ["factory", "codex", "openai", "warp", "omp", "oh-my-pi"].includes(provider)
           ? 0o600
           : 0o644,
       );
@@ -760,7 +765,7 @@ describe("injectServers", () => {
     }
   });
 
-  it.each(safeDestinations.filter(({ provider, scope }) => scope === "user" || ["factory", "codex", "openai", "windsurf", "warp"].includes(provider)))("creates a private user config for $provider at $scope scope", async ({ provider, scope }) => {
+  it.each(safeDestinations.filter(({ provider, scope }) => scope === "user" || ["factory", "codex", "openai", "warp"].includes(provider)))("creates a private user config for $provider at $scope scope", async ({ provider, scope }) => {
     vi.stubEnv("HOME", join(tempDir, "provider-home"));
     vi.stubEnv("PI_CODING_AGENT_DIR", join(tempDir, "provider-home", ".omp", "agent"));
     vi.stubEnv("GROK_HOME", join(tempDir, "provider-home", ".grok"));
@@ -776,7 +781,8 @@ describe("injectServers", () => {
   // Characterization only: alias bookkeeping differs between implementations.
   // Do not interpret these expectations as resolving the canonical-ID contract.
   const recordedProvider = (provider: string) => provider === "agy" ? "antigravity"
-    : provider === "claude" ? claudeRecord : provider;
+    : provider === "claude" ? claudeRecord
+    : provider === "windsurf" ? (claudeRecord === "claude" ? "windsurf" : "devin") : provider;
 
   it.each(jsonAdapters)("accepts an existing empty object server map for $provider", async ({ provider, location, file, shape }) => {
     const configPath = join(location === "home" ? join(tempDir, "provider-home") : projectDir, file);
@@ -788,7 +794,7 @@ describe("injectServers", () => {
     });
     const entry = {
       ...(shape === "factory" ? { type: "http", disabled: false } : shape === "opencode" ? { type: "remote" } : shape === "claude" ? { type: "http" } : {}),
-      [shape === "antigravity" ? "serverUrl" : "url"]: "https://memory.internal/mcp",
+      url: "https://memory.internal/mcp",
     };
     expect(JSON.parse(await readFile(configPath, "utf-8"))).toEqual({ preferences: { keep: true }, [key]: { fortemi: entry } });
   });
@@ -796,7 +802,7 @@ describe("injectServers", () => {
   it.each([
     { provider: "claude-code", file: ".mcp.json", key: "mcpServers" },
     { provider: "opencode", file: "opencode.json", key: "mcp" },
-    { provider: "antigravity", file: ".agents/mcp_config.json", key: "mcpServers" },
+    { provider: "antigravity", file: ".agents/plugins/aiwg/mcp_config.json", key: "mcpServers" },
   ].flatMap(adapter => [
     { label: "array root", value: [] },
     { label: "string root", value: "retain" },
@@ -910,7 +916,7 @@ describe("injectServers", () => {
     const result = await inject(registry, provider, { projectDir, servers: ["fortemi"] });
     const entry = {
       ...(shape === "factory" ? { type: "http", disabled: false } : shape === "opencode" ? { type: "remote" } : shape === "claude" ? { type: "http" } : {}),
-      [shape === "antigravity" ? "serverUrl" : "url"]: "https://memory.internal/mcp",
+      url: "https://memory.internal/mcp",
     };
     expect(JSON.parse(await readFile(configPath, "utf-8"))).toEqual({
       ...prior, [key]: { ...prior[key], fortemi: entry },
@@ -941,7 +947,7 @@ describe("injectServers", () => {
     const configPath = join(location === "home" ? join(tempDir, "provider-home") : projectDir, file);
     const entry = {
       ...(shape === "factory" ? { type, disabled: false } : shape === "opencode" ? { type: "remote" } : shape === "claude" ? { type } : {}),
-      [shape === "antigravity" ? "serverUrl" : "url"]: "https://synthetic.example/mcp",
+      url: "https://synthetic.example/mcp",
       ...(location === "project" ? {} : { headers: { "X-Synthetic": "keep" } }),
     };
     expect(result).toEqual({ provider, configPath, serversInjected: ["matrix"], alreadyPresent: [] });
@@ -958,7 +964,7 @@ describe("injectServers", () => {
       : { ...(shape === "factory" ? { type: "stdio", disabled: false } : {}), command: "synthetic-command", args: [] };
     const remote = {
       ...(shape === "factory" ? { type: "http", disabled: false } : shape === "opencode" ? { type: "remote" } : shape === "claude" ? { type: "http" } : {}),
-      [shape === "antigravity" ? "serverUrl" : "url"]: "https://synthetic.example/mcp",
+      url: "https://synthetic.example/mcp",
     };
     expect(result).toEqual({ provider, configPath, serversInjected: ["local", "remote"], alreadyPresent: [] });
     expect(JSON.parse(await readFile(configPath, "utf-8"))).toEqual({ [shape === "opencode" ? "mcp" : "mcpServers"]: { local, remote } });
@@ -1356,8 +1362,11 @@ describe("getProviderConfigPath", () => {
     );
     expect(getProviderConfigPath("factory")).toContain(".factory/mcp.json");
     expect(getProviderConfigPath("codex")).toContain(".codex/config.toml");
+    expect(getProviderConfigPath("devin", "/project")).toContain(
+      ".devin/mcp_config.json",
+    );
     expect(getProviderConfigPath("windsurf")).toContain(
-      "windsurf/mcp_config.json",
+      ".devin/mcp_config.json",
     );
     expect(getProviderConfigPath("warp")).toContain(".warp/mcp.json");
   });
@@ -1370,7 +1379,7 @@ describe("SUPPORTED_PROVIDERS", () => {
     expect(SUPPORTED_PROVIDERS).toContain("factory");
     expect(SUPPORTED_PROVIDERS).toContain("codex");
     expect(SUPPORTED_PROVIDERS).toContain("opencode");
-    expect(SUPPORTED_PROVIDERS).toContain("windsurf");
+    expect(SUPPORTED_PROVIDERS).toContain("devin");
     expect(SUPPORTED_PROVIDERS).toContain("warp");
   });
 });

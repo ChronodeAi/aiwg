@@ -25,7 +25,7 @@ const profile = JSON.parse(readFileSync(join(fixtures, "profile.json"), "utf-8")
 const servers = JSON.parse(readFileSync(join(fixtures, "servers.json"), "utf-8")) as McpServerDefinition[];
 const cliPath = resolve(__dirname, "../../../src/mcp/cli.mjs");
 
-const providers = ["claude-code", "codex", "opencode", "factory", "windsurf", "antigravity", "cursor", "warp"] as InjectProvider[];
+const providers = ["claude-code", "codex", "opencode", "factory", "devin", "antigravity", "cursor", "warp"] as InjectProvider[];
 
 function listFiles(root: string): string[] {
   if (!existsSync(root)) return [];
@@ -160,8 +160,8 @@ describe.each([
     const registry = new Registry(join(root, "config"));
     await registry.add(servers[0]);
     const projectDir = join(root, "project");
-    const config = join(projectDir, ".agents", "mcp_config.json");
-    mkdirSync(join(projectDir, ".agents"), { recursive: true });
+    const config = join(projectDir, ".agents/plugins/aiwg", "mcp_config.json");
+    mkdirSync(join(projectDir, ".agents/plugins/aiwg"), { recursive: true });
     writeFileSync(config, JSON.stringify({ mcpServers: { tracker: { command: "operator", custom: 42, disabledTools: ["operator_denied"] } } }));
     await inject(registry, "antigravity", { projectDir, toolFilters: { deny: ["tracker__delete_issue"], allow: [] } });
     expect(JSON.parse(readFileSync(config, "utf-8")).mcpServers.tracker).toEqual({
@@ -175,8 +175,8 @@ describe.each([
     const registry = new Registry(join(root, "config"));
     await registry.add(servers[0]);
     const projectDir = join(root, "project");
-    const config = join(projectDir, ".agents", "mcp_config.json");
-    mkdirSync(join(projectDir, ".agents"), { recursive: true });
+    const config = join(projectDir, ".agents/plugins/aiwg", "mcp_config.json");
+    mkdirSync(join(projectDir, ".agents/plugins/aiwg"), { recursive: true });
     const original = JSON.stringify({ mcpServers: { tracker: { command: "operator", disabledTools } } });
     writeFileSync(config, original);
     const receipt = vi.spyOn(registry, "recordInjection");

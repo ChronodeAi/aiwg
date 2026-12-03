@@ -23,7 +23,7 @@ commandHint:
 > aiwg show skill <name> --body
 > ```
 >
-> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `steward`) are directly invokable as slash commands. See [skill-discovery rule](https://github.com/jmagly/aiwg/blob/main/agentic/code/addons/aiwg-utils/rules/skill-discovery.md).
+> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `aiwg-steward-routing` on Claude Code) are directly invokable as slash commands. See [skill-discovery rule](https://github.com/jmagly/aiwg/blob/main/agentic/code/addons/aiwg-utils/rules/skill-discovery.md).
 
 
 # Al Memory
@@ -289,7 +289,7 @@ Usage:
 - @$AIWG_ROOT/tools/ralph-external/lib/semantic-memory.mjs — Semantic memory layer
 - @$AIWG_ROOT/tools/ralph-external/lib/memory-retrieval.mjs — Memory query logic
 - @$AIWG_ROOT/tools/ralph-external/lib/memory-promotion.mjs — Cross-task memory promotion
-- @$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/README.md — Al documentation
+- @${CLAUDE_PLUGIN_ROOT}/README.md — Al documentation
 
 ## Storage Routing (#934, #967)
 

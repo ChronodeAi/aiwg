@@ -3,7 +3,7 @@
  *
  * Aggregates all extracted command handlers for registry-based routing.
  *
- * @implements @.aiwg/architecture/decisions/ADR-001-unified-extension-system.md
+ * @implements @docs/architecture/cli/adr-001-unified-extension-registry.md
  * @tests @test/unit/cli/handlers/index.test.ts
  * @issue #42
  */
@@ -114,6 +114,7 @@ import { regenerateHandler, regenerateHandlers } from './regenerate.js';
 import { workspaceContextHandler, workspaceContextHandlers } from './workspace-context.js';
 import { artifactsHandler, artifactsHandlers } from './artifacts.js';
 import { effectHandler, effectHandlers } from './effect.js';
+import { checkpointHandler, checkpointHandlers } from './checkpoint.js';
 import { mcHandler, mcHandlers } from './mc.js';
 import { missionHandlers } from './mission.js';
 import { sdlcAccelerateHandler } from './sdlc-accelerate.js';
@@ -144,6 +145,7 @@ import { modelsHandler } from './models.js';
 import { versionsHandler } from './resource-versions.js';
 import { jobHandler } from './job.js';
 import { costReportHandler } from './cost-report.js';
+import { metricsTokensHandler } from './metrics-tokens.js';
 import { evidenceHandler } from './evidence.js';
 import { artifactVerifyHandler } from './artifact-verify.js';
 import { writingHandler } from './writing.js';
@@ -192,6 +194,7 @@ export {
   runHandler,
   jobHandler,
   costReportHandler,
+  metricsTokensHandler,
   evidenceHandler,
   artifactVerifyHandler,
   outputModeHandler,
@@ -227,6 +230,7 @@ export {
   indexHandler,
   artifactsHandler,
   effectHandler,
+  checkpointHandler,
   corpusHandler,
   discoverHandler,
   showHandler,
@@ -348,6 +352,7 @@ export {
   workspaceContextHandlers,
   artifactsHandlers,
   effectHandlers,
+  checkpointHandlers,
   daemonHandlers,
   sandboxHandlers,
   repoAccessHandlers,
@@ -394,6 +399,7 @@ export const allHandlers: CommandHandler[] = [
   runHandler,
   jobHandler,
   costReportHandler,
+  metricsTokensHandler,
   evidenceHandler,
   artifactVerifyHandler,
   outputModeHandler,
@@ -418,6 +424,7 @@ export const allHandlers: CommandHandler[] = [
   indexHandler,
   artifactsHandler,
   effectHandler,
+  checkpointHandler,
   corpusHandler,
   discoverHandler,
   showHandler,

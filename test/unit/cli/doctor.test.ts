@@ -221,7 +221,7 @@ describe('doctor: deployed skill budget warning', () => {
     expect(content).not.toContain('aiwg use all --provider codex --force');
     expect(content).toContain('aiwg use <bundle> --provider codex');
     expect(content).toContain('standard tier');
-    expect(content).toContain("provName !== 'codex' && provider?.paths?.skills");
+    expect(content).toContain("!['claude', 'codex'].includes(provName) && provider?.paths?.skills");
     expect(content).toContain('startup-visible skills');
   });
 
@@ -415,7 +415,9 @@ describe('doctor: Fortemi Core prebuilt index findings (#1697)', () => {
     expect(content).toContain('fortemi-core-index');
     expect(content).toContain('prebuilt framework index present');
     expect(content).toContain('prebuilt framework index is missing executable metadata');
-    expect(content).toContain('run "npm run release:fortemi-index" before release packaging');
+    expect(content).toContain('fortemiCorePrebuiltRepairHint');
+    expect(content).toContain('— ${repairHint}');
+    expect(content).not.toContain('before release packaging');
   });
 });
 
@@ -572,7 +574,7 @@ describe('tools/cli/doctor.mjs — agent-def size ceiling (#1587)', () => {
   });
 
   it('scans the deployed agent definition file types', () => {
-    // .md, .agent.md (Copilot), .soul.md (Windsurf)
+    // .md, .agent.md (Copilot), .soul.md (Devin Desktop)
     expect(content).toContain('.soul.md');
   });
 
@@ -987,9 +989,9 @@ describe('doctor: worker-probe JSON output and visible empty state (#3066)', () 
     expect(content).toContain('process.exit(2)');
   });
 
-  it('parses --json and requires --probe-workers for it', () => {
+  it('parses --json for offline model checks or explicit probe modes', () => {
     expect(content).toContain("hasDoctorFlagSwitch(argv, '--json'");
-    expect(content).toContain('--json requires --probe-workers');
+    expect(content).toContain('reportDoctorModels');
   });
 
   it('maps one JSON record per CLI from the install-kind findings', () => {
@@ -1142,11 +1144,11 @@ describe('doctor: real-process worker-probe behavior (#3066)', () => {
     expect(result.stderr).toContain('--provider requires a value');
   }, 60_000);
 
-  it('rejects --json without --probe-workers with exit 2', async () => {
+  it('reports offline model checks with --json without --probe-workers', async () => {
     const projectDir = makeProbeProject(null);
     const result = await runDoctorWithArgs(['--json'], projectDir);
-    expect(result.exitCode).toBe(2);
-    expect(result.stderr).toContain('--json requires --probe-workers');
+    expect(result.exitCode).toBe(0);
+    expect(JSON.parse(result.stdout)).toEqual({ checks: [] });
   }, 60_000);
 
   it('prints one visible empty-state line in text mode when nothing is configured', async () => {

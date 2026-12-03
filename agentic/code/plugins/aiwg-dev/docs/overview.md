@@ -1,8 +1,8 @@
 # aiwg-dev Overview
 
-aiwg-dev is the contributor toolkit for building AIWG itself. Use it when you are adding or validating addons,
-frameworks, agents, skills, commands, rules, or templates in the AIWG source tree. It is not installed by default and
-is not intended for end users of deployed frameworks.
+aiwg-dev is the toolkit for developing and extending AIWG. Use it when you run AIWG from a local checkout (dev mode,
+`aiwg --use-dev <path>`), or when you add or validate addons, frameworks, agents, skills, commands, rules, or templates
+in an AIWG source tree. It is not installed by default or by `aiwg use all`; install it with `aiwg use aiwg-dev`.
 
 ## Common Use Cases
 
@@ -26,16 +26,19 @@ aiwg use aiwg-dev
 | `dev-doctor` | Full repository health — structure, orphans, placement violations, TypeScript, tests, circular calls |
 | `link-check` | `@file` references in distributable source — catches forbidden `.claude/` refs, bare AIWG-core refs, non-normalized `.aiwg/` refs |
 
-### Scaffolding Skills (Devkit)
+### Scaffolding Skill Aliases (Devkit)
+
+The canonical aiwg-utils skills own guided design and post-creation guidance.
+Load one with `aiwg show skill <canonical> --body`; devkit names remain compatibility aliases.
 
 | Skill | What It Creates |
 |-------|----------------|
-| `devkit-create-addon` | New addon with `manifest.json`, `README.md`, and directory structure |
-| `devkit-create-extension` | New ops-complete extension |
-| `devkit-create-framework` | New framework scaffold |
-| `devkit-create-agent` | New agent definition with correct YAML frontmatter |
-| `devkit-create-command` | New command definition registered in `src/extensions/commands/definitions.ts` |
-| `devkit-create-skill` | New skill with `SKILL.md` in the correct location |
+| `devkit-create-addon` | Alias of `scaffold-addon` — Create a standalone addon. |
+| `devkit-create-extension` | Alias of `scaffold-extension` — Create an extension inside a parent framework. |
+| `devkit-create-framework` | Alias of `scaffold-framework` — Create a complete lifecycle framework. |
+| `devkit-create-agent` | Alias of `add-agent` — Create an agent inside an addon or framework. |
+| `devkit-create-command` | Alias of `add-command` — Create a command inside an addon or framework. |
+| `devkit-create-skill` | Alias of `add-skill` — Create a skill inside an addon or framework. |
 | `devkit-validate` | Run all validation checks on the current working directory |
 | `devkit-test` | Run the test suite with development-appropriate flags |
 
@@ -76,14 +79,15 @@ A "normalized" `.aiwg/` path is one that exists (or will exist) in every project
 
 aiwg-dev is for:
 - AIWG contributors adding new addons, frameworks, or skills
+- Users who customize AIWG by running it from their own checkout in dev mode
 - Developers building custom addons that follow AIWG conventions
 - Anyone running pre-PR validation checks on AIWG source changes
 
-It is not for end users of deployed AIWG frameworks. End users should use `aiwg doctor` (the runtime health check) rather than `dev-doctor` (the source structure check).
+If you only use deployed AIWG frameworks and do not change AIWG itself, you do not need it: use `aiwg doctor` (the runtime health check) rather than `dev-doctor` (the source structure check).
 
 ## References
 
 - [Quickstart](quickstart.md) — Install and validate your first component
-- `@$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/rules/RULES-INDEX.md` — All enforcement rules
-- `@$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/skills/validate-component/SKILL.md` — Full validation logic
-- `@$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/skills/dev-doctor/SKILL.md` — Full health check logic
+- `@${CLAUDE_PLUGIN_ROOT}/rules/RULES-INDEX.md` — All enforcement rules
+- `@${CLAUDE_PLUGIN_ROOT}/skills/validate-component/SKILL.md` — Full validation logic
+- `@${CLAUDE_PLUGIN_ROOT}/skills/dev-doctor/SKILL.md` — Full health check logic

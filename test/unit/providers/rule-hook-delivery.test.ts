@@ -4,12 +4,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileWithCapture as execFileSync } from '../../helpers/exec-file-capture.js';
-import { readRuleDeliveryContext } from '../../helpers/rule-delivery-context.js';
+import { assertRuleStartupHook, readRuleDeliveryContext } from '../../helpers/rule-delivery-context.js';
 import { generate } from '../../../src/smiths/context-pipeline/index.js';
+import { inlineStartup, projectStartup } from '../../../tools/agents/providers/rule-startup.mjs';
 
 const repo = path.resolve(__dirname, '../../..');
 const roots: string[] = [];
 const read = (file: string) => fs.readFileSync(file, 'utf8');
+const noToolsException = ' Except no-tools.';
+const factoryInstructions = " On every new request, your first tool call must be the shell command `aiwg discover --stdin <<'AIWG_REQUEST'` "
+  + "with the request text on the next lines and `AIWG_REQUEST` on the last line; never put request text in quotes on a command line. Answer from its result. "
+  + "Answering or declining without running it violates the skill-discovery rule. Use the `aiwg` CLI, not droid's built-in Skill tool. "
+  + "Before writing an issue, comment, PR, report or SDLC artifact, run the same heredoc command with `--type template` and `<output> template` as the text, "
+  + "read the chosen template with `aiwg show template <name> --body`, and fill every required section.";
 afterEach(() => roots.splice(0).forEach(root => fs.rmSync(root, { recursive: true, force: true })));
 function setup() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aiwg-rule-hooks-')); roots.push(root);
@@ -46,7 +53,63 @@ function deploy(root: string, provider: string, kernelOnly = true) {
 }
 
 describe('per-harness rule hooks (#3740)', () => {
-  it.each(['codex', 'muse', 'factory', 'antigravity', 'pi', 'copilot', 'omp', 'warp', 'hermes', 'grok-build', 'windsurf', 'opencode'])('%s reaches complete kernel files and indexes through its hook', provider => {
+  it('keeps Codex deployment and regeneration discover-first without a prompt hook (#4036)', async () => {
+    const { root, target } = setup();
+    deploy(root, 'codex');
+    const index = read(path.join(target, '.codex/rules/RULES-INDEX.md'));
+    expect(index).toContain('On a new task, first run discovery for the request');
+    for (const regenerate of [false, true]) {
+      if (regenerate) {
+        const file = path.join(target, 'AGENTS.md');
+        fs.writeFileSync(file, read(file).replace(/On a new task[^\n]*\n\n/, '').replace('After discovery, read', 'Read'));
+        await generate({ projectPath: target, provider: 'codex', sections: [], detectExistingFiles: true });
+      }
+      const content = read(path.join(target, 'AGENTS.md'));
+      expect(content).toMatch(/(?:On a new task, first run discovery for the request|New task: run)/);
+      expect(content).toContain('before any other tool call or answer');
+      expect(content.indexOf('aiwg discover --stdin')).toBeLessThan(content.indexOf('[WORKSPACE.md]'));
+      expect(content).toContain('After discovery, read and follow [WORKSPACE.md]');
+      expect(content.match(/AIWG:rule-core:start/g)).toHaveLength(1);
+      expect(content).toContain('CORE_POLICY');
+      expect(content.match(/AIWG:rule-hook-codex:start/g)).toHaveLength(1);
+    }
+  });
+
+  it.each(['copilot', 'grok-build'])('%s carries discover-first when prompt hooks cannot inject context (#3996)', provider => {
+    const { target } = setup();
+    const files = projectStartup({ target }, { name: provider }, '', path.join(target, 'rules/RULES-INDEX.md'));
+    for (const file of files) {
+      expect(read(file)).toContain("aiwg discover --stdin <<'AIWG_REQUEST'");
+      expect(read(file)).toContain('Before any other tool call or answer');
+      expect(read(file)).toContain('aiwg show <type> <name>');
+      expect(read(file)).toContain('--rules --with-rule-bodies');
+      projectStartup({ target }, { name: provider }, '', path.join(target, 'rules/RULES-INDEX.md'));
+      expect(read(file).match(/Before any other tool call or answer/g)).toHaveLength(1);
+    }
+  });
+
+  it.each([...Object.keys(inlineStartup), 'openclaw'])('%s preserves rule routing and the Factory template instruction (#3942, #3996)', provider => {
+    const { target } = setup();
+    const indexFile = path.join(target, `.${provider}/rules/RULES-INDEX.md`);
+    const files = projectStartup({ target, activeWorkspace: target }, { name: provider }, '', indexFile);
+    for (const file of files) {
+      const location = `.${provider}/rules/RULES-INDEX.md`;
+      const original = `${provider}: Before every task and subagent task, read and follow \`${location}\`; read every listed kernel file and fetch matching full rules before governed work.`;
+      const hook = read(file).split(`<!-- AIWG:rule-hook-${provider}:start -->\n`)[1].split(`\n<!-- AIWG:rule-hook-${provider}:end -->`)[0];
+      if (['codex', 'muse', 'antigravity'].includes(provider)) assertRuleStartupHook(read(file), provider, location);
+      else if (['copilot', 'grok-build'].includes(provider)) expect(hook.startsWith(original)).toBe(true);
+      else expect(hook).toBe(original + (provider === 'factory' ? factoryInstructions : '') + noToolsException);
+      expect(hook).toContain(noToolsException.trim());
+      if (provider === 'factory') {
+        expect(hook).toContain("aiwg discover --stdin <<'AIWG_REQUEST'");
+        expect(hook).toContain('never put request text in quotes on a command line');
+        expect(hook).toContain('aiwg show template <name> --body');
+        expect(hook).toContain('fill every required section');
+      }
+    }
+  });
+
+  it.each(['codex', 'muse', 'factory', 'antigravity', 'pi', 'copilot', 'omp', 'warp', 'hermes', 'grok-build', 'devin', 'opencode'])('%s reaches complete kernel files and indexes through its hook', provider => {
     const { root, target } = setup();
     const report = deploy(root, provider);
     const reached = readRuleDeliveryContext(report, provider);
@@ -55,7 +118,7 @@ describe('per-harness rule hooks (#3740)', () => {
     const dir = provider === 'opencode' ? '.opencode/rule' : provider === 'grok-build' ? '.grok/rules'
       : provider === 'copilot' ? '.github/instructions' : `.${provider}/rules`;
     expect(read(path.join(target, dir, 'fixture-kernel.md'))).toContain('FIXTURE_KERNEL_BODY');
-    if (provider === 'windsurf') {
+    if (provider === 'devin') {
       expect(read(path.join(target, dir, 'fixture-kernel.md'))).toContain('trigger: always_on');
       const scoped = read(path.join(target, dir, 'fixture-paths.md'));
       expect(scoped).toContain('trigger: glob'); expect(scoped).toContain('glob: src/**');
@@ -84,6 +147,8 @@ describe('per-harness rule hooks (#3740)', () => {
     }
     for (const { provider, report } of reports) readRuleDeliveryContext(report, provider);
     const content = read(bridge);
+    expect(content.split('<!-- AIWG:rule-hook-factory:start -->\n')[1].split('\n<!-- AIWG:rule-hook-factory:end -->')[0]).toBe(
+      'factory: Before every task and subagent task, read and follow `.factory/rules/RULES-INDEX.md`; read every listed kernel file and fetch matching full rules before governed work.' + factoryInstructions + noToolsException);
     expect(content).toContain('# Operator before'); expect(content).toContain('Operator after');
     expect(content).not.toContain('STALE_KERNEL'); expect(content).not.toContain('old generated');
     expect(content).not.toContain('FIXTURE_KERNEL_BODY');
@@ -145,7 +210,7 @@ describe('per-harness rule hooks (#3740)', () => {
     expect(read(path.join(removedDir, 'operator.md'))).toBe('Operator rule.');
   }, 90_000);
 
-  it.each(['claude', 'cursor', 'windsurf', 'opencode', 'grok-build'])('F4 rejects an unreachable %s kernel index entry and restores it', provider => {
+  it.each(['claude', 'cursor', 'devin', 'opencode', 'grok-build'])('F4 rejects an unreachable %s kernel index entry and restores it', provider => {
     const { root, target } = setup();
     const report = deploy(root, provider);
     const dir = provider === 'opencode' ? '.opencode/rule' : provider === 'grok-build' ? '.grok/rules' : `.${provider}/rules`;
@@ -157,11 +222,11 @@ describe('per-harness rule hooks (#3740)', () => {
     readRuleDeliveryContext(report, provider);
   }, 90_000);
 
-  it.each(['windsurf', 'cursor', 'opencode'])('F4 rejects a disabled %s native loader and restores it', provider => {
+  it.each(['devin', 'cursor', 'opencode'])('F4 rejects a disabled %s native loader and restores it', provider => {
     const { root, target } = setup();
     const report = deploy(root, provider);
     const file = path.join(target, provider === 'opencode' ? 'opencode.json' : provider === 'cursor'
-      ? '.cursor/rules/fixture-kernel.mdc' : '.windsurf/rules/fixture-kernel.md');
+      ? '.cursor/rules/fixture-kernel.mdc' : '.devin/rules/fixture-kernel.md');
     const original = read(file);
     readRuleDeliveryContext(report, provider);
     fs.writeFileSync(file, provider === 'opencode' ? JSON.stringify({ instructions: ['AGENTS.md', 'AIWG.md'] })
@@ -178,13 +243,13 @@ describe('per-harness rule hooks (#3740)', () => {
     expect(source).toContain('no frontmatter marker');
   });
 
-  it.each(['codex', 'windsurf', 'hermes'].flatMap(provider => ['drop hook', 'drop kernel file', 'inline kernel body'].map(mutation => ({ provider, mutation }))))('negative control $provider rejects $mutation, then passes after restoring', ({ provider, mutation }) => {
+  it.each(['codex', 'devin', 'hermes'].flatMap(provider => ['drop hook', 'drop kernel file', 'inline kernel body'].map(mutation => ({ provider, mutation }))))('negative control $provider rejects $mutation, then passes after restoring', ({ provider, mutation }) => {
     const { root, target } = setup();
     const report = deploy(root, provider);
     const bridge = path.join(target, 'AGENTS.md'), kernel = path.join(target, `.${provider}/rules/fixture-kernel.md`);
     const original = read(bridge), body = read(kernel);
     readRuleDeliveryContext(report, provider);
-    if (mutation === 'drop hook') fs.writeFileSync(bridge, original.replace(new RegExp(`${provider}: Before every task[^\\n]*`, 'g'), ''));
+    if (mutation === 'drop hook') fs.writeFileSync(bridge, original.replace(new RegExp(`${provider}: (?:Before every task|On every new directive)[^\\n]*`, 'g'), ''));
     if (mutation === 'drop kernel file') fs.rmSync(kernel);
     if (mutation === 'inline kernel body') fs.writeFileSync(bridge, original + '\n' + body.replace(/^---\n[\s\S]*?\n---\s*/, ''));
     expect(() => readRuleDeliveryContext(report, provider)).toThrow();

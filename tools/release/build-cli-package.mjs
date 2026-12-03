@@ -85,10 +85,19 @@ export async function buildCliPackage({ outputDir = defaultOutputDir } = {}) {
     path.join(outputDir, 'agentic', 'code', 'providers'),
     { recursive: true },
   );
-  // Fresh context generation needs the canonical compact core even without the corpus.
-  for (const source of cli.files.filter(file => file.startsWith('agentic/code/addons/aiwg-utils/rules/'))) {
+  // Keep runtime defaults outside agentic/code/frameworks: that directory signals
+  // a bundled corpus to setup, which must still refuse in the lightweight CLI.
+  await cp(
+    path.join(repoRoot, 'agentic/code/frameworks/sdlc-complete/config/models-v2.json'),
+    path.join(outputDir, 'dist/src/models/models-v2.json'),
+  );
+  // External-plugin context bridges need the rubric template at deployment time.
+  for (const source of cli.files.filter(file => file.startsWith('agentic/code/addons/aiwg-utils/rules/')
+    || file === 'agentic/code/addons/aiwg-utils/templates/context/delegation-rubric.md'
+    || file === 'agentic/code/addons/aiwg-utils/workflow/schemas/workflow-playbook.schema.json'
+    || file.startsWith('agentic/code/addons/aiwg-hooks/'))) {
     await mkdir(path.dirname(path.join(outputDir, source)), { recursive: true });
-    await cp(path.join(repoRoot, source), path.join(outputDir, source));
+    await cp(path.join(repoRoot, source), path.join(outputDir, source), { recursive: true });
   }
   await mkdir(path.join(outputDir, 'schemas'), { recursive: true });
   for (const filename of ['lib/runtime.mjs', 'lib/validator.mjs', 'schemas/flow-graph.schema.json']) {

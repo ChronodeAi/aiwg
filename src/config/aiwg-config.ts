@@ -1,3 +1,5 @@
+import { validateDeliverySettings } from './delivery-validation.js';
+import { validateInstalled } from './installed-validation.js';
 import { preserveInstalledSelection } from './installed-selection.js';
 import { validateHitlPolicy } from '../policy/hitl-validation.js';
 import { normalizeAiwgConfigCandidate } from './config-normalization.js';
@@ -21,6 +23,8 @@ import { validateDecisionConfig, type DecisionConfig } from './decision-config.j
  */
 
 import { validateImportExclusions } from '../sessions/import-exclusions.js';
+import type { DispatchHostThresholds } from './dispatch-host-thresholds.js';
+export type { DispatchHostThresholds } from './dispatch-host-thresholds.js';
 export { DEFAULT_DISPATCH_HOST_THRESHOLDS, resolveDispatchHostThresholds } from './dispatch-thresholds-runtime.mjs';
 
 import { validateIndexGraphOverrides, type IndexBuiltinGraphOverride } from './index-graph-overrides.js';
@@ -38,7 +42,7 @@ import { readFile, access, readdir } from 'fs/promises';
 import { createHash } from 'crypto';
 import { resolve, join, isAbsolute } from 'path';
 import type { ProjectLocalType } from '../extensions/manifest.js';
-import { normalizeNamedCaptures } from '../artifacts/index-builder.js';
+import { normalizeNamedCaptures } from './index-graph-overrides.js';
 import {
   getProviderDefinition,
   getProviderKernelSkillPath,
@@ -97,7 +101,7 @@ export interface DeployedArtifactCounts {
  */
 export interface InstalledEntry {
   /** Deployed version (CalVer or semver) */
-  version: string;
+  version?: string;
 
   /**
    * Source of the deployment:
@@ -106,13 +110,13 @@ export interface InstalledEntry {
    *   "project-local" — came from .aiwg/{extensions,addons,frameworks,plugins,providers}/<id>/ (#1035)
    *   git URL         — direct source URL
    */
-  source: 'bundled' | 'cache' | 'project-local' | string;
+  source?: 'bundled' | 'cache' | 'project-local' | string;
 
   /** ISO-8601 timestamp of last deployment */
-  installedAt: string;
+  installedAt?: string;
 
-  /** Provider → artifact counts */
-  deployedTo: Record<string, DeployedArtifactCounts>;
+  /** Provider → deployed counts or pending intent; copy persists the deployment mode. */
+  deployedTo: Record<string, Partial<DeployedArtifactCounts> & { copy?: boolean; package?: boolean; skipUtils?: boolean; kernelOnly?: boolean }>;
 
   /** SHA-256 of manifest.json at deploy time; used for stale detection */
   manifestHash?: string;
@@ -120,7 +124,7 @@ export interface InstalledEntry {
   /**
    * Project-local-only fields (set when `source === 'project-local'`).
    *
-   * Per @.aiwg/architecture/adr-unified-registry-shape.md (ADR companion to
+   * Per @docs/architecture/cli/adr-001-unified-extension-registry.md (ADR companion to
    * #1035). These three fields MUST be present together when source is
    * `'project-local'` and SHOULD be absent otherwise.
    */
@@ -135,7 +139,7 @@ export interface InstalledEntry {
    * Hashes of source artifacts at deploy time, keyed by source-relative path
    * (e.g., "rules/my-rule.md", "skills/my-skill/SKILL.md"). Used by
    * `aiwg remove` to detect pristine vs. mutated vs. replaced deployed
-   * files per the design at @.aiwg/architecture/design-aiwg-remove-revert.md.
+   * files per the design at @docs/customization/project-local-lifecycle.md.
    *
    * Optional — older entries without this field fall back to "always-prompt"
    * remove behavior until the next `aiwg use` re-records them.
@@ -172,6 +176,8 @@ export interface SecondaryRemote {
 
 /** Which account/tool should perform tracker writes for deliveries. */
 export interface TrackerActorConfig {
+  /** Reference to the existing sensitive-input native store or environment source. */
+  credential?: { store: string; env?: never } | { env: string; store?: never };
   /** Forge login that should author issue/PR/comment/label writes. */
   login?: string;
   /** Tooling route to use for writes. */
@@ -721,32 +727,6 @@ export interface BuildResourceRequirements {
   min_swap_gb?: number;
 }
 
-/**
- * Live host-resource thresholds gating worker dispatch and heavy verification
- * runs (FR-OG-107, #2954). The worker cap defaults to 5 and can be raised explicitly.
- * Other defaults mirror the
- * titan oomd incident prototype (`resource-gate.sh`): load above core count,
- * single-digit free-memory headroom, and sustained memory pressure all queued
- * work instead of launching into them.
- */
-export interface DispatchHostThresholds {
-  /** Minimum available memory (MemAvailable) in GiB. Default 8. */
-  min_avail_mem_gb?: number;
-  /** Maximum 1-minute load relative to core count. Default 1.0. */
-  max_load_ratio?: number;
-  /** Maximum memory PSI `some avg10` (percent). Default 30. */
-  max_mem_psi_avg10?: number;
-  /** Maximum memory PSI `some avg60` (percent). Default 10. */
-  max_mem_psi_avg60?: number;
-  /** Minimum free disk (bavail) in GiB on the evidence/worktree filesystem. Default 2. */
-  min_free_disk_gb?: number;
-  /**
-   * Maximum running workers before dispatch queues. Default 5; configured layers
-   * replace the default and combine with one another by MIN (see #3744).
-   */
-  max_workers?: number;
-}
-
 /** Cheap host-resource preflight run before expensive build commands (#1692). */
 export interface BuildResourcePreflightConfig {
   /** Enable preflight checks for project build scripts. Defaults to false when absent. */
@@ -858,12 +838,14 @@ export interface SigningConfig {
  * @implements #995
  */
 export interface DeliveryConfig {
+  pr_steward_guidance?: boolean; // Claude PR Steward guidance; absent projects loaded delivery policy.
   mode?: DeliveryMode;
   /** Canonical issue storage mode (for example gitea-only, github-only, or local-only). */
   issue_storage?: string;
   default_branch?: string;
   branch_naming?: BranchNaming;
   merge_style?: MergeStyle;
+  merge?: 'local-signed' | 'local' | 'tracker';
   delete_branch_on_merge?: boolean;
   /** When true, agents must wait for CI green before declaring done. */
   require_ci_green?: boolean;
@@ -890,6 +872,7 @@ export interface ResolvedDelivery {
   default_branch: string;
   branch_naming: Required<BranchNaming>;
   merge_style: MergeStyle;
+  merge: 'local-signed' | 'local' | 'tracker';
   delete_branch_on_merge: boolean;
   require_ci_green: boolean;
   require_signed_commits: boolean;
@@ -931,6 +914,7 @@ export function resolveDelivery(delivery: DeliveryConfig | undefined): ResolvedD
       },
     },
     merge_style: delivery?.merge_style ?? 'rebase-merge',
+    merge: delivery?.merge ?? 'tracker',
     delete_branch_on_merge: delivery?.delete_branch_on_merge ?? true,
     require_ci_green: delivery?.require_ci_green ?? true,
     require_signed_commits: delivery?.require_signed_commits ?? false,
@@ -1034,7 +1018,7 @@ export const PROVIDER_PARALLELISM_DEFAULTS: Record<string, ResolvedParallelism> 
   factory:  { max_parallel_subagents: 10, max_parallel_ralph_loops: 3, max_parallel_mc_missions: 6 },
   opencode: { max_parallel_subagents: 10, max_parallel_ralph_loops: 3, max_parallel_mc_missions: 6 },
   warp:     { max_parallel_subagents: 10, max_parallel_ralph_loops: 3, max_parallel_mc_missions: 6 },
-  windsurf: { max_parallel_subagents: 10, max_parallel_ralph_loops: 3, max_parallel_mc_missions: 6 },
+  devin: { max_parallel_subagents: 10, max_parallel_ralph_loops: 3, max_parallel_mc_missions: 6 },
   openclaw: { max_parallel_subagents: 10, max_parallel_ralph_loops: 3, max_parallel_mc_missions: 6 },
   hermes:   { max_parallel_subagents: 10, max_parallel_ralph_loops: 3, max_parallel_mc_missions: 6 },
   // Desktop multi-agent; conservative until native concurrency evidence exists.
@@ -1871,11 +1855,15 @@ export async function readAiwgConfigCandidate(projectDir: string): Promise<AiwgC
     throw new Error(`Invalid .aiwg/aiwg.config:\n${authorizationErrors.map(item => item.message).join('\n')}`);
   }
 
+  // Lazy: rule precedence loads the rule schema, which config readers should not pay for.
+  const { validateProjectRulePrecedence } = await import('../rules/project-precedence.js');
   const threatAssessmentErrors = [
     ...validateThreatAssessmentConfig(parsed.security?.threatAssessment),
     ...validateProjectConfig(parsed.project),
+    ...validateDeliverySettings(parsed),
     ...validateParallelismConfig(parsed.parallelism),
     ...validateDecisionConfig(parsed.decision),
+    ...validateProjectRulePrecedence(projectDir, parsed),
     ...validateRulePinCapabilities(parsed.rules, installedRuleCapabilities(loadRulePinConfigs(projectDir, parsed)), loadRulePinConfigs(projectDir, parsed).user.rules?.pin_groups),
   ];
   if (threatAssessmentErrors.length > 0) {
@@ -1955,11 +1943,15 @@ async function writeAiwgConfigUnlocked(projectDir: string, config: AiwgConfig): 
     config = { ...config, rules: { ...config.rules, pin_groups: pinGroups, always_load: selectors } };
     console.warn(`Uninstalled ${removed.join(', ')}: their rules leave the effective pinned set; retired project capability selectors/groups. User pins remain visible as inactive warnings.`);
   }
+  // Lazy: rule precedence loads the rule schema, which config readers should not pay for.
+  const { validateProjectRulePrecedence } = await import('../rules/project-precedence.js');
   const threatAssessmentErrors = [
     ...validateThreatAssessmentConfig(config.security?.threatAssessment),
     ...validateProjectConfig(config.project),
+    ...validateDeliverySettings(config),
     ...validateParallelismConfig(config.parallelism),
     ...validateDecisionConfig(config.decision),
+    ...validateProjectRulePrecedence(projectDir, config),
     ...validateRulePinCapabilities(config.rules, installedRuleCapabilities(loadRulePinConfigs(projectDir, config)), loadRulePinConfigs(projectDir, config).user.rules?.pin_groups),
   ];
   if (threatAssessmentErrors.length > 0) {
@@ -2049,6 +2041,10 @@ export function updateInstalled(
      * of `providers[]` so doctor/parallelism treat it as primary (#247).
      */
     asPrimary?: boolean;
+    copy?: boolean;
+    package?: boolean;
+    skipUtils?: boolean;
+    kernelOnly?: boolean;
   }
 ): AiwgConfig {
   // Project-local invariant: `source: 'project-local'` requires localPath + localType
@@ -2061,6 +2057,9 @@ export function updateInstalled(
     }
   }
 
+  validateInstalled({ [name]: { version: opts.version, source: opts.source, installedAt: new Date().toISOString(),
+    deployedTo: { [provider]: { agents: counts.agents, commands: counts.commands, skills: counts.skills, rules: counts.rules,
+      copy: opts.copy, package: opts.package, skipUtils: opts.skipUtils, kernelOnly: opts.kernelOnly } } } });
   const existing = config.installed[name] ?? {
     version: opts.version,
     source: opts.source,
@@ -2072,7 +2071,8 @@ export function updateInstalled(
   existing.version = opts.version;
   existing.source = opts.source;
   existing.installedAt = new Date().toISOString();
-  existing.deployedTo[provider] = counts;
+  existing.deployedTo[provider] = { ...counts, ...(opts.package === undefined ? {} : { package: opts.package }), ...(opts.copy === undefined ? {} : { copy: opts.copy }),
+    ...(opts.skipUtils === undefined ? {} : { skipUtils: opts.skipUtils }), ...(opts.kernelOnly === undefined ? {} : { kernelOnly: opts.kernelOnly }) };
   if (opts.manifestHash) existing.manifestHash = opts.manifestHash;
 
   if (opts.source === 'project-local') {
@@ -2133,10 +2133,10 @@ export function getDeploymentSummary(
   for (const entry of Object.values(config.installed)) {
     const counts = entry.deployedTo[targetProvider];
     if (!counts) continue;
-    totals.agents += counts.agents;
-    totals.commands += counts.commands;
-    totals.skills += counts.skills;
-    totals.rules += counts.rules;
+    totals.agents += counts.agents ?? 0;
+    totals.commands += counts.commands ?? 0;
+    totals.skills += counts.skills ?? 0;
+    totals.rules += counts.rules ?? 0;
   }
 
   return totals;

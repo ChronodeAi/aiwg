@@ -49,12 +49,16 @@ import { ScopedFailureBreaker, attributeFailureScope } from './lib/consecutive-f
 import { assertManagedWorkerLaunch, validateManagedAttempt } from './lib/managed-worker-attempt.mjs';
 export { assertManagedWorkerLaunch } from './lib/managed-worker-attempt.mjs';
 import { buildSessionEnvironment } from './lib/session-environment.mjs';
-import { withWorkerPath, boundedPrivateRead } from './lib/worker-inputs.mjs';
+import { withWorkerPath, withWorkerDirectory, boundedPrivateRead } from './lib/worker-inputs.mjs';
+import { prepareWorkerScope } from './lib/worker-scope.mjs';
 import { collectWorkerFinal } from './lib/worker-final.mjs';
-import { verifyRetryPredecessor } from './lib/worker-retry-evidence.mjs';
-import { observeWorkerTermination, terminationRemedy } from './lib/worker-termination.mjs';
-import { buildWorkerInvocationEnvironment, WORKER_INVOCATION_MARKER } from './lib/worker-invocation-processes.mjs';
-import { resolveRetryReference } from './lib/worker-launch-cli.mjs';
+import { workerRunDirectoryRefusal } from './lib/worker-run-directory-refusal.mjs';
+import { createAttemptRunDirectory } from './lib/worker-run-directory.mjs';
+import { workerPromptBrief } from './lib/worker-prompt.mjs';
+import { prepareWorkerRetry, workerRetryRecordFields } from './lib/worker-retry-evidence.mjs';
+import { settleWorkerTermination, terminationRemedy } from './lib/worker-termination.mjs';
+import { WorkerCaptureOwner, assertWorkerCaptureDirectoryAvailable, assertWorkerCapturePathsAvailable } from './lib/worker-capture.mjs';
+import { buildWorkerInvocationEnvironment } from './lib/worker-invocation-processes.mjs';
 import { launcherRecoveryEvidence, observeLauncherRecoveryOutcome, recordLauncherRecoveryHint } from './lib/launcher-recovery-evidence.mjs';
 export { observeLauncherRecoveryOutcome } from './lib/launcher-recovery-evidence.mjs';
 import { publishWorkerUnitExit, readRecordedWorkerUnitStop } from './lib/worker-unit-cleanup.mjs';
@@ -347,14 +351,6 @@ function workerLaunchRefusal(outcome) {
 // Neither worker output nor a caller-supplied result can populate this context.
 const directStartupCorrectionContext = new WeakMap();
 
-// Each attempt directory is created exclusively; its parent is the conductor's job.
-async function createAttemptRunDirectory(runDir) {
-  try { await mkdir(runDir, { mode: 0o700 }); } catch (error) {
-    if (error?.code === 'ENOENT') throw new Error(`Worker run directory parent does not exist: ${dirname(runDir)}; create it (mode 0700) before launch`);
-    throw error;
-  }
-}
-
 async function launchOneWorker(owner, options) {
   const { inspectWorkerPath: inspect, revalidateWorkerInvocationPlan: validatePlan } = await importImpl(import.meta.url, 'serve/worker-invocation.js');
   // Forward the saved-plan path: invocation identity is verified against it (#2905).
@@ -403,11 +399,13 @@ async function launchOneWorker(owner, options) {
   if (invocation.transport !== 'shell') throw new Error('One-shot capture requires shell transport; use the qualified MCP descriptor directly');
   if (process.platform !== 'linux') throw new Error('One-shot worker capture requires qualified Linux process identity');
   const runDir = options.runDir;
+  await assertWorkerCaptureDirectoryAvailable(runDir, inspect);
   const runExists = await inspect(runDir, 'directory');
   if (runExists) {
     const stat = await lstat(runDir);
-    if (stat.uid !== process.getuid() || (stat.mode & 0o077) || (await readdir(runDir)).length) {
-      throw new Error('Worker run directory must be fresh, empty, private and owned');
+    const entries = stat.uid === process.getuid() && !(stat.mode & 0o077) ? await readdir(runDir) : [];
+    if (stat.uid !== process.getuid() || (stat.mode & 0o077) || entries.length) {
+      throw new Error(workerRunDirectoryRefusal(entries));
     }
   }
   const writableRoots = inputs.drivers[invocation.selected.cli].qualification.installation?.workerWritableRoots ?? [invocation.cwd];
@@ -426,12 +424,8 @@ async function launchOneWorker(owner, options) {
   // `writableRoots` is already computed above for the run-directory check)
   // is what it takes to pass the SAME production-resolved roots into this
   // check too.
-  let verifiedPreviousAttemptId = null;
-  if (options?.retryOf !== undefined) {
-    const exitRecord = await verifyRetryPredecessor(await resolveRetryReference(options.retryOf, { inspect }),
-      { newInvocationPath: options?.invocationPath, inspect, workerWritableRoots: writableRoots, checkDescendants: options.checkDescendants });
-    verifiedPreviousAttemptId = exitRecord.invocationId;
-  }
+  options = { ...options, retryEvidence: await prepareWorkerRetry(options, { saved, inspect, workerWritableRoots: writableRoots }) };
+  const verifiedPreviousAttemptId = options.retryEvidence?.previousAttemptId ?? null;
   const paths = (await importImpl(import.meta.url, 'serve/worker-invocation-paths.js')).workerOutputPaths(invocation);
   if (new Set(Object.values(paths)).size !== Object.keys(paths).length || Object.values(paths).some(filename =>
     filename === options.invocationPath || filename === invocation.briefPath
@@ -440,6 +434,7 @@ async function launchOneWorker(owner, options) {
       'stdout.log', 'stdout.events.jsonl', 'stderr.log', '.launch-owner'].some(name => filename === join(runDir, name)))) {
     throw new Error('Worker output paths must be distinct from trusted metadata, capture files and artifact- paths');
   }
+  await assertWorkerCapturePathsAvailable(paths, inspect, { runDir, writableRoots: [invocation.cwd, ...writableRoots] });
   for (const filename of Object.values(paths)) {
     if (await inspect(filename, 'output')) throw new Error('Fresh worker output paths are required');
     if (!await inspect(dirname(filename), 'directory')) throw new Error('Worker output parent is missing');
@@ -449,7 +444,7 @@ async function launchOneWorker(owner, options) {
   // Frame stdin before any spawn: brief-json delivers a conductor-built params
   // document on the stdin pipe, never brief text in argv (#2911).
   const { workerStdinBytes } = await importImpl(import.meta.url, 'serve/worker-stdin-frame.mjs');
-  const stdinBytes = workerStdinBytes(invocation, brief, inputs.drivers[invocation.selected.cli]);
+  const stdinBytes = workerStdinBytes(invocation, workerPromptBrief(brief, paths.final), inputs.drivers[invocation.selected.cli]);
   let gate = (options.checkDispatch ?? checkWorkerDispatch)({ config: inputs.snapshot.config,
     paths: await Promise.all([invocation.cwd, runDir].map(workerDispatchPath)) });
   if (!gate.ok) throw workerDispatchRefusal(gate);
@@ -500,7 +495,7 @@ async function launchOneWorker(owner, options) {
   // themselves; pre-spawn refusals above never reach this point. Global
   // dispatch AND per-CLI enablement are checked inside `admitDirectWorker`
   // before any breaker construction (#2915 final review, finding 1).
-  const invocationId = invocation.invocationId ?? randomUUID();
+  const invocationId = invocation.invocationId ?? options.invocationId ?? randomUUID();
   // #2915 review 4 (finding 8): computed ONCE, before admission, so the
   // SAME digest both gates the allowance reservation here and is published
   // into invocation.json below — never recomputed from a possibly-stale
@@ -517,7 +512,7 @@ async function launchOneWorker(owner, options) {
   // unconditionally here is exactly as safe as computing it conditionally
   // was unsafe — this file no longer has two places that both decide
   // "is this gated" and can disagree.
-  const taskDigest = await stableTaskChainDigest(saved.request, invocation.briefDigest);
+  const taskDigest = options.retryEvidence?.taskDigest ?? await stableTaskChainDigest(saved.request, invocation.briefDigest);
   const dispatchClockNow = () => options.scopedBreaker?.nowMs?.() ?? Number(process.hrtime.bigint()) / 1e6;
   const dispatchGuard = options.dispatchGuard ?? {
     nowMs: dispatchClockNow,
@@ -618,7 +613,7 @@ async function launchOneWorker(owner, options) {
   // the reservation exactly like every other pre-spawn exit, never leak it
   // by throwing before the big try/catch below is reached.
   try {
-    if (!runExists) await createAttemptRunDirectory(runDir); // exclusive attempt: no recursive creation or reuse
+    if (!runExists) await createAttemptRunDirectory(runDir, options.projectRoot); // exclusive attempt
     const runStat = await lstat(runDir);
     if (runStat.uid !== process.getuid()) throw new Error('Worker run directory must be conductor-owned');
     await withWorkerPath(runDir, async target => { const handle = await open(target, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
@@ -639,7 +634,8 @@ async function launchOneWorker(owner, options) {
   const profile = inputs.drivers[invocation.selected.cli].qualification.adapter.invocationProfiles[invocation.selected.profileRef];
   const captures = { stdout: join(runDir, profile.health?.outputFraming === 'jsonl' ? 'stdout.events.jsonl' : 'stdout.log'),
     stderr: join(runDir, 'stderr.log') };
-  const writeRecord = options.publishRecord ?? publishWorkerRecord;
+  const captureOwner = new WorkerCaptureOwner({ runDir, paths, captures, inspect, invocationId });
+  const writeRecord = captureOwner.writer(options.publishRecord ?? publishWorkerRecord, publishWorkerRecord);
   const publishFailures = [];
   let publishing = Promise.resolve();
   // Each write must stay independent: one rejected publish must never block
@@ -668,7 +664,8 @@ async function launchOneWorker(owner, options) {
   let outcome;
   let artifacts;
   try {
-    artifacts = await materializeWorkerArtifacts(invocation, runDir);
+    const scope = await prepareWorkerScope(brief, invocation.cwd, Object.values(paths).flatMap(filename => [filename, `${filename}.launch-owner`]));
+    artifacts = await materializeWorkerArtifacts(invocation, runDir, { brief, invocationId });
     const displayArgv = artifacts.argv.map((token, i) => i === 0 ? token : `<argument:${bytesDigest(token)}>`);
     // #2915 review 4 (finding 4): a STABLE task-chain identity, never the
     // raw request object — `qualificationDigest(saved.request)` included
@@ -685,6 +682,7 @@ async function launchOneWorker(owner, options) {
       // owned, launcher-written, confirmed-terminal evidence for this exact
       // task — never from an unverified caller claim.
       previousAttemptId: verifiedPreviousAttemptId,
+      ...workerRetryRecordFields(options.retryEvidence),
       requestId: invocationId, taskDigest, role: saved.request.role,
       ...(options.managedAdmission ? { attempt: options.attempt } : {}),
       selected: invocation.selected, planDigest: qualificationDigest(saved), invocationDigest: qualificationDigest(invocation),
@@ -693,11 +691,11 @@ async function launchOneWorker(owner, options) {
       // Retain the legacy digest binding while naming both argv stages explicitly.
       argvDigest: qualificationDigest(invocation.argv), placeholderArgvDigest: qualificationDigest(invocation.argv),
       executedArgvDigest: qualificationDigest(artifacts.argv),
-      artifacts: (invocation.artifacts ?? []).map(artifact => ({ name: artifact.name,
+      artifacts: artifacts.declarations.map(artifact => ({ name: artifact.name,
         byteLength: Buffer.byteLength(artifact.content), sha256: bytesDigest(artifact.content) })),
-      envNames: [...new Set([...invocation.envNames, WORKER_INVOCATION_MARKER])], stdin: invocation.stdin,
+      envNames: buildWorkerInvocationEnvironment(invocation.envNames, invocationId, {}, invocation).envNames, stdin: invocation.stdin,
       prompt: { path: invocation.briefPath, digest: invocation.briefDigest }, cwd: invocation.cwd,
-      worktree: { path: invocation.cwd, baseRevision: null }, paths, captures, outputFraming: profile.health?.outputFraming ?? 'opaque',
+      worktree: { path: invocation.cwd, baseRevision: scope?.baseRevision ?? null }, ...(scope ? { scope } : {}), paths, captures, outputFraming: profile.health?.outputFraming ?? 'opaque',
       health: invocation.health ?? null, transport: invocation.transport,
       isolation: { mode: isolation.mode, memoryMaxGb: isolation.mode === 'native-sandbox' ? null : options.memoryMaxGb ?? 4 },
       limits: invocation.limits, maxOutputBytes: Math.min(invocation.maxOutputBytes ?? 10485760, 10485760) });
@@ -706,16 +704,19 @@ async function launchOneWorker(owner, options) {
     // All captures (including the reserved final) open successfully BEFORE spawn.
     for (const filename of [...Object.values(paths), ...Object.values(captures)]) {
       const handle = await withWorkerPath(filename, target => (options.openCapture ?? open)(target, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600));
-      handles.push(handle);
+      handles.push(handle); await captureOwner.reserveOutput(filename, handle);
     }
     // Recheck policy, prompt, installation and exact bindings after file preparation.
-    inputs = await loadInputs();
-    await validate(saved, inputs.snapshot, inputs.drivers, clock(), options.invocationPath);
+    try {
+      inputs = await loadInputs();
+      await validate(saved, inputs.snapshot, inputs.drivers, clock(), options.invocationPath);
+    }
+    catch (error) { await captureOwner.releaseUnstarted(); throw error; }
     gate = (options.checkDispatch ?? checkWorkerDispatch)({ config: inputs.snapshot.config,
       paths: await Promise.all([invocation.cwd, runDir].map(workerDispatchPath)) });
     if (!gate.ok) throw workerDispatchRefusal(gate);
     if (bytesDigest(await boundedPrivateRead(invocation.briefPath, 262144, inspect)) !== invocation.briefDigest) throw new Error('Worker prompt changed before spawn');
-    const environment = buildWorkerInvocationEnvironment(invocation.envNames, invocationId);
+    const environment = buildWorkerInvocationEnvironment(invocation.envNames, invocationId, process.env, invocation);
     const baselineContent = await sampleOwnedWorktreeContent(invocation.cwd, { files: options.healthArtifacts });
     // #2915 round 8 (D2, replaces the former "debit immediately before this
     // call" comment): the ledger debit now happens INSIDE the dispatch-
@@ -791,7 +792,7 @@ async function launchOneWorker(owner, options) {
     const canaryDeadlineMs = admission.token?.canaryKeys?.length > 0 ? admission.token.deadlineMs : null;
     const canaryNowMs = admission.breaker?.nowMs ?? (() => Date.now());
     const result = await captureOneWorker(owner, { child: outcome.child, outcome, invocation, invocationId, supervisor,
-      launchTime, monotonicStart, publish, publishFailures, paths, handles, inspect, inputs, profile, baselineContent, options, brief, stdinBytes, runDir,
+      launchTime, monotonicStart, publish, publishFailures, paths, handles, inspect, inputs, profile, baselineContent, options, brief, stdinBytes, runDir, scope,
       canaryDeadlineMs, canaryNowMs,
       // #2915 review 4 (finding 7): recovery-specific attempt parsing
       // (`getWorkerRecoveryCapabilities(driver).parseWorkerAttemptFinal`) and `result.attemptOutcome`
@@ -909,6 +910,7 @@ async function launchOneWorker(owner, options) {
       await inspect(runDir, 'directory');
       await withWorkerPath(runDir, async target => { const handle = await open(target, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
         try { await handle.chmod(0o700); } finally { await handle.close(); } });
+      await captureOwner.finish();
     }
   }
 }
@@ -949,7 +951,8 @@ async function captureOneWorker(owner, ctx) {
   const { child, outcome, invocation, invocationId, supervisor, launchTime, monotonicStart, publish, paths, handles, options,
     canaryDeadlineMs = null, canaryNowMs = () => Date.now(), recoveryGated = false } = ctx;
   const hasTransport = outcome.mode === 'systemd-unit' || outcome.transportSupervisor;
-  const sampleIdentity = options.sampleIdentity ?? sampleWorkerIdentity;
+  // Spawn-time capture keeps a fast-exiting worker's identity (#3835).
+  const sampleIdentity = options.sampleIdentity ?? (pid => sampleWorkerIdentity(pid, { includeExited: true }));
   // Separate hook from `sampleIdentity` (the worker-side sampler): this one
   // samples the launcher's own trusted transport child, never a worker PID,
   // and tests need to control the two independently (e.g. the transport
@@ -1138,8 +1141,11 @@ async function captureOneWorker(owner, ctx) {
     const native = outcome.unit ? readNative() ?? readRecordedWorkerUnitStop(outcome, { native: true }) : null;
     const members = identity ? sampleWorkerGroup(identity.pgid) : null;
     // Require positive kernel evidence of owned containment being empty.
-    const confirmed = (outcome.mode !== 'systemd-unit' && child.pid === undefined) || observeWorkerTermination({ mode: outcome.mode, native,
-      workerExited: sawExit, identity, supervisor, invocationId }).confirmed;
+    const terminationEvidence = outcome.mode !== 'systemd-unit' && child.pid === undefined
+      ? { confirmed: true, missing: null } : await settleWorkerTermination({ mode: outcome.mode, native,
+        workerExited: sawExit, identity, supervisor, invocationId,
+        detachedPid: !hasTransport && outcome.ownedGroup === true ? child.pid : undefined });
+    const confirmed = terminationEvidence.confirmed;
     // `worker-exit.json`/`worker-identity.json` are written into a directory
     // the worker itself can reach (same UID, no filesystem confinement), so a
     // worker can plant either file before the trusted transport ever writes
@@ -1175,7 +1181,7 @@ async function captureOneWorker(owner, ctx) {
       : outcome.mode === 'systemd-unit' && native?.execMainCode === 1 ? native.execMainStatus : waitCode;
     const result = { invocationId, exitCode, signal: resultSignal,
       endedAt: new Date().toISOString(), termination: confirmed ? 'confirmed' : 'uncertain',
-      descendants: confirmed ? 'none' : 'unknown', timedOut: resultTimedOut,
+      terminationMissing: terminationEvidence.missing, descendants: confirmed ? 'none' : 'unknown', timedOut: resultTimedOut,
       cancelled: stopReason === 'CANCELLED', stopReason, errorCode: errorCode ?? null, capturedBytes: Math.min(total, output.length),
       // Unauthenticated: reported by the worker-writable transport record, not
       // kernel-observed. Never used above for exitCode/signal/termination.
@@ -1209,7 +1215,7 @@ async function captureOneWorker(owner, ctx) {
     let healthAttemptFinalValid = false;
     try {
       const { finalBytes, extracted, parseFinal } = await collectWorkerFinal({
-        path: paths.final, workdir: invocation.cwd, driver, output, invocationId, result,
+        path: paths.final, workdir: invocation.cwd, driver, output, invocationId, result, scope: ctx.scope,
         inspect: ctx.inspect, handle: handles[2], publish, outputFraming: ctx.profile.health?.outputFraming,
       });
       // Consume #2890's strict final contract when supplied by the installed
@@ -1532,12 +1538,12 @@ async function launchOneWorkerBaseline(owner, options, ctx) {
     loadInputs, validate, inspect, clock, qualificationDigest } = ctx;
   let inputs = ctx.inputs;
   let localGate = gate;
-  if (!runExists) await createAttemptRunDirectory(runDir); // exclusive attempt: no recursive creation or reuse
+  if (!runExists) await createAttemptRunDirectory(runDir, options.projectRoot); // exclusive attempt
   const runStat = await lstat(runDir);
   if (runStat.uid !== process.getuid()) throw new Error('Worker run directory must be conductor-owned');
   await withWorkerPath(runDir, async target => { const handle = await open(target, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
     try { await handle.chmod(0o700); } finally { await handle.close(); } });
-  const invocationId = invocation.invocationId ?? (options.managedAdmission ? options.managedInvocationId : randomUUID());
+  const invocationId = invocation.invocationId ?? options.invocationId ?? (options.managedAdmission ? options.managedInvocationId : randomUUID());
   if (options.managedAdmission && invocationId !== options.managedInvocationId) throw new Error('Worker artifact invocation id differs from managed admission');
   const reservation = await withWorkerPath(join(runDir, '.launch-owner'), target => open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600));
   try { await reservation.writeFile(invocationId); await reservation.sync(); } finally { await reservation.close(); }
@@ -1547,7 +1553,8 @@ async function launchOneWorkerBaseline(owner, options, ctx) {
   const profile = inputs.drivers[invocation.selected.cli].qualification.adapter.invocationProfiles[invocation.selected.profileRef];
   const captures = { stdout: join(runDir, profile.health?.outputFraming === 'jsonl' ? 'stdout.events.jsonl' : 'stdout.log'),
     stderr: join(runDir, 'stderr.log') };
-  const writeRecord = options.publishRecord ?? publishWorkerRecord;
+  const captureOwner = new WorkerCaptureOwner({ runDir, paths, captures, inspect, invocationId });
+  const writeRecord = captureOwner.writer(options.publishRecord ?? publishWorkerRecord, publishWorkerRecord);
   const publishFailures = [];
   let publishing = Promise.resolve();
   const artifactLifecycle = new WorkerArtifactLifecycle(invocation, invocationId);
@@ -1562,10 +1569,12 @@ async function launchOneWorkerBaseline(owner, options, ctx) {
   let artifacts;
   let managedSpawnAttempted = false;
   try {
-    artifacts = await materializeWorkerArtifacts(invocation, runDir);
+    const scope = await prepareWorkerScope(ctx.brief, invocation.cwd, Object.values(paths).flatMap(filename => [filename, `${filename}.launch-owner`]));
+    artifacts = await materializeWorkerArtifacts(invocation, runDir, { brief: ctx.brief, invocationId });
     const displayArgv = artifacts.argv.map((token, i) => i === 0 ? token : `<argument:${bytesDigest(token)}>`);
     await publish('invocation.json', { version: 1, origin: 'launcher', invocationId, attemptId: invocationId,
-      previousAttemptId: verifiedPreviousAttemptId ?? null, requestId: options.managedAdmission?.requestId ?? invocationId, taskDigest: qualificationDigest(saved.request), role: saved.request.role,
+      previousAttemptId: verifiedPreviousAttemptId ?? null, requestId: options.managedAdmission?.requestId ?? invocationId, taskDigest: options.retryEvidence?.taskDigest ?? qualificationDigest(saved.request), role: saved.request.role,
+      ...workerRetryRecordFields(options.retryEvidence),
       ...(options.managedAdmission ? { attempt: options.attempt } : {}),
       selected: invocation.selected, planDigest: qualificationDigest(saved), invocationDigest: qualificationDigest(invocation),
       policyDigest: invocation.policyDigest, catalogDigest: invocation.catalogDigest, profileDigest: invocation.profileDigest,
@@ -1573,11 +1582,11 @@ async function launchOneWorkerBaseline(owner, options, ctx) {
       // Retain the legacy digest binding while naming both argv stages explicitly.
       argvDigest: qualificationDigest(invocation.argv), placeholderArgvDigest: qualificationDigest(invocation.argv),
       executedArgvDigest: qualificationDigest(artifacts.argv),
-      artifacts: (invocation.artifacts ?? []).map(artifact => ({ name: artifact.name,
+      artifacts: artifacts.declarations.map(artifact => ({ name: artifact.name,
         byteLength: Buffer.byteLength(artifact.content), sha256: bytesDigest(artifact.content) })),
-      envNames: [...new Set([...invocation.envNames, WORKER_INVOCATION_MARKER])], stdin: invocation.stdin,
+      envNames: buildWorkerInvocationEnvironment(invocation.envNames, invocationId, {}, invocation).envNames, stdin: invocation.stdin,
       prompt: { path: invocation.briefPath, digest: invocation.briefDigest }, cwd: invocation.cwd,
-      worktree: { path: invocation.cwd, baseRevision: null }, paths, captures, outputFraming: profile.health?.outputFraming ?? 'opaque',
+      worktree: { path: invocation.cwd, baseRevision: scope?.baseRevision ?? null }, ...(scope ? { scope } : {}), paths, captures, outputFraming: profile.health?.outputFraming ?? 'opaque',
       health: invocation.health ?? null, transport: invocation.transport,
       isolation: { mode: isolation.mode, memoryMaxGb: isolation.mode === 'native-sandbox' ? null : options.memoryMaxGb ?? 4 },
       limits: invocation.limits, maxOutputBytes: Math.min(invocation.maxOutputBytes ?? 10485760, 10485760) });
@@ -1586,16 +1595,18 @@ async function launchOneWorkerBaseline(owner, options, ctx) {
     // All captures (including the reserved final) open successfully BEFORE spawn.
     for (const filename of [...Object.values(paths), ...Object.values(captures)]) {
       const handle = await withWorkerPath(filename, target => (options.openCapture ?? open)(target, constants.O_RDWR | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600));
-      handles.push(handle);
+      handles.push(handle); await captureOwner.reserveOutput(filename, handle);
     }
     // Recheck policy, prompt, installation and exact bindings after file preparation.
-    inputs = await loadInputs();
-    await validate(saved, inputs.snapshot, inputs.drivers, clock(), options.invocationPath);
+    try {
+      inputs = await loadInputs();
+      await validate(saved, inputs.snapshot, inputs.drivers, clock(), options.invocationPath);
+    } catch (error) { await captureOwner.releaseUnstarted(); throw error; }
     localGate = (options.checkDispatch ?? checkWorkerDispatch)({ config: inputs.snapshot.config,
       paths: await Promise.all([invocation.cwd, runDir].map(workerDispatchPath)) });
     if (!localGate.ok) throw workerDispatchRefusal(localGate);
     if (bytesDigest(await boundedPrivateRead(invocation.briefPath, 262144, inspect)) !== invocation.briefDigest) throw new Error('Worker prompt changed before spawn');
-    const environment = buildWorkerInvocationEnvironment(invocation.envNames, invocationId);
+    const environment = buildWorkerInvocationEnvironment(invocation.envNames, invocationId, process.env, invocation);
     const baselineContent = await sampleOwnedWorktreeContent(invocation.cwd, { files: options.healthArtifacts });
     // The real `launchIsolatedWorker`, called with no `onDispatchCommit`
     // (never passed anywhere in this frozen function), is synchronous —
@@ -1622,7 +1633,7 @@ async function launchOneWorkerBaseline(owner, options, ctx) {
     if (!outcome?.child) throw workerLaunchRefusal(outcome);
     return await captureOneWorkerBaseline(owner, { child: outcome.child, outcome, invocation, invocationId, supervisor,
       launchTime, monotonicStart, publish, publishFailures, paths, handles, inspect, inputs, profile, baselineContent, options,
-      brief: ctx.brief, stdinBytes: ctx.stdinBytes, runDir });
+      brief: ctx.brief, stdinBytes: ctx.stdinBytes, runDir, scope });
   } catch (error) {
     if (!outcome?.child) await publish('exit.json', { invocationId, exitCode: null, signal: null,
       ...(options.managedAdmission ? { managedAdmission: options.managedAdmission } : {}),
@@ -1637,6 +1648,7 @@ async function launchOneWorkerBaseline(owner, options, ctx) {
       await inspect(runDir, 'directory');
       await withWorkerPath(runDir, async target => { const handle = await open(target, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
         try { await handle.chmod(0o700); } finally { await handle.close(); } });
+      await captureOwner.finish();
     }
   }
 }
@@ -1644,7 +1656,8 @@ async function launchOneWorkerBaseline(owner, options, ctx) {
 async function captureOneWorkerBaseline(owner, ctx) {
   const { child, outcome, invocation, invocationId, supervisor, launchTime, monotonicStart, publish, paths, handles, options } = ctx;
   const hasTransport = outcome.mode === 'systemd-unit' || outcome.transportSupervisor;
-  const sampleIdentity = options.sampleIdentity ?? sampleWorkerIdentity;
+  // Spawn-time capture keeps a fast-exiting worker's identity (#3835).
+  const sampleIdentity = options.sampleIdentity ?? (pid => sampleWorkerIdentity(pid, { includeExited: true }));
   const sampleNativeSupervisor = options.sampleNativeSupervisor ?? sampleWorkerIdentity;
   // For our own detached child, spawn waits through setsid/exec; one owned leader sample suffices.
   const immediate = !hasTransport ? sampleIdentity(child.pid) : null;
@@ -1807,8 +1820,11 @@ async function captureOneWorkerBaseline(owner, ctx) {
     // evidence is used wherever it is available.
     const native = outcome.unit ? readNative() ?? readRecordedWorkerUnitStop(outcome, { native: true }) : null;
     const members = identity ? sampleWorkerGroup(identity.pgid) : null;
-    const confirmed = (outcome.mode !== 'systemd-unit' && child.pid === undefined) || observeWorkerTermination({ mode: outcome.mode, native,
-      workerExited: sawExit, identity, supervisor, invocationId }).confirmed;
+    const terminationEvidence = outcome.mode !== 'systemd-unit' && child.pid === undefined
+      ? { confirmed: true, missing: null } : await settleWorkerTermination({ mode: outcome.mode, native,
+        workerExited: sawExit, identity, supervisor, invocationId,
+        detachedPid: !hasTransport && outcome.ownedGroup === true ? child.pid : undefined });
+    const confirmed = terminationEvidence.confirmed;
     const workerExit = hasTransport ? await transportRecord('worker-exit.json') : null;
     if (!identity && hasTransport && nativeSupervisor) {
       const workerStart = await transportRecord('worker-identity.json');
@@ -1827,7 +1843,7 @@ async function captureOneWorkerBaseline(owner, ctx) {
     const result = { invocationId, exitCode, signal: resultSignal,
       ...(options.managedAdmission ? { managedAdmission: options.managedAdmission } : {}),
       endedAt: new Date().toISOString(), termination: confirmed ? 'confirmed' : 'uncertain',
-      descendants: confirmed ? 'none' : 'unknown', timedOut: resultTimedOut,
+      terminationMissing: terminationEvidence.missing, descendants: confirmed ? 'none' : 'unknown', timedOut: resultTimedOut,
       cancelled: stopReason === 'CANCELLED', stopReason, errorCode: errorCode ?? null, capturedBytes: Math.min(total, output.length),
       workerTermination: hasTransport ? workerExit && !workerExit.errorCode ? 'confirmed' : 'uncertain' : sawExit ? 'confirmed' : 'uncertain',
       workerReportedExit: workerExit ? { exitCode: workerExit.exitCode, signal: workerExit.signal, errorCode: workerExit.errorCode ?? null } : null,
@@ -1838,7 +1854,7 @@ async function captureOneWorkerBaseline(owner, ctx) {
     let healthFinalValid = false;
     try {
       const { finalBytes, extracted, parseFinal } = await collectWorkerFinal({
-        path: paths.final, workdir: invocation.cwd, driver, output, invocationId, result,
+        path: paths.final, workdir: invocation.cwd, driver, output, invocationId, result, scope: ctx.scope,
         inspect: ctx.inspect, handle: handles[2], publish, outputFraming: ctx.profile.health?.outputFraming,
       });
       if (driver.parseWorkerFinal) {
@@ -2037,7 +2053,7 @@ export const UNBOUND_RETRY_EVIDENCE_CODE = 'UNBOUND_RETRY_EVIDENCE';
  * retry and is surfaced with a code the conductor can act on — it must never
  * silently spawn a duplicate writer.
  */
-export function stopBeforeRetryGate(previousResult, { expectedInvocationId = null, runDir, missing } = {}) {
+export function stopBeforeRetryGate(previousResult, { expectedInvocationId = null, runDir, missing = previousResult?.terminationMissing } = {}) {
   if (previousResult?.termination !== 'confirmed') {
     return {
       ok: false,
@@ -2289,10 +2305,10 @@ function strictLedgerJson(text) {
  * (someone else already created it) -- never throws for that one case, so
  * callers can treat "lost the create race" as an ordinary branch rather
  * than an exception. */
-async function createLedgerFileExclusive(dir, name, content) {
+async function createLedgerFileExclusive(dir, name, content, withPath) {
   let handle;
   try {
-    handle = await withWorkerPath(join(dir, name), target =>
+    handle = await withPath(join(dir, name), target =>
       open(target, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600));
   } catch (error) {
     if (error.code === 'EEXIST') return false;
@@ -2342,13 +2358,13 @@ const LEDGER_POLICY_LINK_RECHECK_ATTEMPTS = 4;
  * (attempt/correction slots and their `.charged` markers) keeps the
  * unconditional nlink-1 rule -- nothing ever legitimately double-links
  * them. */
-async function statLedgerChainEntry(dir, name) {
+async function statLedgerChainEntry(dir, name, withPath = withWorkerPath) {
   const target = join(dir, name);
-  let stat = await withWorkerPath(target, t => lstat(t));
+  let stat = await withPath(target, t => lstat(t));
   if (name === 'policy') {
     for (let attempt = 0; attempt < LEDGER_POLICY_LINK_RECHECK_ATTEMPTS && stat.nlink === 2; attempt += 1) {
       await new Promise(resolve => setTimeout(resolve, LEDGER_POLICY_LINK_RECHECK_MS));
-      stat = await withWorkerPath(target, t => lstat(t));
+      stat = await withPath(target, t => lstat(t));
     }
   }
   return stat;
@@ -2468,9 +2484,9 @@ const CORRECTION_CHARGED_NAME_RE = /^correction-([1-9][0-9]*)\.charged$/;
  * whatever `policy` already pinned -- a correction reserved moments after
  * its attempt handle re-runs this against the CURRENT directory contents,
  * never trusting that nothing changed since the attempt's own reserve. */
-async function validateLedgerChainDirectory(dir, policy) {
+async function validateLedgerChainDirectory(dir, policy, withPath) {
   let entries;
-  try { entries = await withWorkerPath(dir, target => readdir(target)); }
+  try { entries = await withPath(dir, target => readdir(target)); }
   catch (error) { if (error.code === 'ENOENT') return; throw error; }
   if (entries.length > LEDGER_DIR_MAX_ENTRIES) {
     ledgerFail(LEDGER_RECORD_INVALID_CODE, 'Allowance ledger directory has more entries than expected');
@@ -2492,7 +2508,7 @@ async function validateLedgerChainDirectory(dir, policy) {
       }
     }
     let stat;
-    try { stat = await statLedgerChainEntry(dir, name); }
+    try { stat = await statLedgerChainEntry(dir, name, withPath); }
     catch (error) { ledgerFail(LEDGER_RECORD_INVALID_CODE, `Allowance ledger entry '${name}' is not inspectable (${error.message})`); }
     if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o777) !== 0o600) {
       ledgerFail(LEDGER_RECORD_INVALID_CODE, `Allowance ledger entry '${name}' is not a canonical conductor-owned 0600 regular file`);
@@ -2570,7 +2586,7 @@ async function ensureLedgerChain({ captureRoot, taskChainDigest, maxAttempts, af
   }
   for (const parent of parents.reverse()) await syncLedgerDirectory(parent);
   const policy = await ensureLedgerPolicy(dir, ledgerRoot, taskChainDigest, maxAttempts, afterPolicyWrite);
-  await validateLedgerChainDirectory(dir, policy);
+  await withWorkerDirectory(dir, withPath => validateLedgerChainDirectory(dir, policy, withPath));
   return { dir, policy };
 }
 
@@ -2587,11 +2603,11 @@ async function ensureLedgerChain({ captureRoot, taskChainDigest, maxAttempts, af
  * crit-round8 D1: "Lowest-free scanning is safe for the ceiling, not a
  * snapshot of availability"). Returns the won slot number, or `null` once
  * both passes find nothing free. */
-async function reserveLedgerSlotFile(dir, prefix, ceiling, invocationId, { beforeRescan } = {}) {
+async function reserveLedgerSlotFile(dir, prefix, ceiling, invocationId, { beforeRescan, withPath }) {
   for (let pass = 0; pass < 2; pass += 1) {
     for (let n = 1; n <= ceiling; n += 1) {
       // eslint-disable-next-line no-await-in-loop
-      if (await createLedgerFileExclusive(dir, `${prefix}-${n}`, invocationId)) return n;
+      if (await createLedgerFileExclusive(dir, `${prefix}-${n}`, invocationId, withPath)) return n;
     }
     if (pass === 0 && beforeRescan) await beforeRescan();
   }
@@ -2845,7 +2861,8 @@ export async function reserveDirectWorkerAllowance({ captureRoot, taskChainDiges
       dir: null, maxAttempts: chain.maxAttempts });
   }
   const { dir, policy } = await ensureLedgerChain({ captureRoot, taskChainDigest, maxAttempts, afterPolicyWrite });
-  const n = await reserveLedgerSlotFile(dir, 'attempt', policy.maxAttempts, invocationId, { beforeRescan: rescan });
+  const n = await withWorkerDirectory(dir, withPath =>
+    reserveLedgerSlotFile(dir, 'attempt', policy.maxAttempts, invocationId, { beforeRescan: rescan, withPath }));
   if (n == null) {
     const occupied = await describeOccupiedLedgerSlots(dir, 'attempt', policy.maxAttempts);
     ledgerFail(ALLOWANCE_EXHAUSTED_CODE, `Task-chain allowance exhausted (${policy.maxAttempts} attempt(s)); occupied: ${occupied}`);
@@ -3019,8 +3036,10 @@ export async function reserveLedgerCorrection({ ledger, reasonCode,
     const chain = _inProcessLedgerChains.get(ledger.taskChainDigest);
     n = chain ? reserveLedgerSlotInProcess(chain.corrections, ceiling, ledger.invocationId) : null;
   } else {
-    await validateLedgerChainDirectory(ledger.dir, { maxAttempts: ledger.maxAttempts, maxCorrections: ceiling });
-    n = await reserveLedgerSlotFile(ledger.dir, 'correction', ceiling, ledger.invocationId);
+    await withWorkerDirectory(ledger.dir, withPath =>
+      validateLedgerChainDirectory(ledger.dir, { maxAttempts: ledger.maxAttempts, maxCorrections: ceiling }, withPath));
+    n = await withWorkerDirectory(ledger.dir, withPath =>
+      reserveLedgerSlotFile(ledger.dir, 'correction', ceiling, ledger.invocationId, { withPath }));
   }
   if (n == null) return startupCorrectionGate({ correctionsUsed: ceiling, reasonCode });
   if (afterCorrectionReserved) await afterCorrectionReserved();
@@ -4295,6 +4314,10 @@ export class SessionLauncher extends EventEmitter {
         result.toolCallCount = stats.toolCallCount;
         result.errorCount = stats.errorCount;
         result.inputTokens = stats.inputTokens;
+        result.reportedUsage = stats.reportedUsage;
+        result.returnedSummaryBytes = stats.returnedSummaryBytes;
+        result.inputTokensObserved = stats.inputFieldSeen;
+        result.outputTokensObserved = stats.outputFieldSeen;
         result.outputTokens = stats.outputTokens;
         result.totalTokens = stats.totalTokens;
         result.costUsd = stats.costUsd;
@@ -4389,6 +4412,10 @@ export class SessionLauncher extends EventEmitter {
       costUsd: 0,
       usageEvents: 0,
       tokenFieldSeen: false,
+      reportedUsage: { quality: 'reported', inputTokens: null, outputTokens: null, costUsd: null },
+      returnedSummaryBytes: null,
+      inputFieldSeen: false,
+      outputFieldSeen: false,
       costFieldSeen: false,
     };
 
@@ -4425,7 +4452,17 @@ export class SessionLauncher extends EventEmitter {
             stats.completionCount++;
           }
 
+          if (event.type === 'result' && typeof event.result === 'string') stats.returnedSummaryBytes = Buffer.byteLength(event.result, 'utf8');
           const usage = this._extractUsageStats(event);
+          // Attempt totals supersede per-message usage; adding both would
+          // double-count. A single turn cannot establish whole-attempt totals.
+          if (event.type === 'result') stats.reportedUsage = {
+            quality: 'reported', inputTokens: usage.hasInputField ? usage.inputTokens : null,
+            outputTokens: usage.hasOutputField ? usage.outputTokens : null,
+            costUsd: usage.hasCostField ? usage.costUsd : null,
+          };
+          stats.inputFieldSeen ||= usage.hasInputField;
+          stats.outputFieldSeen ||= usage.hasOutputField;
           if (usage.hasTokenField) {
             stats.tokenFieldSeen = true;
           }
@@ -4638,6 +4675,8 @@ export class SessionLauncher extends EventEmitter {
       totalTokens,
       costUsd,
       hasCostField,
+      hasInputField: numberFrom(usage.input_tokens, usage.inputTokens, event.input_tokens, event.inputTokens) !== undefined,
+      hasOutputField: numberFrom(usage.output_tokens, usage.outputTokens, event.output_tokens, event.outputTokens) !== undefined,
       hasTokenField,
       hasUsage: hasTokenField || hasCostField,
     };
@@ -4893,7 +4932,7 @@ export function planDirectWorkerLaunch({
   proposeUnit,
   kind,
   attached = false,
-  ownedGroup = false, onSpawnAttempt,
+  ownedGroup = false, onSpawnAttempt, runDir,
   // #2892: forwarded only when explicitly given, so every existing caller
   // (which omits it) keeps #2895's own `attached` default (`stdin: 'closed'`
   // -> stdio[0] 'ignore') unchanged. An MCP stdio worker passes `'open'` to
@@ -4946,7 +4985,7 @@ export function planDirectWorkerLaunch({
   // comment. Omitted by every existing caller today.
   dispatchGuard,
 } = {}) {
-  if (invocation?.stdin === 'brief-json' && stdinPath === undefined) {
+  if (invocation?.stdin === 'brief-json' && stdinPath === undefined && !runDir) {
     throw new Error('brief-json stdin requires an explicit conductor-framed params file (stdinPath)');
   }
   // #2915 final (step 6, compatibility): the dispatch switch is consulted
@@ -4969,9 +5008,14 @@ export function planDirectWorkerLaunch({
   // for the not-gated/disabled-CLI paths below, which must stay
   // synchronous and byte-for-byte legacy — passing `undefined` through to
   // `launchIsolatedWorker` is the dual-mode contract that keeps it so.
+  if (invocation?.cwd && invocation?.selected?.group) {
+    invocationId ??= invocation.invocationId ?? randomUUID();
+    const marked = buildWorkerInvocationEnvironment(envNames ?? [], invocationId, env ?? process.env, invocation);
+    envNames = marked.envNames; env = marked.env;
+  }
   let dispatchAttempt;
   const launch = (onDispatchCommit) => launchIsolatedWorker({ name, memoryMaxGb, command, args, cwd, logFile, stdinPath, stdoutPath, stderrPath,
-    gate, config, allowDegraded, attached, ownedGroup,
+    gate, config, allowDegraded, attached, ownedGroup, runDir, workerGroup: invocation?.selected?.group,
     onSpawnAttempt: onDispatchCommit ? value => { dispatchAttempt = value; onSpawnAttempt?.(value); } : onSpawnAttempt,
     ...(envNames !== undefined ? { envNames } : {}), ...(env !== undefined ? { env } : {}),
     ...(isolation !== undefined ? { isolation } : {}), ...(spawn !== undefined ? { spawn } : {}),

@@ -10,10 +10,12 @@ import { createWritingReceipt, writeWritingReceipt } from '../../writing/writing
 import { resolveOutputModes } from '../../output-modes/registry.js';
 import { resolveProjectAiwgDirForWrite } from '../../config/project-artifacts.js';
 import { readAiwgConfig } from '../../config/aiwg-config.js';
-import { resolveArtifactOutputs, recordArtifactOutputProvenance } from '../../artifacts/output-policy.js';
+import { resolveArtifactOutputs, writeArtifactOutputs } from '../../artifacts/output-policy.js';
 import type { WritingChannel } from '../../writing/channel-packs.js';
+import { campaignReport } from '../../writing/campaign-report.js';
 
 async function execute(ctx: HandlerContext): Promise<HandlerResult> {
+  if (ctx.args.includes('--cross')) return { exitCode: 0, rawOutput: true, message: await campaignReport(ctx.cwd, ctx.args) };
   const [action, ...args] = ctx.args;
   if (!['plan', 'proofread'].includes(action)) throw new Error('Expected writing plan or proofread');
   const flags: Record<string, string> = {};
@@ -73,16 +75,24 @@ async function execute(ctx: HandlerContext): Promise<HandlerResult> {
     budget: { limit: 0, used: 0, unit: 'tokens', measurement: 'exact', tokenizerId: 'no-model-call', tokenizerVersion: '1' },
     fallback: { applied: false }, validators, authorAcceptance: { status: 'pending' },
   });
-  await mkdir(path.dirname(canonical), { recursive: true, mode: 0o700 });
-  await writeFile(canonical, output, { flag: 'wx', mode: 0o600 });
-  const recorded = await writeWritingReceipt(ctx.cwd, receipt);
+  let recorded: Awaited<ReturnType<typeof writeWritingReceipt>>;
   let presentation: string | undefined;
-  if (flags['--output']) {
-    presentation = path.resolve(ctx.cwd, flags['--output']);
-    await writeFile(presentation, output, { flag: 'wx', mode: 0o600 });
-    await recordArtifactOutputProvenance(root, { canonicalPath: canonical, presentationDestination: 'local-file', presentationReference: presentation, authority: 'explicit-task' });
-  }
-  return { exitCode: 0, rawOutput: true, message: JSON.stringify({ canonical, receipt: recorded.path, presentation, action, selected: resolved.modes.map(mode => mode.id), appliedModes: [], modelExecution: 'none', publicationApproval: false }) };
+  await writeArtifactOutputs({
+    artifactRoot: root, project: config?.artifact_outputs,
+    supportedDestinations: flags['--output'] ? ['local-file'] : [], explicitDestinations: flags['--output'] ? ['local-file'] : [],
+    async writeCanonical() {
+      await mkdir(path.dirname(canonical), { recursive: true, mode: 0o700 });
+      await writeFile(canonical, output, { flag: 'wx', mode: 0o600 });
+      recorded = await writeWritingReceipt(ctx.cwd, receipt);
+      return canonical;
+    },
+    async present() {
+      presentation = path.resolve(ctx.cwd, flags['--output']);
+      await writeFile(presentation, output, { flag: 'wx', mode: 0o600 });
+      return presentation;
+    },
+  });
+  return { exitCode: 0, rawOutput: true, message: JSON.stringify({ canonical, receipt: recorded!.path, presentation, action, selected: resolved.modes.map(mode => mode.id), appliedModes: [], modelExecution: 'none', publicationApproval: false }) };
 }
 
 export const writingHandler: CommandHandler = {
@@ -90,9 +100,10 @@ export const writingHandler: CommandHandler = {
   async help() { return { exitCode: 0, rawOutput: true, message: [
     'aiwg writing plan --brief <brief.json> --profile <id> [--channel article|social|email|engineering|conversation] [--output <new-file>]',
     'aiwg writing proofread --brief <brief.json> --profile <id> [--correction <id>]... [--output <new-file>]',
+    'aiwg writing --cross [--json] <file-or-dir>...  Review one campaign without writing files',
     'Proofreading applies listed author-authorized corrections (all by default), without a model or voice rewrite.',
     'Canonical output and a receipt are written first. Optional local exports require a new file and project-policy allowance.',
     'Mode selections are inspected; this command does not claim provider response interception or publication approval.',
   ].join('\n') }; },
-  async execute(ctx) { try { return await execute(ctx); } catch { return { exitCode: 1, message: 'Writing operation failed. Check the brief, profile, correction IDs, output destination and artifact policy. Private source text is omitted; any completed canonical artifacts remain available.' }; } },
+  async execute(ctx) { try { return await execute(ctx); } catch (error) { if (error instanceof RangeError && error.message.startsWith('Campaign exceeds')) return { exitCode: 1, message: error.message }; return { exitCode: 1, message: 'Writing operation failed. Check the brief, profile, correction IDs, output destination and artifact policy. Private source text is omitted; any completed canonical artifacts remain available.' }; } },
 };

@@ -1,3 +1,4 @@
+import { usePlatformSimulation } from '../../helpers/windows-simulation.mjs';
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { readFileSync, readdirSync, readlinkSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { spawnSync as realSpawnSync, spawn as realSpawn } from 'node:child_process';
@@ -15,6 +16,8 @@ import {
   proposeWorkerUnitName,
   stopWorkerUnit,
 } from '../../../tools/ralph-external/lib/worker-isolation.mjs';
+
+const simulatePlatform = usePlatformSimulation({ afterEach });
 
 const ENV = { PATH: '/usr/bin:/bin', HOME: '/home/conductor' };
 const roots: string[] = [];
@@ -199,15 +202,10 @@ describe('worker isolation detection', () => {
   });
 
   it('reports degraded off Linux', () => {
-    const platform = Object.getOwnPropertyDescriptor(process, 'platform');
-    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
-    try {
-      const result = detectWorkerIsolation({ spawn: okSpawn });
-      expect(result.mode).toBe('degraded');
-      expect(result.reason).toContain('darwin');
-    } finally {
-      if (platform) Object.defineProperty(process, 'platform', platform);
-    }
+    simulatePlatform('darwin');
+    const result = detectWorkerIsolation({ spawn: okSpawn });
+    expect(result.mode).toBe('degraded');
+    expect(result.reason).toContain('darwin');
   });
 });
 
@@ -386,7 +384,7 @@ describe('launchIsolatedWorker gate-then-launch', () => {
     expect(asyncCalls).toBe(0);
   });
 
-  it('refuses silent unconfined launch and requires explicit degraded opt-in', () => {
+  it.each([true, false])('requires degraded opt-in and records detached spawn evidence (%s)', ownedGroup => {
     const degraded = { mode: 'degraded', reason: 'no user manager here' } as const;
     const refused = launchIsolatedWorker({
       name: 'x', memoryMaxGb: 1, command: '/bin/true', gate: passingGate, isolation: degraded,
@@ -397,13 +395,14 @@ describe('launchIsolatedWorker gate-then-launch', () => {
     const calls: string[][] = [];
     const allowed = launchIsolatedWorker({
       name: 'x', memoryMaxGb: 1, command: '/bin/true', args: ['--help'],
-      gate: passingGate, isolation: degraded, allowDegraded: true,
-      spawnAsync: ((binary: string, argv: string[]) => {
+      gate: passingGate, isolation: degraded, allowDegraded: true, ownedGroup,
+      spawnAsync: ((binary: string, argv: string[], options: any) => {
+        expect(options.detached).toBe(ownedGroup);
         calls.push([binary, ...argv]);
         return { pid: 4242, once: () => {} };
       }) as never,
     });
-    expect(allowed).toMatchObject({ launched: true, mode: 'degraded' });
+    expect(allowed).toMatchObject({ launched: true, mode: 'degraded', ownedGroup });
     expect(allowed.diagnostic).toContain('without resource confinement');
     expect(calls).toEqual([['/bin/true', '--help']]);
   });

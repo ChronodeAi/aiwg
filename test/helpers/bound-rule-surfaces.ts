@@ -32,7 +32,7 @@ export function boundRuleFixture() {
     fs.mkdirSync(launcher, { recursive: true });
     if (!fs.existsSync(path.join(launcher, 'aiwg'))) fs.symlinkSync(path.join(packageRoot, 'bin/aiwg.mjs'), path.join(launcher, 'aiwg'));
     // Allowlist the child environment; never inherit account stores or runtime overrides.
-    return { PATH: `${launcher}${path.delimiter}${process.env.PATH}`, HOME: home, USERPROFILE: home,
+    return { PATH: `${launcher}${path.delimiter}${process.env.PATH}`, HOME: home, USERPROFILE: home, TMPDIR: os.tmpdir(),
       XDG_CONFIG_HOME: path.join(home, 'config'), XDG_DATA_HOME: path.join(home, 'data'),
       XDG_CACHE_HOME: path.join(home, 'cache'), XDG_STATE_HOME: path.join(home, 'state'),
       AIWG_CONFIG: path.join(home, 'config/aiwg'), AIWG_ROOT: packageRoot,
@@ -46,7 +46,7 @@ export function boundRuleFixture() {
   const projectFor = (lane: string, pinned: boolean) => {
     const project = path.join(root, `project-${lane}-${pinned}`);
     put(path.join(project, '.aiwg/aiwg.config'), JSON.stringify({
-      installed: Object.fromEntries(bundles.map(bundle => [bundle, { source: 'bundled' }])),
+      installed: Object.fromEntries(bundles.map(bundle => [bundle, { source: 'bundled', version: '1.0.0', installedAt: '2026-10-31T00:00:00Z', deployedTo: {} }])),
       ...(pinned ? { rules: { always_load: [{ rules: [id('rule', policy('amber'))] }] } } : {}),
     }));
     return project;
@@ -121,7 +121,9 @@ export function assertContract(card: any, bundle: string, kind: Kind, pinned = f
   expect(card.required_rule_checks).toEqual([{ rule_id: ruleId,
     applicability: [`bound:${kind}:${card.id}`], fetch_command: `aiwg show rule ${ruleId} --body` }]);
   expect(card.bound_rules).toEqual([{ name: `${bundle}-policy`, activation: pinned && bundle === 'amber' ? 'kernel' : 'bound',
-    enforcement: 'high', summary: `Follow ${bundle} policy.`, show_command: `aiwg show rule ${bundle}-policy --body` }]);
+    enforcement: 'high', summary: `Follow ${bundle} policy.`, show_command: `aiwg show rule ${bundle}-policy --body`,
+    // Rule ordering metadata (#3986): fixture rules declare none, so they take the defaults.
+    precedence: 'medium', overridable: true, precedence_source: 'rule', project_context: false }]);
   expect(card.rule_stats.required_checks).toBe(1);
 }
 

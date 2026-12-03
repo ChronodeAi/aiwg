@@ -1,4 +1,7 @@
+import { createHash } from 'node:crypto';
 import { basename, extname } from 'node:path';
+import type { GrokBuildCliOptions } from '../grok-build-cli.js';
+import { canFallbackGrokNative, withGrokCliFallback } from './grok-build-fallback.js';
 import {
   SessionContractError,
   schemaIssueDetail,
@@ -20,11 +23,12 @@ import {
   grokBuildNativeSessionId,
   grokBuildNativeEnabled,
   parseGrokBuildNativeCursor,
+  nativeRecordPrefixes,
   readGrokBuildNativeChatHistory,
   toGrokBuildNativeRecord,
 } from './grok-build-native.js';
 
-export const GROK_BUILD_ADAPTER_VERSION = '1.0.0';
+export const GROK_BUILD_ADAPTER_VERSION = '1.4.0';
 export const GROK_BUILD_CLI_EXPORT_SCHEMA_VERSION = '1.0.0';
 export const GROK_BUILD_CLI_EXPORT_LOCATOR_CLASS = 'grok-build-cli-markdown-export';
 
@@ -39,14 +43,16 @@ interface ExportBlock {
  * opt-in and an explicitly authorized sessions root (`--grok-root`).
  *
  * The public export contract is intentionally lossy. Native reads use the
- * synthetic v1 schema in grok-build-native.ts (real stores were never
- * inspected); anything outside it fails closed. This adapter never invokes
- * `grok export` automatically: CLI export remains operator-selected.
+ * captured 1.0.77/1.0.92 projection in grok-build-native.ts; anything outside
+ * the observed schema fails closed. Explicit CLI imports supply bounded CLI
+ * options to fall back to export; direct API callers may supply the same options.
  */
 export class GrokBuildSessionAdapter implements SessionSourceAdapter {
   readonly provider = 'grok-build' as const;
   readonly adapterVersion = GROK_BUILD_ADAPTER_VERSION;
   readonly disposition = 'implemented' as const;
+  // Compaction rewrites chat history; native cursors validate the retained projection.
+  readonly sourceContinuity = 'snapshot' as const;
   get supportedOperations() {
     return grokBuildNativeEnabled() ? ['discover', 'inspect', 'stream'] as const : ['inspect', 'stream'] as const;
   }
@@ -57,6 +63,7 @@ export class GrokBuildSessionAdapter implements SessionSourceAdapter {
   constructor(
     private readonly limits?: Partial<ReaderLimits>,
     private readonly maxFiles = GROK_BUILD_NATIVE_DISCOVERY_MAX_FILES,
+    private readonly cliFallback?: GrokBuildCliOptions,
   ) {}
 
   async *discover(scope: AuthorizedScope): AsyncIterable<SourceDescriptor> {
@@ -74,7 +81,11 @@ export class GrokBuildSessionAdapter implements SessionSourceAdapter {
 
   async inspect(source: SelectedSource): Promise<SourceProbe> {
     if (source.locatorClass === GROK_BUILD_NATIVE_LOCATOR_CLASS) {
-      const native = await readGrokBuildNativeChatHistory(source, this.limits);
+      let native;
+      try { native = await readGrokBuildNativeChatHistory(source, this.limits); } catch (error) {
+        if (!canFallbackGrokNative(error, this.cliFallback)) throw error;
+        return withGrokCliFallback(source, this.cliFallback!, selected => this.inspect(selected));
+      }
       return {
         sourceSchemaVersion: GROK_BUILD_NATIVE_SCHEMA_VERSION,
         consistency: native.incompleteTail ? 'provisional' : 'complete',
@@ -91,35 +102,58 @@ export class GrokBuildSessionAdapter implements SessionSourceAdapter {
 
   async *stream(source: SelectedSource, cursor?: ImportCursor): AsyncIterable<ProviderRecord> {
     if (source.locatorClass === GROK_BUILD_NATIVE_LOCATOR_CLASS) {
-      // The experimental gate answers first, so a disabled gate never reports a locator error.
-      assertGrokBuildNativeEnabled();
-      const sessionId = grokBuildNativeSessionId(source.locator);
-      if (!sessionId) {
-        throw new SessionContractError(
-          'SOURCE_NOT_AUTHORIZED',
-          'Grok Build native source must be an explicitly authorized chat_history.jsonl path',
-        );
+      if (cursor?.value.startsWith('grok-cli:')) {
+        yield* await this.fallbackRecords(source, cursor.value.slice('grok-cli:'.length));
+        return;
       }
-      const native = await readGrokBuildNativeChatHistory(source, this.limits);
-      const start = parseGrokBuildNativeCursor(cursor?.value);
+      let native;
+      try { native = await readGrokBuildNativeChatHistory(source, this.limits); } catch (error) {
+        if (!canFallbackGrokNative(error, this.cliFallback)) throw error;
+        if (cursor?.value && cursor.value !== '0') throw new SessionContractError('SCHEMA_DRIFT', 'Grok Build acquisition changed after a native checkpoint; restart with a separate CLI export source.');
+        yield* await this.fallbackRecords(source);
+        return;
+      }
+      const sessionId = grokBuildNativeSessionId(source.locator)!;
+      const prefixes = nativeRecordPrefixes(native.records);
+      const acquisition = native.records[0]?.record.acquisition === 'grok-build-native-updates' ? 'updates' : 'chat';
+      const saved = cursor?.value?.match(/^grok-native:(chat|updates):(\d+):([a-f0-9]{64})$/);
+      const start = parseGrokBuildNativeCursor(saved?.[2] ?? cursor?.value);
+      if (start > native.records.length || (saved && (saved[1] !== acquisition || saved[3] !== prefixes[start]))) {
+        throw new SessionContractError('SCHEMA_DRIFT', 'Grok Build native checkpoint projection changed; use a separate source and `grok export` for review.');
+      }
       let outputIndex = 0;
       for (const entry of native.records) {
         const position = outputIndex;
         outputIndex += 1;
         if (position < start) continue;
         const record = toGrokBuildNativeRecord(sessionId, entry);
-        record.sourceCursor = String(outputIndex);
+        record.sourceCursor = `grok-native:${acquisition}:${outputIndex}:${prefixes[outputIndex]}`;
         yield record;
       }
       return;
     }
-    const parsed = await this.readSource(source);
-    const start = parseCursor(cursor?.value);
+    const saved = cursor?.value?.match(/^grok-export:(\d+):([a-f0-9]{64})$/);
+    const start = parseCursor(saved?.[1] ?? cursor?.value);
+    const hash = createHash('sha256');
     let outputIndex = 0;
+    for await (const record of this.exportRecords(source)) {
+      hash.update(JSON.stringify(record) + '\n');
+      outputIndex += 1;
+      const digest = hash.copy().digest('hex');
+      if (outputIndex === start && saved && digest !== saved[2]) {
+        throw new SessionContractError('SCHEMA_DRIFT', 'Grok Build export checkpoint prefix changed; review and import a separate export source.');
+      }
+      if (outputIndex <= start) continue;
+      yield { ...record, sourceCursor: `grok-export:${outputIndex}:${digest}` };
+    }
+    if (start > outputIndex) throw new SessionContractError('SCHEMA_DRIFT', 'Grok Build export checkpoint is beyond the retained transcript; use a separate export source.');
+  }
+
+  private async *exportRecords(source: SelectedSource): AsyncIterable<ProviderRecord> {
+    const parsed = await this.readSource(source);
     for (const [sequence, block] of parsed.blocks.entries()) {
       if (block.heading === 'Tools') {
         for (const tool of parseTools(block.text, sequence)) {
-          if (outputIndex++ < start) continue;
           yield {
             nativeSessionId: parsed.sessionId,
             nativeEventId: undefined,
@@ -135,7 +169,6 @@ export class GrokBuildSessionAdapter implements SessionSourceAdapter {
         }
         continue;
       }
-      if (outputIndex++ < start) continue;
       yield {
         nativeSessionId: parsed.sessionId,
         nativeEventId: undefined,
@@ -148,6 +181,22 @@ export class GrokBuildSessionAdapter implements SessionSourceAdapter {
         extensions: provenance(source, parsed.sessionId, block.heading),
       };
     }
+  }
+
+  private async fallbackRecords(source: SelectedSource, cursor?: string): Promise<ProviderRecord[]> {
+    const saved = cursor?.match(/^(\d+):([a-f0-9]{64})$/);
+    const start = parseCursor(saved?.[1] ?? cursor);
+    if (!this.cliFallback) throw new SessionContractError('UNSUPPORTED_OPERATION', 'Grok Build CLI fallback is unavailable; use an explicit `grok export`.');
+    return withGrokCliFallback(source, this.cliFallback, async selected => {
+      const records: ProviderRecord[] = [];
+      for await (const record of this.stream(selected, { value: saved ? `grok-export:${cursor}` : String(start) })) {
+        const extensions = record.extensions ?? {};
+        records.push({ ...record, sourceCursor: record.sourceCursor!.replace('grok-export:', 'grok-cli:'), extensions: { ...extensions,
+          provenance: { ...(extensions.provenance as Record<string, unknown>), nativeFallback: true },
+        } });
+      }
+      return records;
+    });
   }
 
   private async readSource(source: SelectedSource): Promise<{
@@ -215,7 +264,7 @@ function parseBlocks(value: string): ExportBlock[] {
     } else if (/^##\s+/.test(line)) {
       throw new SessionContractError(
         'SCHEMA_DRIFT',
-        `unknown Grok Build CLI export heading: ${line}`,
+        'unknown Grok Build CLI export heading; check the source CLI version',
         schemaIssueDetail('headings'),
       );
     } else if (current) {
@@ -237,29 +286,21 @@ function parseTools(text: string, blockSequence: number): Array<{
   name: string;
   text: string;
 }> {
-  const lines = text.split('\n').filter((line) => line.trim());
-  if (lines.length === 0 || lines.length > 1_000) {
-    throw new SessionContractError(
-      'SCHEMA_DRIFT',
-      'Grok Build tools block has no summaries or exceeds 1,000 summaries',
-      schemaIssueDetail('tools'),
-    );
+  const summaries: string[] = [];
+  for (const line of text.split('\n')) {
+    if (/^- .+/.test(line)) summaries.push(line.slice(2));
+    else if (summaries.length) summaries[summaries.length - 1] += `\n${line}`;
+    else if (line.trim()) {
+      throw new SessionContractError('SCHEMA_DRIFT', 'unrecognized Grok Build tool summary', schemaIssueDetail('tools'));
+    }
   }
-  return lines.map((line, index) => {
-    const match = /^- (.+)$/.exec(line);
-    if (!match) {
-      throw new SessionContractError(
-        'SCHEMA_DRIFT',
-        `unrecognized Grok Build tool summary: ${line}`,
-        schemaIssueDetail('tools'),
-      );
-    }
-    const summary = match[1];
+  if (!summaries.length || summaries.length > 1_000) {
+    throw new SessionContractError('SCHEMA_DRIFT', 'Grok Build tools block has no summaries or exceeds 1,000 summaries', schemaIssueDetail('tools'));
+  }
+  return summaries.map((summary, index) => {
     const name = summary.split(/:| \(/, 1)[0]?.trim();
-    if (!name) {
-      throw new SessionContractError('SCHEMA_DRIFT', 'empty Grok Build tool summary', schemaIssueDetail('tools'));
-    }
-    return { sequence: blockSequence * 1_000 + index, name, text: summary };
+    if (!name) throw new SessionContractError('SCHEMA_DRIFT', 'empty Grok Build tool summary', schemaIssueDetail('tools'));
+    return { sequence: blockSequence * 1_000 + index, name, text: summary.trimEnd() };
   });
 }
 
@@ -277,6 +318,7 @@ function provenance(
       sourceSchema: GROK_BUILD_CLI_EXPORT_SCHEMA_VERSION,
       heading,
       nativeStoreInspected: false,
+      toolOutputAvailable: false,
       originalFilename: basename(source.locator),
     },
     identity: {

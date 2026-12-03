@@ -7,7 +7,7 @@
     "packageVersion": "1",
     "modulePath": "lib/factory-adapter.mjs",
     "interfaceVersion": 1,
-    "sha256": "sha256:eac48decb011b8a10971feef7e93dbb83daad2b809a7f74bfb8f278c9a942045",
+    "sha256": "sha256:6e54d4f0f74382d79cd78cbdac33799ba19840510313d0e7ad8ef698ef65c809",
     "adapterIds": [
       "factory-direct"
     ],

@@ -156,7 +156,10 @@
  * @issues #2892, #2896 (review reference, not reused as-is)
  */
 
+import { registerWorkerVerifyDeliverTool } from './worker-verify-deliver.mjs';
+import { createWorkerLaunchLedger } from './worker-launch-ledger.mjs';
 import { workerFailureDiagnostics } from './worker-failure-diagnostics.mjs';
+import { workerLocalOnlyPreflight } from './worker-local-only-preflight.mjs';
 import { signalChild } from '../../process/signal-child.mjs';
 import { z } from 'zod';
 
@@ -177,7 +180,8 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { mcpError, mcpJson } from '../helpers.mjs';
 import { buildShellStopControl, waitForUnitTermination } from './worker-shell-control.mjs';
-import { launchPreparedShellWorker, sweepWorkerStdin } from './worker-stdin-runtime.mjs';
+import { recordedShellLauncher } from './worker-recorded-launch.mjs';
+import { launchPreparedShellWorker, sweepWorkerStdin, markWorkerServer } from './worker-stdin-runtime.mjs';
 // NOTE: no static import of ../../config/worker-context.js here. That
 // module is TypeScript: a literal relative import resolves under vitest
 // but throws ERR_MODULE_NOT_FOUND under raw node (e.g. `node
@@ -613,7 +617,39 @@ async function loadRalphExternal(relativeFromToolsRoot) {
  * in-process instead of shelling out to `aiwg models resolve`. */
 async function defaultLoadWorkerInputs(servedRoot) {
   const { loadWorkerInputs } = await loadModelsHandlerInternals();
-  return loadWorkerInputs({ cwd: servedRoot, args: ['resolve'], rawArgs: ['models', 'resolve'], frameworkRoot: findOwnPackageRoot() });
+  return loadWorkerInputs(servedWorkerInputsContext(servedRoot));
+}
+
+/** Same context shape as the launcher's in-process loader. A bare `resolve`
+ * subcommand made the host-resource sampler parse a request with no flags
+ * and fail every real launch with `Missing role` (#4148). */
+/** A shell worker's final file holds either plain workerClaims JSON (what
+ * real workers write, and what the launcher's own final collection reads) or
+ * a JSONL result stream. Parsing plain claims as JSONL rejected every real
+ * worker final with OG_CONTRACT_INVALID (#4151). The adapter still performs
+ * the strict decode and schema validation for either framing. */
+export function shellFinalFormat(rawOutput) {
+  try {
+    const text = typeof rawOutput === 'string' ? rawOutput : Buffer.from(rawOutput).toString('utf8');
+    const value = JSON.parse(text);
+    return value && typeof value === 'object' && !Array.isArray(value) && !Object.hasOwn(value, 'type') ? 'json' : 'jsonl';
+  } catch {
+    return 'jsonl';
+  }
+}
+
+/** systemd collects a unit that exits successfully, so the legacy dispatch path cannot observe a
+ * clean exit (#4157). Name the owned-capture route instead of a misleading contract error. */
+export function unobservedSystemdExit(invocation, outcome) {
+  if (invocation?.isolation !== 'systemd-unit' || outcome?.termination !== 'confirmed' || outcome.exitCode !== null
+    || outcome.timedOut || outcome.stopped || outcome.neverExecuted) return null;
+  return { code: 'OG_WORKER_EXIT_UNOBSERVED',
+    message: 'The systemd worker unit ended but its exit status could not be observed (systemd collects units that exit successfully); its result is unknown and the worker tree is retained.',
+    remedy: 'Pass run_dir to worker-invoke so the launcher owns capture and records the exit status and final output.' };
+}
+
+export function servedWorkerInputsContext(servedRoot) {
+  return { cwd: servedRoot, args: [], rawArgs: [], frameworkRoot: findOwnPackageRoot() };
 }
 
 /** #2892 D1: the registry's default `maxActive` respects the project's own
@@ -666,7 +702,7 @@ async function loadWorkerContextModule() {
  * provider's bootstrap is missing; an unmappable CLI refuses with the
  * typed diagnostic, since no deploy could target it. */
 async function ensureWorkerContextForInvocation({ invocation, config }) {
-  const { ensureWorkerContextBootstrap, mapCliToProviderId, resolveWorkerContextProvidersFromConfig, WorkerContextBootstrapError } =
+  const { ensureWorkerContextBootstrap, mapCliToProviderId, WorkerContextBootstrapError } =
     await loadWorkerContextModule();
   const cli = invocation?.selected?.cli;
   const mapped = mapCliToProviderId(cli, config?.parallelism);
@@ -677,13 +713,7 @@ async function ensureWorkerContextForInvocation({ invocation, config }) {
       { workdir: invocation?.cwd },
     );
   }
-  let providers = [mapped.provider];
-  try {
-    providers = [...new Set([...resolveWorkerContextProvidersFromConfig(config).providers, mapped.provider])];
-  } catch {
-    providers = [mapped.provider];
-  }
-  return ensureWorkerContextBootstrap({ workdir: invocation?.cwd, provider: mapped.provider, providers });
+  return ensureWorkerContextBootstrap({ workdir: invocation?.cwd, provider: mapped.provider, providers: [mapped.provider], projectLocal: true });
 }
 
 /** Refuse a failed bootstrap ensure as a typed blocked diagnostic that
@@ -733,7 +763,7 @@ async function defaultLaunchShellWorkerBaseline(invocation, { memoryMaxGb = DEFA
         return launchIsolatedWorker({
           command: invocation?.argv?.[0], args: invocation?.argv?.slice(1) ?? [], cwd,
           stdoutPath: invocation?.stdoutPath, stderrPath: invocation?.stderrPath, envNames: invocation?.envNames,
-          ...launchOptions, gate,
+          ...launchOptions, workerGroup: invocation?.selected?.group, gate,
         });
       },
     };
@@ -1032,6 +1062,7 @@ async function defaultLaunchMcpWorkerProcessBaseline(server, { allowDegraded, co
 }
 
 async function defaultLaunchMcpWorkerProcess(server, { allowDegraded, config, name, cwd, memoryMaxGb = DEFAULT_MCP_WORKER_MEMORY_MAX_GB, live, readers, thresholdOverlay, admission, invocation, invocationId, dispatchGuard }) {
+  server = markWorkerServer(server, invocation, invocationId);
   // #2915 round 8 (D6): see `defaultLaunchShellWorker`'s identical guard —
   // `admission` is only ever present when this attempt is actually gated.
   if (admission === undefined) {
@@ -1594,6 +1625,7 @@ async function defaultCallMcpWorker(mcpBinding, server, options = {}) {
 function publicStatus(entry, healthHook) {
   const base = {
     invocationId: entry.invocationId,
+    run_dir: entry.run_dir ?? null,
     requestId: entry.requestId,
     status: entry.status ?? (entry.terminalAt === null ? 'running' : 'uncertain'),
     termination: entry.termination ?? 'running',
@@ -1624,6 +1656,7 @@ const inputSchema = z.strictObject({
   // authorized reconciliation operation on this SAME handler (never a
   // mailbox file, never a new breaker) — see `reconcileStopped` below.
   operation: z.enum(['run', 'status', 'cancel', 'reconcile_stopped', 'reset_recovery_scope']),
+  run_dir: z.string().startsWith('/').max(4096).refine(value => !value.includes('\0')).optional(),
   invocation_id: invocationUuid().optional(),
   scope_id: z.string().min(1).max(512).optional(),
   request_id: z.string().min(1).max(128).regex(/^[a-zA-Z0-9_.:-]+$/).optional(),
@@ -1660,6 +1693,11 @@ export async function registerWorkerInvokeToolset(server, options = {}) {
     return;
   }
   const servedRootReal = await resolveServedProjectRoot(options.projectRoot);
+  const launches = createWorkerLaunchLedger();
+  registerWorkerVerifyDeliverTool(server, { projectRoot: servedRootReal,
+    assertPath: candidate => assertServedPath(servedRootReal, candidate),
+    verify: async input => (await loadRalphExternal('lib/worker-verification-cli.mjs')).verifyWorkerRun(input, { recordedLaunches: launches.count }),
+  });
   await sweepWorkerStdin(options.stdinRuntimeRoot);
   // Pinned once, here, at registration — never re-resolved per request, and
   // never re-derived from `process.cwd()` (#2892 B1).
@@ -1672,8 +1710,11 @@ export async function registerWorkerInvokeToolset(server, options = {}) {
   const ttlMs = options.ttlMs ?? resolveServerTerminalTtlMs();
   const registry = options.registry ?? createInvocationRegistry({ now: options.now, maxActive, ttlMs });
   const loadWorkerInputsImpl = options.loadWorkerInputs ?? defaultLoadWorkerInputs;
-  const launchShellWorkerImpl = options.launchShellWorker ?? defaultLaunchShellWorker;
-  const callMcpWorkerImpl = options.callMcpWorker ?? defaultCallMcpWorker;
+  const recordedShell = recordedShellLauncher({ loadRalphExternal, loadInputs: () => loadWorkerInputsImpl(servedRootReal),
+    assertPath: candidate => assertServedPath(servedRootReal, candidate), registry, now: options.now ?? (() => new Date()) });
+  const launchShellWorkerImpl = launches.track(options.launchShellWorker ?? ((invocation, context) => recordedShell.requested(invocation)
+    ? recordedShell.launch(invocation, context) : defaultLaunchShellWorker(invocation, context)), 'shell');
+  const callMcpWorkerImpl = launches.track(options.callMcpWorker ?? defaultCallMcpWorker, 'mcp');
   // Both continuations use the audited observer and hardened stop controls.
   const waitForUnitTerminationOverride = options.waitForUnitTermination;
   // #2915 review 5 ("a second worker over unresolved execution"): the
@@ -1809,17 +1850,13 @@ export async function registerWorkerInvokeToolset(server, options = {}) {
       const root = await servedRoot();
       const { snapshot, drivers } = await loadWorkerInputsImpl(root);
       const { resolveWorkerInvocation } = await loadServeWorkerInvocation();
-      const plan = await resolveWorkerInvocation(snapshot, request, drivers, now().toISOString());
+      let plan = await resolveWorkerInvocation(snapshot, request, drivers, now().toISOString());
+      plan = await recordedShell.bindPlan(plan, { resolve: resolveWorkerInvocation, snapshot, drivers, at: now().toISOString(), invocationId: entry.invocationId, input });
       if (plan.invocation?.readiness !== 'launchable') {
         return markTerminal({ status: 'blocked', termination: 'confirmed', diagnostics: plan.diagnostics ?? [] });
       }
-      if (plan.invocation.isolation === 'native-sandbox') {
-        return markTerminal({ status: 'blocked', termination: 'confirmed', diagnostics: [{
-          code: 'OG_POLICY_RELAXATION', pointer: '/worker/isolation',
-          message: 'MCP worker-invoke run does not support pinned native-sandbox isolation',
-        }] });
-      }
       prefix = { root, snapshot, drivers, invocation: plan.invocation };
+      recordedShell.prepare(plan.invocation, { plan, input, invocationId: entry.invocationId, releaseOutput: cleanupReservation });
     } catch (error) {
       return markTerminal({ status: 'blocked', termination: 'confirmed', diagnostics: [error.message] });
     }
@@ -1842,6 +1879,11 @@ export async function registerWorkerInvokeToolset(server, options = {}) {
         return markTerminal({ status: 'blocked', termination: 'confirmed', diagnostics: [toWorkerContextDiagnostic(error)] });
       }
     }
+
+    try {
+      const diagnostic = await workerLocalOnlyPreflight({ root, snapshot, invocation, drivers });
+      if (diagnostic) return markTerminal({ status: 'blocked', termination: 'confirmed', diagnostics: [diagnostic] });
+    } catch (error) { return markTerminal({ status: 'blocked', termination: 'confirmed', diagnostics: [error.message] }); }
 
     // =========================================================================
     // #2915 round 8 (D6): ONE decision, immediately after the prefix, from
@@ -2019,7 +2061,7 @@ export async function registerWorkerInvokeToolset(server, options = {}) {
         // M2: a live stop handle for the duration of this call, so an
         // explicit `cancel` can actually stop the isolated unit / kill the
         // child, not just record that cancellation was requested.
-        const control = buildShellStopControl(launch, {
+        const control = launch.control ?? buildShellStopControl(launch, {
           waitForUnit: (waitForUnitTerminationOverride ?? waitForUnitTerminationBaseline),
           stopUnit: options.stopWorkerUnit,
           killUnit: options.killWorkerUnit,
@@ -2061,6 +2103,8 @@ export async function registerWorkerInvokeToolset(server, options = {}) {
             status: registry.get(entry.invocationId)?.cancelRequested ? 'cancelled' : 'failed',
             diagnostics: [outcome.timedOut ? 'worker deadline exceeded; termination confirmed' : 'worker stopped; termination confirmed'] });
         }
+        const unobserved1 = unobservedSystemdExit(invocation, outcome);
+        if (unobserved1) return registry.markTerminal(entry.invocationId, { status: 'failed', termination: 'confirmed', diagnostics: [unobserved1] });
         try { rawOutput = await readBoundedFile(invocation.finalPath, invocation.maxOutputBytes, root); } catch {
           return registry.markTerminal(entry.invocationId, { status: 'failed', termination: 'confirmed', diagnostics: ['worker final output was not written'] });
         }
@@ -2113,7 +2157,7 @@ export async function registerWorkerInvokeToolset(server, options = {}) {
       let claims;
       try {
         claims = await new (class extends ProviderAdapter {})().parseWorkerFinal(rawOutput, {
-          format: invocation.transport === 'shell' ? 'jsonl' : 'mcp', observation, maxOutputBytes: invocation.maxOutputBytes,
+          format: invocation.transport === 'shell' ? shellFinalFormat(rawOutput) : 'mcp', observation, maxOutputBytes: invocation.maxOutputBytes,
         });
       } catch (error) {
         // M5: bounded, fixed-vocabulary diagnostic only — never the raw
@@ -2404,7 +2448,7 @@ export async function registerWorkerInvokeToolset(server, options = {}) {
         // "remaining from right now" so time already spent launching is
         // never double-counted.
         let deadlineMs = Math.max(0, deadlineAtMs - deadlineClockNow());
-        const control = buildShellStopControl(launch, {
+        const control = launch.control ?? buildShellStopControl(launch, {
           waitForUnit: (unit, budgetMs, observerOptions) => (waitForUnitTerminationOverride ?? waitForUnitTermination)(unit,
             budgetMs, { ...observerOptions, clock: deadlineClockNow }),
           nowMs: deadlineClockNow,
@@ -2499,6 +2543,11 @@ export async function registerWorkerInvokeToolset(server, options = {}) {
           return registry.markTerminal(entry.invocationId, { control: null, termination: 'confirmed',
             status: registry.get(entry.invocationId)?.cancelRequested ? 'cancelled' : 'failed',
             diagnostics: [outcome.timedOut ? 'worker deadline exceeded; termination confirmed' : 'worker stopped; termination confirmed'] });
+        }
+        const unobserved2 = unobservedSystemdExit(invocation, outcome);
+        if (unobserved2) {
+          settleRecovery({ kind: 'failed', confirmedStop });
+          return registry.markTerminal(entry.invocationId, { status: 'failed', termination: 'confirmed', diagnostics: [unobserved2] });
         }
         try { rawOutput = await readBoundedFile(invocation.finalPath, invocation.maxOutputBytes, root); } catch {
           // #2915 review 5 (finding 1a): a confirmed clean exit that never
@@ -2670,7 +2719,7 @@ export async function registerWorkerInvokeToolset(server, options = {}) {
       let claims;
       try {
         claims = await new (class extends ProviderAdapter {})().parseWorkerFinal(rawOutput, {
-          format: invocation.transport === 'shell' ? 'jsonl' : 'mcp', observation, maxOutputBytes: invocation.maxOutputBytes,
+          format: invocation.transport === 'shell' ? shellFinalFormat(rawOutput) : 'mcp', observation, maxOutputBytes: invocation.maxOutputBytes,
         });
       } catch (error) {
         // #2915 review 5 (finding 1a): the strict parse itself rejected the

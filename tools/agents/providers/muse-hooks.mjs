@@ -54,7 +54,10 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { importImpl } from '../../_resolve-impl.mjs';
 import { stripJsonComments } from './base.mjs';
+import { museHooksForTarget, deployPromptDiscovery } from './muse-prompt-discovery.mjs';
 import { resolveMuseXdgSkillsDir, museXdgSkillsDirRemediation } from './muse-paths.mjs';
+
+const { AIWG_MANAGED_HOOKS } = await importImpl(import.meta.url, 'extensions/muse-managed-hooks.js');
 
 const { assertConfigDestination, writeConfigAtomic, writeConfigTransaction } = await importImpl(import.meta.url, 'mcp/config-file.mjs');
 
@@ -179,52 +182,12 @@ export const MUSE_HOOK_EVENTS = [
   'SessionEnd',
 ];
 
-/**
- * The AIWG-managed hook set. Each entry carries a stated reason (why this
- * hook runs on the operator's machine, outside the agent sandbox) and a
- * removal path (how the operator takes it back out).
- *
- * SessionEnd is intentionally *not* installed yet: Muse documents SessionEnd
- * as observational-only (its output cannot block termination or inject
- * context), and AIWG has no session-catalog note command to invoke — wiring
- * a hook to a command that does not exist would fail every session end.
- * When a real catalog-note command lands, it slots in here with its own
- * reason + removal path.
- */
-export const AIWG_MANAGED_HOOKS = [
-  {
-    id: 'aiwg-session-start',
-    event: 'SessionStart',
-    // Muse matcher groups take ONLY `hooks` + optional `matcher`; no
-    // in-band AIWG tags (they would break the group).
-    //
-    // Muse Code 1.4.0 parses hook stdout as hook output: empty output, plain
-    // text, and `{"hookSpecificOutput": ...}` are accepted, but any other
-    // JSON key fails the hook ("unsupported `deploymentFailures` in output of
-    // SessionStart hook output"). `aiwg refresh --quiet` prints its JSON
-    // report, so stdout is discarded; the exit status still records a failed
-    // drift check in Muse's hook log. `--provider muse` is required because
-    // provider detection is fail-closed for muse and would resolve `claude`.
-    // Hook commands run through a shell, so the redirect is honored.
-    group: {
-      matcher: '*',
-      hooks: [{ type: 'command', command: 'aiwg refresh --dry-run --quiet --provider muse > /dev/null', timeout: 60 }],
-    },
-    reason:
-      'Session-start drift check. Runs a read-only `aiwg refresh --dry-run --provider muse` ' +
-      'and records its exit status in the Muse hook log. Dry-run by construction: it ' +
-      'never mutates the repo, and its report is not injected into the session.',
-    removal:
-      'Delete this matcher group from `.muse/hooks.json` (the one whose command is ' +
-      '`aiwg refresh --dry-run --quiet --provider muse > /dev/null`), or run `aiwg use --provider muse --no-hooks` ' +
-      'to stop AIWG managing hooks for this project.',
-  },
-];
+export { AIWG_MANAGED_HOOKS };
 
 /** Canonical group payloads keyed by hook id, for merge/prune identity. */
-function managedGroupsById() {
+function managedGroupsById(desired = AIWG_MANAGED_HOOKS) {
   const out = new Map();
-  for (const hook of AIWG_MANAGED_HOOKS) out.set(hook.id, { event: hook.event, group: hook.group });
+  for (const hook of desired) out.set(hook.id, { event: hook.event, group: hook.group });
   return out;
 }
 
@@ -343,13 +306,15 @@ function readHooksSidecar(sidecarPath) {
  * byte-identical to the canonical set) are preserved untouched. Managed
  * groups are replaced with the canonical payload, repairing drift.
  */
-export function mergeManagedHooks(existingDoc, sidecar) {
-  const byId = managedGroupsById();
+export function mergeManagedHooks(existingDoc, sidecar, desired = AIWG_MANAGED_HOOKS) {
+  const byId = managedGroupsById(desired);
+  const legacy = managedGroupsById();
   const recorded = new Map();
   for (const entry of sidecar.hooks || []) {
     if (entry && typeof entry.id === 'string') recorded.set(entry.id, entry);
   }
   const identities = managedIdentities(byId, recorded);
+  for (const [key, id] of managedIdentities(legacy, new Map())) identities.set(key, id);
 
   // A group is AIWG-managed when its identity matches the current set or a
   // sidecar-recorded payload. Returns the hook id or null.
@@ -360,7 +325,7 @@ export function mergeManagedHooks(existingDoc, sidecar) {
   const existingHooks = (existingDoc && existingDoc.hooks) || {};
 
   // Preserve original event order; managed events are refreshed in place.
-  const desiredEvents = new Set([...AIWG_MANAGED_HOOKS.map((h) => h.event)]);
+  const desiredEvents = new Set([...desired.map((h) => h.event)]);
   const eventOrder = [...Object.keys(existingHooks)];
   for (const event of desiredEvents) {
     if (!eventOrder.includes(event)) eventOrder.push(event);
@@ -378,7 +343,7 @@ export function mergeManagedHooks(existingDoc, sidecar) {
         operatorGroups.push(group);
       }
     }
-    const desiredHere = AIWG_MANAGED_HOOKS.filter((h) => h.event === event);
+    const desiredHere = desired.filter((h) => h.event === event);
     const nextGroups = [...operatorGroups];
     for (const hook of desiredHere) {
       nextGroups.push(hook.group);
@@ -405,10 +370,10 @@ export function mergeManagedHooks(existingDoc, sidecar) {
   return { doc: merged, changed, plan };
 }
 
-function buildHooksSidecar() {
+function buildHooksSidecar(desired = AIWG_MANAGED_HOOKS) {
   return {
     version: 1,
-    hooks: AIWG_MANAGED_HOOKS.map((h) => ({ id: h.id, event: h.event, group: h.group })),
+    hooks: desired.map((h) => ({ id: h.id, event: h.event, group: h.group })),
   };
 }
 
@@ -426,7 +391,7 @@ export function deployMuseHooks(targetDir, opts = {}) {
 
   const { doc: existingDoc, raw: existingRaw, existed } = readHooksDoc(hooksPath);
   const sidecar = readHooksSidecar(sidecarPath);
-  const { doc: merged, changed, plan } = mergeManagedHooks(existingDoc, sidecar);
+  const { doc: merged, changed, plan } = mergeManagedHooks(existingDoc, sidecar, museHooksForTarget(opts.logicalOutputPath?.(targetDir) || targetDir, opts.scope));
 
   const beforeText = existed ? existingRaw : '(no .muse/hooks.json — will be created)';
   const afterText = canonicalJson(merged);
@@ -444,6 +409,8 @@ export function deployMuseHooks(targetDir, opts = {}) {
     return { hooksPath, changed, plan, wrote: false };
   }
 
+  assertMuseDirNotSymlink(path.dirname(hooksPath));
+  deployPromptDiscovery(targetDir);
   if (!changed) {
     log(`Muse hooks: ${hooksPath} already current; nothing to do.`);
     return { hooksPath, changed: false, plan: [], wrote: false };
@@ -453,7 +420,7 @@ export function deployMuseHooks(targetDir, opts = {}) {
   fs.mkdirSync(path.dirname(hooksPath), { recursive: true });
   const backupPath = backupIfHandEdited(hooksPath, existingDoc, existingRaw, existed);
   atomicWrite(hooksPath, afterText);
-  atomicWrite(sidecarPath, canonicalJson(buildHooksSidecar()));
+  atomicWrite(sidecarPath, canonicalJson(buildHooksSidecar(museHooksForTarget(opts.logicalOutputPath?.(targetDir) || targetDir, opts.scope))));
   log(`Muse hooks: merged ${plan.length} managed change(s) into ${hooksPath}`);
   if (backupPath) log(`  backup (comments/formatting not preserved): ${backupPath}`);
   for (const step of plan) log(`  ${step}`);

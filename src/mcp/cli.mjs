@@ -30,9 +30,10 @@ import {
   resolveToolFilters,
 } from './tool-filters.mjs';
 import { assertCredentialPolicy, CREDENTIAL_POLICIES, credentialReferenceInput, validateCredentialReferences, hasSecretLookingLiterals, installPolicyCheckedServer, redactCredentialArgs, redactCredentialText, redactCredentialRecord, resolveCredentialPolicy } from './credentials.mjs';
-import { getMcpInjectionDefinition } from '../providers/provider-definitions.mjs';
+import { getMcpInjectionDefinition, normalizeRuntimeProviderId } from '../providers/provider-definitions.mjs';
 import { manageOmpMcp } from './omp-config.mjs';
 import { claudeDesktopConfigPath, resolveClaudeInstallTarget, legacyClaudeMigration } from './claude-install.mjs';
+import { claudeDesktopCollisions } from './claude-collisions.mjs';
 import { unmanageGrokBuildMcp } from './grok-build-config.mjs';
 
 /**
@@ -201,6 +202,14 @@ Inject Options:
 Serve Options:
   --transport <type>   Transport type: stdio (default), http
   --port <number>      Port for HTTP transport (default: 3100)
+  --project <dir>      Required HTTP project; pinned at startup
+  --token-env <NAME>   HTTP bearer token environment variable (choose one source)
+  --token-file <path>  HTTP bearer token file; re-read per request for rotation
+  --host <address>    HTTP bind address (default: 127.0.0.1)
+  --allow-remote-bind  Required for non-loopback binds; emits a warning
+  --allowed-host <h>   Additional HTTP Host/Origin hostname (repeatable)
+  --max-sessions <n>   HTTP session cap (default: 8; idle timeout: 300 seconds)
+  --tools <csv>        Narrow HTTP tools: discover, *-show, artifact-write
   --toolsets <csv>     Opt-in toolsets: flows, missions, memory, kb, research,
                        activity-log, index, ralph, mc, ops, sandbox, decision, workers
                        all excludes workers; enable explicitly with --toolsets all,workers
@@ -359,10 +368,13 @@ enabled_tools = [
       userScope: true,
       alias: 'codex'
     },
-    windsurf: {
-      // Windsurf stores MCP config at ~/.codeium/windsurf/mcp_config.json
-      path: path.join(homeDir, '.codeium/windsurf/mcp_config.json'),
-      userScope: true,
+    devin: {
+      // Devin reads project MCP config at .devin/mcp_config.json (3.x native);
+      // the user-scope file lives at ~/.config/devin/mcp_config.json.
+      path: scope === 'user'
+        ? path.join(homeDir, '.config/devin/mcp_config.json')
+        : path.join(projectDir === '.' ? process.cwd() : projectDir, '.devin/mcp_config.json'),
+      userScope: scope === 'user',
       content: {
         mcpServers: {
           aiwg: {
@@ -521,6 +533,7 @@ enabled_tools = [
     ? classifyMcpDestination(target, scope, config.path, projectBase)
     : { userScope: Boolean(config.userScope), projectRoot: undefined };
   if (config.path) await assertConfigDestination(config.path, projectRoot);
+  for (const warning of await claudeDesktopCollisions(target, scope, ['aiwg'], config.path)) console.warn(warning);
 
   // Handle custom handler (for TOML configs like Codex, or OpenCode JSON)
   if (config.handler) {
@@ -587,7 +600,7 @@ enabled_tools = [
   if (migration.length) console.log('Removed legacy AIWG MCP entry from .claude/settings.local.json');
   console.log(`MCP configuration written to: ${config.path}`);
   console.log(`\nTo use AIWG MCP server with ${target}:`);
-  console.log(`  1. Restart ${target}`);
+  console.log(target === 'claude-code' ? '  1. Start a new CLI or Code-tab session (no Desktop restart required)' : `  1. Restart ${target}`);
   console.log(`  2. AIWG tools and resources will be available`);
 
   return true;
@@ -605,7 +618,7 @@ POSITIONING:
   MCP is optional and provider-agnostic. Baseline AIWG reachability is file
   deployment plus CLI discovery: aiwg discover / aiwg show <type> <name>.
 
-CORE TOOLS (17, always registered):
+CORE TOOLS (19, always registered):
   discover                         Cross-type ranked catalog search
   skill-list / skill-show           Skill catalog and SKILL.md body fetch
   command-list / command-show       CLI command catalog and command spec fetch
@@ -617,8 +630,10 @@ CORE TOOLS (17, always registered):
   command-run                       Allow-listed CLI dispatch; confirmation-gated when needed
   artifact-read / artifact-write    Project .aiwg/ artifact IO
   ask-user                         Structured user question via elicitation or Markdown
+  aiwg_authorization_grant_lookup   Read-only list/search/explain of signed grants
+  aiwg_authorization_grant_request  Save a bounded grant only after native form confirmation
 
-OPT-IN TOOLSETS (71 additional tools, including explicit workers):
+OPT-IN TOOLSETS (72 additional tools, including explicit workers):
   flows          flow-list / flow-show / flow-run
   missions       mission-guide / mission-dispatch / mission-status / worker-resolve
   memory         memory-* and reflections-* storage operations
@@ -631,7 +646,7 @@ OPT-IN TOOLSETS (71 additional tools, including explicit workers):
   ops            status / list / use / push
   sandbox        fleet inventory / mutation / reconciliation and governed activity
   decision       validation / evaluation / rules / features / calibration
-  workers        worker-invoke (explicit opt-in; all excludes workers)
+  workers        worker-invoke, worker-verify-deliver (explicit opt-in; all excludes workers)
 
 Enable opt-in tools:
   AIWG_MCP_TOOLSETS=flows,missions,memory,kb,ralph,sandbox aiwg mcp serve
@@ -1017,13 +1032,13 @@ async function handleInject(args) {
 
   let providers;
   if (injectAll) {
-    providers = await registry.getInjectedProviders();
+    providers = [...new Set((await registry.getInjectedProviders()).map(p => normalizeRuntimeProviderId(p) === 'devin' ? 'devin' : p))];
     if (providers.length === 0) {
       console.error('No providers have been injected before. Use --provider <name> first.');
       process.exit(1);
     }
   } else {
-    const normalized = provider === 'claude' ? 'claude-code' : provider;
+    const normalized = normalizeRuntimeProviderId(provider) === 'devin' ? 'devin' : provider === 'claude' ? 'claude-code' : provider;
     if (!getMcpInjectionDefinition(normalized)) {
       console.error(`Unknown provider: ${provider}`);
       console.error(`Supported providers: ${SUPPORTED_PROVIDERS.join(', ')}`);
@@ -1619,15 +1634,12 @@ export async function main(args = process.argv.slice(2)) {
   switch (command) {
     case 'serve': {
       // Parse options
-      const transportIdx = args.indexOf('--transport');
-      const transport = transportIdx !== -1 ? args[transportIdx + 1] : 'stdio';
+      const transport = requireFlagValue(args, { rejectEmpty: true }, '--transport') ?? 'stdio';
 
       if (transport === 'http') {
-        const portIdx = args.indexOf('--port');
-        const port = portIdx !== -1 ? parseInt(args[portIdx + 1], 10) : 3100;
-        console.error(`HTTP transport not yet implemented. Use stdio for now.`);
-        console.error(`Would start on port ${port}`);
-        process.exit(1);
+        const { serveHttp } = await import('./http-transport.mjs');
+        await serveHttp(subArgs);
+        break;
       }
 
       // --toolsets flag overrides AIWG_MCP_TOOLSETS env (#1332 / S18)
@@ -1660,7 +1672,8 @@ export async function main(args = process.argv.slice(2)) {
       if (!['project', 'user'].includes(scope)) throw new Error('Scope must be project or user');
       const installArgs = args.slice(1).filter((a, index, rest) => !a.startsWith('--') && !['--scope', '--project'].includes(rest[index - 1]));
       const requestedTarget = installArgs[0] || 'claude';
-      const target = resolveClaudeInstallTarget(requestedTarget, scope);
+      const target = normalizeRuntimeProviderId(requestedTarget) === 'devin'
+        ? 'devin' : resolveClaudeInstallTarget(requestedTarget, scope);
       if (requestedTarget === 'claude') {
         console.warn(`Deprecated MCP install target "claude" selected ${target}; use "aiwg mcp install ${target}" explicitly.`);
       }
@@ -1685,10 +1698,11 @@ export async function main(args = process.argv.slice(2)) {
           opencode: (projectDir === '.' || projectDir === 'global')
             ? 'opencode.json'
             : path.join(projectDir, 'opencode.json'),
-          windsurf: path.join(homeDir, '.codeium/windsurf/mcp_config.json'),
+          devin: path.join(projectDir === '.' ? process.cwd() : projectDir, '.devin/mcp_config.json'),
           warp: '(UI-based — Settings > AI > MCP Servers)'
         };
         console.log(`[DRY RUN] Config file: ${configPaths[target] || 'unknown'}`);
+        for (const warning of await claudeDesktopCollisions(target, scope, ['aiwg'], configPaths[target])) console.warn(warning);
         break;
       }
 

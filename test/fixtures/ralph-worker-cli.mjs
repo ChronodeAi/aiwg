@@ -26,20 +26,31 @@ writeFileSync(settings.recordPath, JSON.stringify({
   fixtureRevision, scenarioId: settings.scenarioId ?? scenario, scenario,
   argv, cwd: process.cwd(), stdin: readFileSync(0, 'utf8'),
   envNames: Object.keys(process.env).sort(), outputPaths,
+  ...(settings.recordWorkerAttribution ? { workerAttribution: Object.fromEntries(
+    ['AIWG_WORKER_INVOCATION_ID', 'AIWG_WORKER_WORKSPACE', 'AIWG_WORKER_GROUP'].map(name => [name, process.env[name]])) } : {}),
   ...(settings.permissions ? { permissions: await permissionChecks(settings.permissions) } : {}),
 }));
 
 // Selected containment tests keep the fake worker alive until kernel ownership is recorded.
+// The wait is readiness, not a latency check: callers pass the launcher's hard timeout
+// (waitForIdentityMs) so a loaded runner is not mistaken for a failed capture (#3878).
 if (settings.waitForIdentity) {
+  const limitMs = settings.waitForIdentityMs ?? 2000;
+  const deadline = Date.now() + limitMs;
   let owned = false;
-  for (let n = 0; n < 200 && !owned; n++) {
+  let last = 'no record read';
+  while (!owned && Date.now() < deadline) {
     try {
       const record = JSON.parse(readFileSync(settings.waitForIdentity, 'utf8'));
+      last = JSON.stringify({ workerPid: record.worker?.pid ?? null, identityObservation: record.identityObservation ?? null });
       owned = record.worker?.pid === process.pid && record.identityObservation === 'stable-owned-group';
-    } catch { /* The launcher may still be publishing the record. */ }
+    } catch (error) { last = `unreadable: ${error.code ?? error.message}`; /* The launcher may still be publishing the record. */ }
     if (!owned) await new Promise(resolve => setTimeout(resolve, 10));
   }
-  if (!owned) throw new Error('Synthetic worker ownership was not observed within two seconds');
+  if (!owned) {
+    process.stderr.write(`synthetic worker ${process.pid}: last process record ${last}\n`);
+    throw new Error(`Synthetic worker ownership was not observed within ${limitMs} ms`);
+  }
 }
 
 const final = JSON.stringify({ type: 'result', result: claims(settings.worker) });

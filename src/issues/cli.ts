@@ -13,31 +13,33 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { getFrameworkRoot } from '../channel/manager.mjs';
 import { readAiwgConfig } from '../config/aiwg-config.js';
+import { parseArgs, stringFlag, csvFlag, validateIssueWriteFlags, type ParsedArgs } from './args.js';
+import { externalIssues } from './external-cli.js';
+import { requireIssuePlanAuthorization } from './policy.js';
+import { trackerToken } from './tracker-policy.js';
+import { warnIssueTitle } from './title-warning.js';
 import { sensitiveInputOptions } from '../auth/sensitive-input.js';
 import {
   LocalIssueProviderCore,
   buildExternalIssueSnapshotFromLocal,
   buildLocalIssueConflictReport,
   createLiveIssueClient,
-  resolveLiveIssueToken,
   localIssueRoot,
   parseCommentIdMappings,
   parseExternalIssueSnapshot,
 } from './index.js';
 
-interface ParsedArgs {
-  raw: string[];
-  positional: string[];
-  flags: Map<string, string | boolean>;
-}
-
 export async function main(args: string[], cwd = process.cwd()): Promise<void> {
   const parsed = parseArgs(args);
+  parsed.cwd = cwd;
   const subcommand = parsed.positional[0];
   const rest = parsed.positional.slice(1);
   if (parsed.flags.has('backend')) {
     throw new Error('aiwg issue commands use the local issue provider; --backend is not supported');
   }
+  validateIssueWriteFlags(parsed);
+  if (await externalIssues(parsed, cwd, async (draft, options) => ({ plan: await buildIssuePlan(parsed, cwd, draft, options), composer: await loadIssueComposer() }))) return;
+  if (subcommand === 'edit') throw new Error('aiwg issues edit requires a configured external tracker; local issue edits are not supported');
   const provider = stringFlag(parsed, 'provider');
   if (provider && provider !== 'local') {
     throw new Error(`aiwg issue is for local issue storage only; configured external trackers use their tracker tools (${provider})`);
@@ -97,7 +99,7 @@ async function handleInit(issues: LocalIssueProviderCore, args: ParsedArgs): Pro
   printJsonOrText(args, config, `Initialized local issues with prefix ${config.issue_key.prefix}`);
 }
 
-interface IssueCompositionModule {
+export interface IssueCompositionModule {
   planIssueDraft(draft: Record<string, unknown>, options?: Record<string, unknown>): Record<string, any>;
   executeIssuePlan(
     plan: Record<string, any>,
@@ -112,11 +114,12 @@ async function loadIssueComposer(): Promise<IssueCompositionModule> {
   return import(pathToFileURL(modulePath).href) as Promise<IssueCompositionModule>;
 }
 
-async function buildIssuePlan(args: ParsedArgs, cwd: string): Promise<Record<string, any>> {
-  const title = stringFlag(args, 'title') ?? args.positional[1];
+async function buildIssuePlan(args: ParsedArgs, cwd: string, draft: Record<string, unknown> = {}, options: { checkTemplate?: boolean } = {}): Promise<Record<string, any>> {
+  const title = draft.title ?? stringFlag(args, 'title') ?? args.positional[1];
   if (!title) throw new Error('Usage: aiwg issue plan --title <title> [--body <text>|--body-file <path>]');
-  const body = await readBody(args);
+  const body = typeof draft.body === 'string' ? draft.body : await readBody(args);
   const config = await readAiwgConfig(cwd);
+  if (stringFlag(args, 'provider') !== 'local') await warnIssueTitle(title, config, cwd);
   const composer = await loadIssueComposer();
   return composer.planIssueDraft({
     title,
@@ -126,7 +129,9 @@ async function buildIssuePlan(args: ParsedArgs, cwd: string): Promise<Record<str
     labels: csvFlag(args, 'label'),
     assignees: csvFlag(args, 'assignee'),
     author: stringFlag(args, 'author'),
-  }, { threatAssessment: config?.security?.threatAssessment });
+    milestone: stringFlag(args, 'milestone'),
+    ...draft,
+  }, { threatAssessment: config?.security?.threatAssessment, template: stringFlag(args, 'template'), cwd, ...options });
 }
 
 async function handlePlan(args: ParsedArgs, cwd: string): Promise<void> {
@@ -136,14 +141,10 @@ async function handlePlan(args: ParsedArgs, cwd: string): Promise<void> {
 
 async function handleNew(issues: LocalIssueProviderCore, args: ParsedArgs, cwd: string): Promise<void> {
   const plan = await buildIssuePlan(args, cwd);
-  if (plan.disposition === 'blocked') {
-    throw new Error(`Issue draft rejected by ${plan.blockingRule}; no issue was written. Run aiwg issue plan to inspect suggested segments.`);
-  }
   const authorizationDigest = stringFlag(args, 'authorize-policy');
-  if (plan.authorizationRequired && authorizationDigest !== plan.digest) {
-    throw new Error(`Issue draft requires explicit policy authorization. Review 'aiwg issue plan', then pass --authorize-policy ${plan.digest}. No issue was written.`);
-  }
+  requireIssuePlanAuthorization(plan, authorizationDigest);
 
+  await issues.requireInitialized();
   const composer = await loadIssueComposer();
   const records = new Map<string, Awaited<ReturnType<LocalIssueProviderCore['createIssue']>>>();
   const adapter = {
@@ -218,6 +219,7 @@ async function handleList(issues: LocalIssueProviderCore, args: ParsedArgs): Pro
     console.log(JSON.stringify(result, null, 2));
     return;
   }
+  if (result.issues.length === 0) console.log('No matching issues found.');
   for (const issue of result.issues) {
     console.log(`${issue.id}\t${issue.status}\t${issue.priority}\t${issue.title}`);
   }
@@ -325,6 +327,8 @@ async function handleComment(issues: LocalIssueProviderCore, rest: string[], arg
   const id = rest[0];
   if (!id) throw new Error('Usage: aiwg issue comment <id> --body <text>|--body-file <path>');
   const body = await readBody(args);
+  const plan = await buildIssuePlan(args, args.cwd!, { title: 'comment', body }, { checkTemplate: false });
+  requireIssuePlanAuthorization(plan, stringFlag(args, 'authorize-policy'), true);
   const event = await issues.commentIssue(id, body, { author: stringFlag(args, 'author') });
   printJsonOrText(args, event, `Commented on ${id}`);
 }
@@ -345,8 +349,9 @@ async function handleIndex(issues: LocalIssueProviderCore, rest: string[], args:
 
 async function liveClient(args: ParsedArgs, provider: 'gitea' | 'github') {
   const repo = requiredStringFlag(args, 'repo');
-  const token = await resolveLiveIssueToken(provider, sensitiveInputOptions(args.raw, 'token'));
-  return createLiveIssueClient({ provider, repo, apiUrl: stringFlag(args, 'api-url'), token });
+  const actor = (await readAiwgConfig(args.cwd ?? process.cwd()))?.remotes?.tracker_actor;
+  const token = await trackerToken(provider, actor, sensitiveInputOptions(args.raw, 'token'));
+  return createLiveIssueClient({ provider, repo, apiUrl: stringFlag(args, 'api-url'), token, actor });
 }
 
 function requiredStringFlag(args: ParsedArgs, flag: string): string {
@@ -392,48 +397,17 @@ function printJsonOrText(args: ParsedArgs, value: unknown, text: string): void {
   }
 }
 
-function parseArgs(args: string[]): ParsedArgs {
-  const positional: string[] = [];
-  const flags = new Map<string, string | boolean>();
-  for (let i = 0; i < args.length; i++) {
-    const arg = args[i];
-    if (!arg.startsWith('--')) {
-      positional.push(arg);
-      continue;
-    }
-    const [rawKey, inline] = arg.slice(2).split(/=(.*)/s).filter((part) => part !== undefined);
-    if (inline !== undefined && inline !== '') {
-      flags.set(rawKey, inline);
-      continue;
-    }
-    const next = args[i + 1];
-    if (next && !next.startsWith('--')) {
-      flags.set(rawKey, next);
-      i++;
-    } else {
-      flags.set(rawKey, true);
-    }
-  }
-  return { raw: args, positional, flags };
-}
-
-function stringFlag(args: ParsedArgs, name: string): string | undefined {
-  const value = args.flags.get(name);
-  if (value === undefined || value === true) return undefined;
-  return String(value);
-}
-
-function csvFlag(args: ParsedArgs, name: string): string[] {
-  const value = stringFlag(args, name);
-  return value ? value.split(',').map((item) => item.trim()).filter(Boolean) : [];
-}
-
-function printUsage(): void {
+export function printUsage(): void {
   console.log(`Usage:
+  aiwg issues create|new --title "..." --body-file path [--template <kind|path>] [--label a,b --label c] [--assignee a,b --assignee c] [--milestone <title|id>] [--authorize-policy DIGEST]
+  aiwg issues edit <number> [--milestone <title|id|none>] [--add-label a,b] [--remove-label c]
+    [--title "..."] [--body-file path] [--authorize-policy DIGEST]  (external tracker only)
+  aiwg issues comment|close <number> [--body-file path] [--authorize-policy DIGEST]  (configured external tracker)
+  Use --provider local for local writes when an external tracker is configured.
   aiwg issue init [--prefix KEY] [--padding N]
-  aiwg issue plan --title "..." [--body "..."] [--body-file path] [--json]
-  aiwg issue new --title "..." [--body "..."] [--body-file path] [--authorize-policy DIGEST]
-  aiwg issue list [--status open] [--label bug] [--search text] [--limit 20] [--json]
+  aiwg issue plan --title "..." [--body "..."] [--body-file path] [--template <kind|path>] [--label a,b --label c] [--assignee a,b --assignee c] [--milestone <title|id>] [--json]
+  aiwg issue new --title "..." [--body "..."] [--body-file path] [--template <kind|path>] [--authorize-policy DIGEST]
+  aiwg issues list --provider local [--status open] [--label bug] [--search text] [--limit 20] [--json]
   aiwg issue show <KEY> [--comments last:10|all]
   aiwg issue import --from gitea|github --snapshot-file path [--json]
   aiwg issue export <KEY> --to gitea|github [--out path]
@@ -444,6 +418,24 @@ function printUsage(): void {
   aiwg issue comment <KEY> --body "..." [--author name]
   aiwg issue close <KEY> [--reason "..."]
   aiwg issue index rebuild [--force]
+
+Notes:
+  issue and issues are aliases; --help and -h show this reference for any subcommand.
+  list queries local storage only; initialize it with aiwg issues init.
+  External tracker queries require that tracker's tools, including duplicate searches.
+  create/new, edit, comment and close use the configured external tracker and verified actor.
+  --provider local selects local storage; an external --provider must match project config.
+  --label, --assignee, --add-label and --remove-label accept comma lists and repeats;
+    values combine in order without duplicates. Other flags may only be specified once.
+  Unknown flags on create/new, edit, comment and close fail with exit 2 before writes.
+    --dry-run is not supported; review create/comment drafts with aiwg issue plan.
+  Milestones resolve open and closed titles, or accept Gitea ids / GitHub numbers.
+  Edit accepts issue or PR numbers; --milestone none clears the milestone.
+  Templates: bug-report, feature-request, tester-report, imported-report, or a file path.
+  Without --template, feature type, feat titles or an enhancement label select feature-request;
+    other issues use bug-report. Comments skip issue-template checks.
+  --authorize-policy DIGEST authorizes a reviewed create/new or comment plan; no policy prompts.
+  For comments, review aiwg issue plan --title comment --body-file path.
 
 Live token sources: --token-interactive, --token-stdin, --token-file <path>,
   --token-store <name>, --token-env <NAME> (see docs/cli/sensitive-values.md).`);

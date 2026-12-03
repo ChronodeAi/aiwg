@@ -227,11 +227,18 @@ describe('@aiwg/cli packaged web distribution', () => {
       expect(paths.some((entry) => entry.startsWith(prefix)), `${prefix} must not ship in @aiwg/cli`).toBe(false);
     }
     const allowedAgenticRuntime = [
+      // Prompt-discovery hook runtime for Codex and Muse deploys (#3888).
+      'agentic/code/addons/aiwg-hooks/canonical/aiwg-prompt-discovery.yaml',
+      'agentic/code/addons/aiwg-hooks/hooks/aiwg-prompt-discovery.cjs',
       'agentic/code/addons/aiwg-utils/rules/anti-laziness.md',
       'agentic/code/addons/aiwg-utils/rules/anti-laziness.core.md',
+      // External-plugin context bridges load this rubric; model defaults ship in dist/src/models (#2644).
+      'agentic/code/addons/aiwg-utils/templates/context/delegation-rubric.md',
       'agentic/code/addons/composition-engine/lib/runtime.mjs',
       'agentic/code/addons/composition-engine/lib/validator.mjs',
       'agentic/code/addons/composition-engine/schemas/flow-graph.schema.json',
+      // Typed flow step contracts load the playbook schema at runtime (#4590).
+      'agentic/code/addons/aiwg-utils/workflow/schemas/workflow-playbook.schema.json',
     ];
     expect(paths.filter((entry) => entry.startsWith('agentic/')).filter(
       (entry) => !entry.startsWith('agentic/code/providers/') && !allowedAgenticRuntime.includes(entry),
@@ -439,7 +446,7 @@ describe('@aiwg/cli packaged web distribution', () => {
   }, 120_000);
 
   it.each([
-    ['claude', '.claude/agents', '.claude/.aiwg/skills', '.claude/rules', '.md'],
+    ['claude', '.claude/agents', '.claude/skills', '.claude/rules', '.md'],
     ['codex', '.codex/agents', '.agents/skills', '.codex/rules', '.toml'],
   ])('installs 11 external artifacts for %s at project scope and refreshes indices (#2008)', async (
     provider,
@@ -451,7 +458,7 @@ describe('@aiwg/cli packaged web distribution', () => {
     const project = path.join(tempRoot, `project-scope-${provider}`);
     await createExternalPluginProject(project);
     const deployed = await runCli([
-      'use', 'bt6-maintainer', '--provider', provider, '--scope', 'project', '--target', project,
+      'use', 'bt6-maintainer', '--provider', provider, '--scope', 'project', '--target', project, '--copy-all',
     ], project);
     expect(deployed.code, `${deployed.stdout}\n${deployed.stderr}`).toBe(0);
     expect(await listFixtureEntries(path.join(project, agentsDir))).toHaveLength(5);
@@ -470,7 +477,7 @@ describe('@aiwg/cli packaged web distribution', () => {
     const project = path.join(tempRoot, 'global-scope-project');
     await createExternalPluginProject(project);
     const deployed = await runCli([
-      'use', 'bt6-maintainer', '--provider', 'claude', '--global', '--target', project,
+      'use', 'bt6-maintainer', '--provider', 'claude', '--global', '--target', project, '--copy-all',
     ], project);
     expect(deployed.code, `${deployed.stdout}\n${deployed.stderr}`).toBe(0);
     await expect(readdir(path.join(project, '.claude', 'agents'))).rejects.toThrow();

@@ -1,19 +1,31 @@
 // Built-in provider startup contracts used by the shared context graph.
 import type { Platform } from '../agents/types.js';
 import type { ProviderContextContract } from './provider-definition-schema.js';
+import { resolveHermesHomePath } from './hermes-home.js';
 
 const VERIFIED_ON = '2026-07-21';
 
 export const CONTEXT_CONTRACTS: Record<Platform, ProviderContextContract> = {
-  antigravity: {
-    startupFiles: ['AGENTS.md', 'GEMINI.md'],
-    precedence: ['provider/system', 'project AGENTS.md or GEMINI.md', 'nested project context when selected by the CLI'],
+  flue: {
+    startupFiles: ['AGENTS.md'], precedence: ['provider/system', 'cwd AGENTS.md bytes'],
     loadMode: 'prose-directive', includeSyntax: null, configRegistration: null,
-    bootstrapTargets: ['AGENTS.md'], maxContextBytes: null, recommendedMaxLines: null, nestedContext: true, support: 'supported',
+    bootstrapTargets: ['AGENTS.md'], maxContextBytes: null, recommendedMaxLines: null,
+    nestedContext: false, support: 'supported',
+    verification: { method: 'Installed Flue 2.3.0 source; context must be inlined',
+      source: '@flue/runtime/dist/conversation-stream-store-CXrgv-b0.mjs:339-349,463-482', lastVerified: '2026-10-30' },
+  },
+  antigravity: {
+    promptDiscovery: { delivery: 'hook-bridge', event: 'PreInvocation', files: [
+      '.agents/hooks.json', '.agents/hooks/aiwg-prompt-discovery.cjs',
+    ] },
+    startupFiles: ['AGENTS.md', 'GEMINI.md', '.agents/rules/*.md'],
+    precedence: ['provider/system', 'workspace hierarchical rules', 'declared workspace customizations', 'global ~/.gemini/config', 'built-in customizations', 'global declared customizations'],
+    loadMode: 'prose-directive', includeSyntax: null, configRegistration: null,
+    bootstrapTargets: ['AGENTS.md'], maxContextBytes: 24000, recommendedMaxLines: null, nestedContext: true, support: 'supported',
     verification: {
-      method: 'official Antigravity CLI documentation and sanitized 1.1.26 help evidence',
-      source: 'https://antigravity.google/docs/cli/overview/',
-      lastVerified: '2026-09-04',
+      method: 'Installed agy 1.2.12 / 1.3.3 help; local built-in customization guide (not version-attested to 1.5.17)',
+      source: 'test/fixtures/providers/antigravity-conformance/host-contract-evidence.json',
+      lastVerified: '2026-11-27',
     },
   },
   claude: {
@@ -29,12 +41,16 @@ export const CONTEXT_CONTRACTS: Record<Platform, ProviderContextContract> = {
     verification: { method: 'official AGENTS.md discovery chain; no Markdown include claimed', source: 'https://developers.openai.com/codex/guides/agents-md', lastVerified: VERIFIED_ON },
   },
   copilot: {
+    promptDiscovery: { delivery: 'bootstrap-rule', files: ['.github/copilot-instructions.md'] },
     startupFiles: ['.github/copilot-instructions.md', 'AGENTS.md', 'CLAUDE.md'], precedence: ['personal', 'repository', 'organization; CLI combines applicable files'],
     loadMode: 'native-include', includeSyntax: '@WORKSPACE.md\n@AIWG.md', configRegistration: null,
     bootstrapTargets: ['.github/copilot-instructions.md', 'AGENTS.md'], maxContextBytes: null, recommendedMaxLines: null, nestedContext: true, support: 'supported',
     verification: { method: 'official Copilot CLI custom-instruction imports', source: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-custom-instructions', lastVerified: VERIFIED_ON },
   },
   cursor: {
+    promptDiscovery: { delivery: 'hook-bridge', event: 'beforeSubmitPrompt', files: [
+      '.cursor/hooks.json', '.cursor/hooks/aiwg-prompt-discovery.cjs',
+    ] },
     startupFiles: ['AGENTS.md', 'CLAUDE.md', '.cursor/rules/*.mdc'], precedence: ['provider/system', 'project rules', 'root AGENTS.md'],
     loadMode: 'prose-directive', includeSyntax: null, configRegistration: null,
     bootstrapTargets: ['AGENTS.md'], maxContextBytes: null, recommendedMaxLines: 500, nestedContext: false, support: 'supported',
@@ -69,6 +85,7 @@ export const CONTEXT_CONTRACTS: Record<Platform, ProviderContextContract> = {
     },
   },
   'grok-build': {
+    promptDiscovery: { delivery: 'bootstrap-rule', files: ['AGENTS.md'] },
     // config.toml is configuration (MCP/plugins/permissions), not a startup/context file.
     // Hierarchical instructions: AGENTS.md + .grok/rules/*.md, root-to-cwd, deeper wins.
     startupFiles: ['AGENTS.md', '.grok/rules/*.md'],
@@ -87,6 +104,9 @@ export const CONTEXT_CONTRACTS: Record<Platform, ProviderContextContract> = {
     },
   },
   hermes: {
+    promptDiscovery: { delivery: 'hook-bridge', event: 'pre_llm_call', optIn: true, files: [
+      resolveHermesHomePath('config.yaml'), resolveHermesHomePath('agent-hooks', 'aiwg-prompt-discovery.cjs'),
+    ] },
     startupFiles: ['.hermes.md', 'AGENTS.md'], precedence: ['provider/system', '.hermes.md', 'AGENTS.md'],
     loadMode: 'prose-directive', includeSyntax: null, configRegistration: null,
     bootstrapTargets: ['.hermes.md', 'AGENTS.md'], maxContextBytes: null, recommendedMaxLines: 30, nestedContext: false, support: 'degraded',
@@ -115,7 +135,9 @@ export const CONTEXT_CONTRACTS: Record<Platform, ProviderContextContract> = {
   openclaw: {
     startupFiles: ['~/.openclaw/config.yaml'], precedence: ['provider/system', 'home configuration'],
     loadMode: 'unsupported', includeSyntax: null, configRegistration: null,
-    bootstrapTargets: [], maxContextBytes: null, recommendedMaxLines: null, nestedContext: false, support: 'degraded',
+    // Default active workspace; the deployment adapter resolves profile/config overrides.
+    bootstrapTargets: ['~/.openclaw/workspace/AGENTS.md', '~/.openclaw/workspace/SOUL.md'],
+    maxContextBytes: null, recommendedMaxLines: null, nestedContext: false, support: 'degraded',
     verification: { method: 'AIWG home-scope adapter contract; no verified project startup file', source: 'agentic/code/providers/capability-matrix.yaml', lastVerified: VERIFIED_ON },
   },
   openhuman: {
@@ -152,16 +174,17 @@ export const CONTEXT_CONTRACTS: Record<Platform, ProviderContextContract> = {
     bootstrapTargets: ['WARP.md', 'AGENTS.md'], maxContextBytes: null, recommendedMaxLines: null, nestedContext: true, support: 'supported',
     verification: { method: 'official Warp project rules documentation', source: 'https://docs.warp.dev/agent-platform/capabilities/rules/', lastVerified: VERIFIED_ON },
   },
-  windsurf: {
-    startupFiles: ['AGENTS.md', '.windsurf/rules/*.md', '.devin/rules/*.md'], precedence: ['provider/system', 'Devin rules', 'Windsurf rules', 'AGENTS.md'],
+  devin: {
+    // Retained topology: Desktop 3.14 loader precedence still needs verification on titan.
+    startupFiles: ['AGENTS.md', '.windsurf/rules/*.md', '.devin/rules/*.md'], precedence: ['provider/system', 'Devin rules', 'Devin Desktop rules', 'AGENTS.md'],
     loadMode: 'prose-directive', includeSyntax: null, configRegistration: null,
     bootstrapTargets: ['AGENTS.md'], maxContextBytes: null, recommendedMaxLines: null, nestedContext: true, support: 'degraded',
-    verification: { method: 'AIWG Windsurf/Devin topology contract; provider-native rules retained', source: 'src/providers/provider-definitions.ts', lastVerified: VERIFIED_ON },
+    verification: { method: 'AIWG Devin Desktop/Devin topology contract; provider-native rules retained', source: 'src/providers/provider-definitions.ts', lastVerified: VERIFIED_ON },
   },
   generic: {
-    startupFiles: [], precedence: ['host policy'], loadMode: 'unsupported', includeSyntax: null, configRegistration: null,
-    bootstrapTargets: [], maxContextBytes: null, recommendedMaxLines: null, nestedContext: false, support: 'unsupported',
-    verification: { method: 'No provider selected; no startup-file claim', source: 'src/providers/provider-definitions.ts', lastVerified: VERIFIED_ON },
+    startupFiles: ['AGENTS.md'], precedence: ['host policy'], loadMode: 'prose-directive', includeSyntax: null, configRegistration: null,
+    bootstrapTargets: ['AGENTS.md'], maxContextBytes: null, recommendedMaxLines: null, nestedContext: false, support: 'degraded',
+    verification: { method: 'Portable Markdown adapter; host must explicitly load AGENTS.md; no automatic startup-file claim', source: 'tools/agents/providers/generic.mjs', lastVerified: VERIFIED_ON },
   },
 };
 

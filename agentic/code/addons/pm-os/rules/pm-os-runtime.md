@@ -1,5 +1,7 @@
 ---
 id: pm-os-runtime
+precedence: high
+overridable: true
 name: PMOS Runtime Safety and Resolution
 enforcement: high
 activation: kernel

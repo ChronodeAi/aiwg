@@ -2,19 +2,19 @@
  * Project-Local Bundle Remove
  *
  * Reverts a project-local bundle's deployed artifacts from provider paths
- * per the case table in `.aiwg/architecture/design-aiwg-remove-revert.md`
+ * per the case table in `docs/customization/project-local-lifecycle.md`
  * (#1048). Reads artifactHashes from the registry to detect pristine vs
  * mutated vs replaced files.
  *
  * Source under `.aiwg/<type>/<name>/` is NEVER deleted (load-bearing
  * invariant — `--force` does not change this).
  *
- * @design @.aiwg/architecture/design-aiwg-remove-revert.md
+ * @design @docs/customization/project-local-lifecycle.md
  * @implements #1037
  */
 
 import { lstat, readdir, readFile, stat, unlink, rmdir } from 'fs/promises';
-import { resolve, join, relative, dirname, isAbsolute } from 'path';
+import { resolve, join, relative, dirname, isAbsolute, sep } from 'path';
 import { deployedSkillRoots } from '../providers/deployed-skill-roots.js';
 import { releaseSkillOwnership } from '../providers/skill-ownership.mjs';
 import type { AiwgConfig, InstalledEntry } from '../config/aiwg-config.js';
@@ -44,6 +44,7 @@ export interface ArtifactRevertOutcome {
 }
 
 export interface RemoveOptions {
+  preserveRoots?: string[];
   /** Skip case-2 mutation prompt; revert mutated files. Never deletes source. */
   force?: boolean;
   /** Limit revert to this provider only. */
@@ -344,7 +345,7 @@ function resolveOwnership(
 
 /**
  * Remove a project-local bundle's deploys per the design at
- * `.aiwg/architecture/design-aiwg-remove-revert.md`.
+ * `docs/customization/project-local-lifecycle.md`.
  *
  * Pure function over (config, projectDir, opts). The caller is responsible
  * for persisting the returned (mutated) config.
@@ -389,7 +390,7 @@ export async function removeProjectLocalBundle(
     // retired skills no longer present in the source inventory.
     const receiptSkills = new Set<string>();
     const sourceRoot = installedEntry.localPath ? resolve(projectDir, installedEntry.localPath) : undefined;
-    for (const root of deployedSkillRoots(projectDir, provider)) {
+    for (const root of deployedSkillRoots(projectDir, provider).filter(root => !opts.preserveRoots?.includes(root))) {
       for (const name of await readdir(root).catch(() => [] as string[])) {
         const skillDir = join(root, name);
         try { await readFile(join(skillDir, '.aiwg-manifest.json'), 'utf8'); } catch { continue; }
@@ -447,7 +448,7 @@ export async function removeProjectLocalBundle(
         continue;
       }
 
-      const candidates = candidateDeployedPaths(projectDir, provider, sourceRel);
+      const candidates = candidateDeployedPaths(projectDir, provider, sourceRel).filter(file => !opts.preserveRoots?.some(root => file === root || file.startsWith(`${root}${sep}`)));
       let resolvedAbs: string | null = null;
       let detectedCase: RemoveCase = 'missing';
       for (const c of candidates) {

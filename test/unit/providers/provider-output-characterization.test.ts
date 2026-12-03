@@ -81,8 +81,8 @@ const USE_PATH_GOLDENS = {
       agents: '.github/agents',
       commands: '.github/commands',
       skills: '.github/.aiwg/skills',
-      rules: '.github/copilot-rules',
-      behaviors: '.github/copilot-rules',
+      rules: '.github/instructions',
+      behaviors: '.github/instructions',
     },
     kernelSkills: '.github/skills',
   },
@@ -131,16 +131,14 @@ const USE_PATH_GOLDENS = {
     },
     kernelSkills: resolveHermesHomePath('skills'),
   },
-  // #236: Muse Code — mixed deploy target; skill writer lands at the
-  // Muse-native project root (.agents/skills); no agents/commands/rules
-  // file surface (indexed via aiwg discover / aiwg show). The user root is
-  // XDG-resolved at deploy time, never a static golden path.
+  // Muse keeps kernels native and bulk skills in the opt-in project mirror (#3994).
+  // The user root is XDG-resolved at deploy time, never a static golden path.
   muse: {
     deployTarget: 'mixed',
     artifacts: {
       agents: null,
       commands: null,
-      skills: '.agents/skills',
+      skills: '.agents/.aiwg/skills',
       rules: '.muse/rules',
       behaviors: null,
     },
@@ -202,16 +200,16 @@ const USE_PATH_GOLDENS = {
     },
     kernelSkills: '.warp/skills',
   },
-  windsurf: {
+  devin: {
     deployTarget: 'project',
     artifacts: {
-      agents: '.windsurf/agents',
-      commands: '.windsurf/workflows',
-      skills: '.windsurf/.aiwg/skills',
-      rules: '.windsurf/rules',
-      behaviors: '.windsurf/rules',
+      agents: '.devin/agents',
+      commands: null,
+      skills: '.devin/.aiwg/skills',
+      rules: '.devin/rules',
+      behaviors: '.devin/rules',
     },
-    kernelSkills: '.windsurf/skills',
+    kernelSkills: '.devin/skills',
   },
   generic: {
     deployTarget: 'project',
@@ -222,7 +220,7 @@ const USE_PATH_GOLDENS = {
       rules: 'rules',
       behaviors: null,
     },
-    kernelSkills: null,
+    kernelSkills: '.agents/skills',
   },
 } as const;
 
@@ -238,7 +236,7 @@ const REGENERATE_FILE_GOLDENS: Record<string, string[]> = {
   muse: ['AIWG.md', 'AGENTS.md'],
   opencode: ['AIWG.md', 'AGENTS.md'],
   warp: ['AIWG.md', 'AGENTS.md', 'WARP.md'],
-  windsurf: ['AIWG.md', 'AGENTS.md'],
+  devin: ['AIWG.md', 'AGENTS.md'],
 };
 
 describe('provider output characterization for registry migration', () => {
@@ -362,7 +360,7 @@ describe('provider output characterization for registry migration', () => {
       'codex',
       'grok-build',
       'opencode',
-      'windsurf',
+      'devin',
       'warp',
     ]);
     expect(listMcpInjectProviderIds()).toEqual(SUPPORTED_PROVIDERS);
@@ -371,7 +369,7 @@ describe('provider output characterization for registry migration', () => {
     expect(normalizeRuntimeProviderId('agy')).toBe('antigravity');
     expect(getMcpInjectionDefinition('openai')?.configFormat).toBe('toml');
     expect(getMcpInjectionDefinition('opencode')?.serversKey).toBe('mcp');
-    expect(getProviderConfigPath('agy', projectDir)).toBe(resolve(projectDir, '.agents/mcp_config.json'));
+    expect(getProviderConfigPath('agy', projectDir)).toBe(resolve(projectDir, '.agents/plugins/aiwg/mcp_config.json'));
     expect(getProviderConfigPath('antigravity', projectDir, { scope: 'user' })).toBe(resolve(homeDir, '.gemini/config/mcp_config.json'));
     expect(getProviderConfigPath('claude-code', projectDir)).toBe(resolve(projectDir, '.mcp.json'));
     expect(getProviderConfigPath('claude', projectDir)).toBe(resolve(projectDir, '.mcp.json'));
@@ -383,7 +381,7 @@ describe('provider output characterization for registry migration', () => {
     expect(getProviderConfigPath('grok-build', projectDir)).toBe(resolve(projectDir, '.grok/config.toml'));
     expect(getProviderConfigPath('grok-build', projectDir, { scope: 'user' })).toBe(resolve(homeDir, '.grok/config.toml'));
     expect(getProviderConfigPath('opencode', projectDir)).toBe(resolve(projectDir, 'opencode.json'));
-    expect(getProviderConfigPath('windsurf', projectDir)).toBe(resolve(homeDir, '.codeium/windsurf/mcp_config.json'));
+    expect(getProviderConfigPath('devin', projectDir)).toBe(resolve(projectDir, '.devin/mcp_config.json'));
     expect(getProviderConfigPath('warp', projectDir)).toBe(resolve(homeDir, '.warp/mcp.json'));
   });
 });

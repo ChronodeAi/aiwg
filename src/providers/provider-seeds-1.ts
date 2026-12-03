@@ -1,5 +1,6 @@
 // Built-in provider adapter definitions, preserving canonical registry order.
 import type { BuiltInSeed } from './provider-definition-schema.js';
+import { CLAUDE_SURFACES } from './claude-surfaces.js';
 
 export const BUILT_IN_SEEDS_1: BuiltInSeed[] = [
   {
@@ -33,7 +34,7 @@ export const BUILT_IN_SEEDS_1: BuiltInSeed[] = [
       deploymentGroup: 'deep-recursion', pathType: 'project', skillsBaseDir: '.agents/skills', subdirLayout: true,
     },
     adapters: {
-      agentFormat: 'antigravity-markdown', hookBridge: null, mcpInjection: 'antigravity',
+      agentFormat: 'antigravity-markdown', hookBridge: 'antigravity', mcpInjection: 'antigravity',
       contextAggregation: 'agents-md', ruleFormat: null,
     },
     matrixRef: 'antigravity',
@@ -43,7 +44,7 @@ export const BUILT_IN_SEEDS_1: BuiltInSeed[] = [
     displayName: 'Claude Code',
     aliases: ['claude-code'],
     builtIn: true,
-    surfaces: { primary: 'claude-code', compatibility: ['claude'], precedence: ['.claude/', 'CLAUDE.md'], related: [] },
+    surfaces: { primary: 'claude-code', compatibility: ['claude'], precedence: ['.claude/', 'CLAUDE.md'], related: CLAUDE_SURFACES },
     detection: {
       // CLAUDECODE / CLAUDE_CODE_ENTRYPOINT / CLAUDE_CODE_DESKTOP_APP_VERSION
       // are the markers current Claude Code (CLI and Desktop Code tab)
@@ -165,8 +166,8 @@ export const BUILT_IN_SEEDS_1: BuiltInSeed[] = [
         agents: '.github/agents',
         commands: '.github/commands',
         skills: '.github/.aiwg/skills',
-        rules: '.github/copilot-rules',
-        behaviors: '.github/copilot-rules',
+        rules: '.github/instructions',
+        behaviors: '.github/instructions',
       },
       kernelSkills: '.github/skills',
       contextDiscovery: {
@@ -182,7 +183,7 @@ export const BUILT_IN_SEEDS_1: BuiltInSeed[] = [
       agents: '.github/agents',
       commands: '.github/agents',
       skills: '.github/skills',
-      rules: '.github/copilot-rules',
+      rules: '.github/instructions',
       fileExtension: '.md',
       configFile: 'copilot-instructions.md',
       aggregated: false,
@@ -242,7 +243,7 @@ export const BUILT_IN_SEEDS_1: BuiltInSeed[] = [
     },
     adapters: {
       agentFormat: 'cursor-json',
-      hookBridge: null,
+      hookBridge: 'cursor',
       mcpInjection: 'cursor',
       contextAggregation: 'agents-md',
       ruleFormat: 'mdc',

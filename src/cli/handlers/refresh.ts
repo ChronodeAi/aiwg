@@ -22,6 +22,13 @@ import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
 import { createScriptRunner } from './script-runner.js';
 import { createUseHandler } from './use.js';
+import { canonicalDesktopProviderId } from '../../providers/devin-compat.mjs';
+import { automaticRemovalAllowed } from '../../providers/deployment-preservation.mjs';
+import { refreshDeclaredBundles } from './refresh-bundles.js';
+import { bundledRuleOutputNames } from './refresh-rule-inventory.js';
+import { checkManagedDeployment, sourcePrebuiltIndexRepairHint, type StaleManagedDeployment } from './refresh-managed-deployment.js';
+import { hasCurrentBundledArtifact } from './refresh-artifact-freshness.js';
+import { refreshUserHooksOrWarn } from './refresh-user-hooks.js';
 import { getFrameworkRoot } from '../../channel/manager.mjs';
 import { refreshAllPackages } from '../../packages/registry.js';
 import { resolveActiveProvider } from '../provider-resolution.js';
@@ -49,7 +56,7 @@ const PROVIDER_AGENT_DIRS: Record<string, string> = {
   factory: '.factory/droids',
   opencode: '.opencode/agent',
   warp: '.warp/agents',
-  windsurf: '.windsurf/agents',
+  devin: '.devin/agents',
 };
 
 export async function currentBundledAgentBasenames(frameworkRoot: string): Promise<Set<string>> {
@@ -90,7 +97,9 @@ export async function currentBundledRuleBasenames(frameworkRoot: string): Promis
         continue;
       }
       for (const entry of entries) {
-        if (entry.isFile() && entry.name.endsWith('.md')) names.add(entry.name);
+        if (entry.isFile() && entry.name.endsWith('.md')) {
+          for (const name of await bundledRuleOutputNames(path.join(rulesDir, entry.name))) names.add(name);
+        }
       }
     }
   }
@@ -187,7 +196,7 @@ async function collectManagedProviderArtifacts(
     }
 
     for (const entry of entries) {
-      if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
+      if (!entry.isFile() || !(entry.name.endsWith('.md') || provider === 'codex' && kind === 'agents' && entry.name.endsWith('.toml'))) continue;
       // Generated indexes are rewritten on every deploy, never orphaned.
       if (entry.name === 'RULES-INDEX.md' || entry.name === 'RULES-ONDEMAND.md') continue;
       const file = path.join(dir, entry.name);
@@ -229,7 +238,12 @@ export interface ProviderStaleTree {
 export async function detectStaleProviderTrees(options: {
   projectRoot: string;
   frameworkRoot: string;
-  /** Provider refreshed in this invocation; its own tree is never reported. */
+  /**
+   * Provider refreshed in this invocation. Its tree is still scanned: an
+   * index-only refresh rewrites rules but keeps retained agent and command
+   * copies, so they can stay stale after the refresh (#4538). Copies this run
+   * rewrote carry the current marker and are not reported.
+   */
   provider?: string;
   currentVersion?: string;
 }): Promise<ProviderStaleTree[]> {
@@ -238,9 +252,12 @@ export async function detectStaleProviderTrees(options: {
 
   const trees: ProviderStaleTree[] = [];
   for (const provider of Object.keys(PROVIDER_AGENT_DIRS)) {
-    if (provider === options.provider) continue;
-    const hits = (await collectManagedProviderArtifacts(options.projectRoot, provider, PRUNABLE_ARTIFACT_KINDS))
+    const candidates = (await collectManagedProviderArtifacts(options.projectRoot, provider, PRUNABLE_ARTIFACT_KINDS))
       .filter((hit) => isOlderManagedVersion(hit.version, currentVersion));
+    const hits = (await Promise.all(candidates.map(async hit =>
+      ['claude', 'codex'].includes(provider) && hit.kind !== 'rules'
+        && await hasCurrentBundledArtifact(hit.absolutePath, options.frameworkRoot) ? null : hit)))
+      .filter((hit): hit is ManagedArtifactHit => hit !== null);
     if (hits.length === 0) continue;
 
     const counts: Record<ProviderArtifactKind, number> = { agents: 0, commands: 0, rules: 0 };
@@ -253,6 +270,25 @@ export async function detectStaleProviderTrees(options: {
 
   trees.sort((a, b) => a.provider.localeCompare(b.provider));
   return trees;
+}
+
+/**
+ * Remediation for a stale provider tree (#4538).
+ *
+ * `aiwg refresh` redeploys rules, but under index-only deploys (#4279) it
+ * keeps retained agent and command copies without rewriting them, so it is
+ * only the fix when the tree holds rules alone. Never point an operator at a
+ * command that leaves the finding in place.
+ */
+export function staleProviderTreeRemediation(tree: Pick<ProviderStaleTree, 'provider' | 'counts'>, scope: 'project' | 'user' = 'project'): string {
+  const global = scope === 'user' ? ' --global' : '';
+  if (tree.counts.agents + tree.counts.commands === 0) {
+    return `Refresh it with 'aiwg refresh --provider ${tree.provider}${global}'.`;
+  }
+  const rules = tree.counts.rules > 0 ? `Refresh its rules with 'aiwg refresh --provider ${tree.provider}${global}'. ` : '';
+  return `${rules}Index-only refresh keeps retained agent and command copies without rewriting them. ` +
+    `Rewrite them with 'aiwg use all --copy-all --provider ${tree.provider}' (this also copies the full standard surface), ` +
+    `or review removal with 'aiwg remove all --provider ${tree.provider} --dry-run' before re-indexing.`;
 }
 
 /**
@@ -374,6 +410,7 @@ export async function pruneStaleManagedAgentFiles(options: {
         record(trackedSkipped, provider, hit.relativePath);
         continue;
       }
+      if (!automaticRemovalAllowed(options.projectRoot, provider, hit.absolutePath)) continue;
       if (!options.dryRun) await fs.rm(hit.absolutePath, { force: true });
       record(removals, provider, hit.relativePath);
     }
@@ -430,13 +467,13 @@ async function reconcileDeployedToAfterPrune(
     let outstanding = removal.paths.length;
     const byAgentsDesc = entries
       .slice()
-      .sort((a, b) => b.deployedTo[removal.provider].agents - a.deployedTo[removal.provider].agents);
+      .sort((a, b) => (b.deployedTo[removal.provider].agents ?? 0) - (a.deployedTo[removal.provider].agents ?? 0));
     for (const entry of byAgentsDesc) {
       if (outstanding <= 0) break;
       const counts = entry.deployedTo[removal.provider];
-      const deduct = Math.min(counts.agents, outstanding);
+      const deduct = Math.min(counts.agents ?? 0, outstanding);
       if (deduct <= 0) continue;
-      counts.agents -= deduct;
+      counts.agents = (counts.agents ?? 0) - deduct;
       outstanding -= deduct;
       changed = true;
     }
@@ -551,7 +588,9 @@ export const refreshHandler: CommandHandler = {
     // is its own decision, not a consequence of asking for a forceful re-write.
     // `--force` governs what gets written; this governs what gets destroyed.
     const pruneTracked = allowsTrackedDeletes(ctx.args);
-    const provider = parseFlag(ctx.args, '--provider');
+    const requestedProvider = parseFlag(ctx.args, '--provider');
+    const provider = requestedProvider ? canonicalDesktopProviderId(requestedProvider) : undefined;
+    if (requestedProvider === 'windsurf') ui.warn("Provider id 'windsurf' is deprecated; use '--provider devin' for Devin Desktop.");
     const channel = parseFlag(ctx.args, '--channel');
     const frameworksArg = parseFlag(ctx.args, '--frameworks');
     const modelDeployArgs = collectModelDeployArgs(ctx.args);
@@ -632,6 +671,8 @@ export const refreshHandler: CommandHandler = {
       if (!quiet) ui.dim('  Skipping package update (--skip-update)');
     }
 
+    await refreshUserHooksOrWarn({ frameworkRoot, provider: detectedProvider, dryRun, quiet });
+
     // Step 4: Re-deploy frameworks. Both the default form and --all mean
     // "all installed", never the `aiwg use all` expansion meta-target. This
     // preserves the operator's selected footprint and removal symmetry.
@@ -645,48 +686,9 @@ export const refreshHandler: CommandHandler = {
       : requestedFrameworks;
     if (!quiet) ui.info(dryRun ? 'Would re-deploy frameworks...' : 'Re-deploying frameworks...');
 
-    if (!dryRun) {
-      if (frameworks.length === 0 && !quiet) {
-        ui.dim('  No installed frameworks or addons to re-deploy');
-      }
-      for (const fw of frameworks) {
-        // Invoke the active installation's handler directly. The historical
-        // deploy.mjs bridge shells out to the first `aiwg` on PATH, which can
-        // be a different version/root and therefore cannot safely refresh
-        // addons installed by this package (#143/#2102).
-        const useResult = await activeUseHandler.execute({
-          ...ctx,
-          cwd: ctx.cwd,
-          frameworkRoot,
-          args: [
-            fw,
-            '--provider', detectedProvider,
-            '--target', ctx.cwd,
-            '--yes',
-            '--json',
-            // #2507: give operators a reclaim path for artifacts an older
-            // AIWG left behind without a managed marker.
-            ...(forceDeploy ? ['--force'] : []),
-            ...(hasFlag(ctx.args, '--allow-over-budget') ? ['--allow-over-budget'] : []),
-            ...modelDeployArgs,
-          ],
-          rawArgs: ['use', fw],
-        });
-        if (useResult.exitCode === 0) {
-          if (!quiet) ui.success(`Deployed: ${fw}`);
-        } else {
-          deploymentFailures.push(fw);
-          if (!quiet) ui.warn(`Deploy issue: ${fw} (exit ${useResult.exitCode})`);
-        }
-      }
-    } else {
-      if (!quiet) {
-        if (frameworks.length === 0) ui.dim('    No installed frameworks or addons');
-        for (const fw of frameworks) {
-          ui.dim(`    Would re-deploy: ${fw}`);
-        }
-      }
-    }
+    deploymentFailures.push(...await refreshDeclaredBundles(ctx, refreshConfig, frameworks, provider, {
+      handler: activeUseHandler, frameworkRoot, dryRun, quiet, forceDeploy, modelDeployArgs,
+    }));
 
     // Runtime updates can change the corpus even when there are no recorded
     // deployments. Refresh both discovery representations, independently of use.
@@ -731,6 +733,8 @@ export const refreshHandler: CommandHandler = {
       ui.warn('--prune-tracked has no effect without --prune-other-providers; nothing was removed.');
     }
     let staleAgentRemovals: ProviderStaleAgentRemoval[] = [];
+    let staleManagedDeployments: StaleManagedDeployment[] = [];
+    let staleTreeCount = 0;
     let trackedSkipped: ProviderStaleAgentRemoval[] = [];
     // A dry run still reports what a real run would remove. Skipping the pass
     // entirely meant `refresh --dry-run` printed "Checking for stale deployments..."
@@ -805,19 +809,20 @@ export const refreshHandler: CommandHandler = {
             frameworkRoot,
             provider: detectedProvider,
           });
+          staleTreeCount = staleTrees.length;
           for (const tree of staleTrees) {
             const breakdown = (['agents', 'commands', 'rules'] as const)
               .filter((kind) => tree.counts[kind] > 0)
               .map((kind) => `${tree.counts[kind]} ${kind}`)
               .join(', ');
-            ui.warn(
-              `Stale ${tree.provider} deployment: ${tree.total} AIWG-managed file(s) from v${tree.version} ` +
-              `(${breakdown}) — this run refreshed ${detectedProvider ?? 'the active provider'} only`,
-            );
-            ui.dim(
-              `    Refresh it with 'aiwg refresh --provider ${tree.provider}', ` +
-              `or remove it with 'aiwg refresh --prune-other-providers'`,
-            );
+            const own = tree.provider === detectedProvider;
+            ui.warn(own
+              ? `Retained ${tree.provider} copies: ${tree.total} AIWG-managed file(s) from v${tree.version} ` +
+                `(${breakdown}) were not rewritten by this refresh`
+              : `Stale ${tree.provider} deployment: ${tree.total} AIWG-managed file(s) from v${tree.version} ` +
+                `(${breakdown}) — this run refreshed ${detectedProvider ?? 'the active provider'} only`);
+            ui.dim(`    ${staleProviderTreeRemediation(tree)}`);
+            if (!own) ui.dim(`    Or remove it with 'aiwg refresh --prune-other-providers'.`);
           }
         } catch {
           if (!quiet) ui.dim('  Stale provider tree check skipped (non-critical)');
@@ -827,7 +832,7 @@ export const refreshHandler: CommandHandler = {
       try {
         const { getFrameworkRoot } = await import('../../channel/manager.mjs');
         const { join } = await import('path');
-        const config = await readAiwgConfig(process.cwd());
+        const config = await readAiwgConfig(ctx.cwd);
         if (config) {
           const MANIFEST_PATHS: Record<string, string> = {
             sdlc: 'agentic/code/frameworks/sdlc-complete/manifest.json',
@@ -836,6 +841,7 @@ export const refreshHandler: CommandHandler = {
             research: 'agentic/code/frameworks/research-complete/manifest.json',
           };
           const frameworkRoot = await getFrameworkRoot();
+          staleManagedDeployments = await checkManagedDeployment({ projectRoot: ctx.cwd, frameworkRoot, provider: detectedProvider, quiet });
           // Batch-hash manifests in parallel instead of serially awaiting each
           // one. For ~10 frameworks this cuts refresh latency from ~N*I/O to
           // max-single-I/O on a warm filesystem (#919 cleanup).
@@ -861,8 +867,11 @@ export const refreshHandler: CommandHandler = {
                 ? `Deployments current, but ${removed} stale artifact(s) would be removed — review the list above`
                 : `Deployments current, but ${removed} stale artifact(s) were removed this run — review the list above`);
             }
-          } else {
+          } else if (staleManagedDeployments.length === 0 && staleTreeCount === 0) {
             if (!quiet) ui.success('All deployments up to date');
+          } else if (staleManagedDeployments.length === 0) {
+            // #4538: never call a run "up to date" right after a stale-tree warning.
+            if (!quiet) ui.warn(`Deployments refreshed, but ${staleTreeCount} provider tree(s) still hold stale copies — see above`);
           }
         } else {
           if (!quiet) ui.dim('  No aiwg.config — skipping stale check');
@@ -912,6 +921,8 @@ export const refreshHandler: CommandHandler = {
     }
 
     // Step 5: Health check
+    const prebuiltIndexRepair = dryRun ? null : sourcePrebuiltIndexRepairHint(frameworkRoot);
+    if (prebuiltIndexRepair && !quiet) ui.warn(prebuiltIndexRepair);
     if (!quiet) ui.info(dryRun ? 'Would run health check...' : 'Running health check...');
     if (!dryRun) {
       const doctorResult = await runner.run('tools/cli/doctor.mjs', [], { capture: quiet });
@@ -951,8 +962,10 @@ export const refreshHandler: CommandHandler = {
         skipUpdate,
         channel: channel || undefined,
         staleAgentRemovals,
+        staleManagedDeployments,
         deploymentFailures,
         updateFailure,
+        prebuiltIndexRepair,
       });
       console.log(output);
     }

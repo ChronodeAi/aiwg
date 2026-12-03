@@ -5,6 +5,7 @@ import type { WorkerSelectionPolicy } from './types.js';
 import { normalizeProviderDefinitionId } from '../providers/provider-definitions.js';
 import { workerVersionRangeMismatch } from './worker-installation.mjs';
 import { workerModelKey } from './worker-selection-policy.js';
+import { stripCodexSandboxArgs } from '../config/codex-worker-sandbox.mjs';
 import { qualificationDigest } from './qualification-digest.mjs';
 export interface WorkerBoundary {
   kind: 'native' | 'os' | 'executor';
@@ -64,7 +65,7 @@ export function isOperatorQualifiedWorkerAdapter(adapter: WorkerAdapterMetadata)
 
 /** Bundled renderers with an independently checked native direct baseline. */
 export function hasOperatorWorkerNativeRenderer(adapter: WorkerAdapterMetadata): boolean {
-  return isOperatorQualifiedWorkerAdapter(adapter) && ['codex', 'muse'].includes(adapter.provider)
+  return isOperatorQualifiedWorkerAdapter(adapter) && ['codex', 'muse', 'factory', 'cursor'].includes(adapter.provider)
     && adapter.invocation.kind === 'process';
 }
 
@@ -85,7 +86,7 @@ export function assertWorkerLaunchMode(adapter: WorkerAdapterMetadata, permissio
 export function assertOperatorWorkerNativeArgv(adapter: WorkerAdapterMetadata, argv: string[],
   selected: { model: string; effort: { value: string | null } }, permissions?: { sandbox?: string; approval?: string }): void {
   if (!hasOperatorWorkerNativeRenderer(adapter)) return;
-  const args = argv.slice(1);
+  let args = argv.slice(1);
   const requirePair = (flag: string, value: string): void => {
     if (args.filter(token => token === flag).length !== 1 || args[args.indexOf(flag) + 1] !== value) {
       throw new Error(`Requested native worker control is absent or ambiguous: ${flag}`);
@@ -93,6 +94,50 @@ export function assertOperatorWorkerNativeArgv(adapter: WorkerAdapterMetadata, a
   };
   const sandbox = permissions?.sandbox ?? 'workspace-write';
   if (!['read-only', 'workspace-write', 'external'].includes(sandbox)) throw new Error('Requested sandbox has no verified native renderer');
+  if (adapter.provider === 'cursor') {
+    if (sandbox === 'external' || (permissions?.approval ?? 'never') !== 'never') {
+      throw new Error('Cursor direct worker requires native sandbox and never approval');
+    }
+    if (!selected.model || /[\0[\]"]/.test(selected.model)
+      || ['opus', 'sonnet', 'haiku', 'auto', 'default'].includes(selected.model.toLowerCase())
+      || selected.effort.value === null || !/^[A-Za-z0-9_.-]+$/.test(selected.effort.value)) {
+      throw new Error('Cursor direct worker requires an exact model ID and explicit effort metadata');
+    }
+    const cwd = args[args.indexOf('--workspace') + 1];
+    if (!args.includes('--workspace') || !cwd?.startsWith('/') || cwd.includes('\0')) {
+      throw new Error('Cursor direct worker requires an absolute workspace');
+    }
+    const expected = ['-p', '--output-format', 'stream-json', '--trust', '--sandbox', 'enabled',
+      ...(sandbox === 'read-only' ? ['--mode', 'ask'] : []), '--workspace', cwd, '--model', selected.model];
+    if (args.length !== expected.length || args.some((value, index) => value !== expected[index])) {
+      throw new Error('Cursor native worker controls could be overridden');
+    }
+    return;
+  }
+  if (adapter.provider === 'factory') {
+    if (sandbox === 'external' || (permissions?.approval ?? 'never') !== 'never') {
+      throw new Error('Factory direct worker requires native sandbox and never approval');
+    }
+    if (selected.model.startsWith('custom:') && (selected.model.trim() !== selected.model || !/^custom:[^\s\x00-\x1f\x7f]+-\d+$/.test(selected.model))) {
+      throw new Error('Factory custom model selector requires a safe normalized name and numeric suffix');
+    }
+    requirePair('-m', selected.model);
+    requirePair('--output-format', 'stream-json');
+    const cwd = args[args.indexOf('--cwd') + 1];
+    if (!args.includes('--cwd') || !cwd?.startsWith('/') || cwd.includes('\0')) {
+      throw new Error('Factory direct worker requires an absolute workspace');
+    }
+    if (selected.effort.value === null && !selected.model.startsWith('custom:')) {
+      throw new Error('Factory built-in models require explicit effort');
+    }
+    const expected = ['exec', ...(sandbox === 'workspace-write' ? ['--auto', 'low'] : []),
+      '-m', selected.model, ...(selected.effort.value === null ? [] : ['-r', selected.effort.value]),
+      '--cwd', cwd, '--output-format', 'stream-json'];
+    if (args.length !== expected.length || args.some((value, index) => value !== expected[index])) {
+      throw new Error('Factory native worker controls could be overridden');
+    }
+    return;
+  }
   if (adapter.provider === 'muse') {
     requirePair('--provider', 'meta');
     requirePair('--model', selected.model);
@@ -129,6 +174,7 @@ export function assertOperatorWorkerNativeArgv(adapter: WorkerAdapterMetadata, a
     }
     return;
   }
+  args = stripCodexSandboxArgs(args, sandbox);
   requirePair('-m', selected.model);
   requirePair('-s', sandbox === 'external' ? 'danger-full-access' : sandbox);
   if ((permissions?.approval ?? 'never') !== 'never') throw new Error('Codex direct worker approval requires never');
@@ -169,7 +215,7 @@ export function inspectWorkerInvocationProfile(adapter: WorkerAdapterMetadata, s
   // Shared range predicate (worker-installation.mjs): read-only surfaces
   // (worker-direct-readiness.ts) reuse the same helper instead of
   // re-deriving this inspector's range logic.
-  if (workerVersionRangeMismatch(selection.cliVersion, [adapter.supportedVersions, profile.supportedVersions]) !== null) {
+  if (workerVersionRangeMismatch(selection.cliVersion, [adapter.supportedVersions, profile.supportedVersions], adapter.provider) !== null) {
     throw new Error('Worker CLI version is outside qualified profile');
   }
   // The direct CLI baseline trusts the installed driver's bounded renderer.

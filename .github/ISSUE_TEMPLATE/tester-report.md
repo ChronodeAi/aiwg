@@ -1,5 +1,6 @@
 ---
 name: Tester Report (multi-finding)
+description: Write a tester report issue with session environment and multiple findings for triage into individual bug reports.
 about: Single session that surfaced multiple bugs — to be split during triage
 title: 'tester-report(<env>): <session summary>'
 labels: ['tester-report', 'triage']
@@ -22,7 +23,7 @@ node --version                # Node version
 
 - [ ] **AIWG version**: `<paste from aiwg version>`
 - [ ] **Operating system**: `<paste from uname -a>`
-- [ ] **Provider** (AIWG harness): one of `antigravity` / `claude` / `codex` / `copilot` / `cursor` / `deepseek-harness` / `factory` / `grokbot` / `grok-build` / `hermes` / `muse` / `opencode` / `openclaw` / `openhuman` / `pi` / `omp` / `warp` / `windsurf` / `generic`
+- [ ] **Provider** (AIWG harness): one of `antigravity` / `claude` / `codex` / `copilot` / `cursor` / `deepseek-harness` / `factory` / `grokbot` / `grok-build` / `hermes` / `muse` / `opencode` / `openclaw` / `openhuman` / `pi` / `omp` / `warp` / `devin` / `generic`
 - [ ] **Node version**: `<paste from node --version>`
 - [ ] **Install location**: one of `npm-global` / `linuxbrew` / `local-source` / `project-local`
 

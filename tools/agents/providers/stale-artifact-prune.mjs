@@ -1,7 +1,9 @@
 /** Preserve projector-owned rules while pruning stale legacy flat artifacts. */
 import fs from 'node:fs';
 import path from 'node:path';
-import { computeAllArtifactBasenames, computeAllSkillNames, pruneStaleAiwgFiles, resolveAiwgRoot } from './base.mjs';
+import { artifactStem, computeArtifactInventory, computeAllSkillNames, listMdFiles, listSkillDirs, pruneStaleAiwgFiles, resolveAiwgRoot } from './base.mjs';
+import { importImpl } from '../../_resolve-impl.mjs';
+const { deploymentOwner } = await importImpl(import.meta.url, 'providers/deployment-ownership.mjs');
 
 /**
  * After a deploy, prune AIWG-managed flat artifacts (agents/commands/rules)
@@ -9,13 +11,13 @@ import { computeAllArtifactBasenames, computeAllSkillNames, pruneStaleAiwgFiles,
  *
  * Safety boundaries:
  *   - Runs ONLY for AIWG framework/addon deploys (default source = AIWG root,
- *     or `--source` under `<aiwgRoot>/agentic/code`). Project-local bundle
- *     deploys (`--source <bundle>`) are skipped so a bundle's just-deployed
- *     artifacts are never mistaken for stale framework files.
- *   - `pruneStaleAiwgFiles` itself only removes files carrying an AIWG
- *     ownership signal (sidecar entry or `aiwg:managed` marker) AND whose
- *     stem is absent from the global, mode-independent source set, so
- *     user-authored files and sibling-framework artifacts always survive.
+ *     or `--source` under `<aiwgRoot>/agentic/code`). A named bundle pass
+ *     instead compares only its own recorded outputs with its source tree,
+ *     including project-local sources.
+ *   - `pruneStaleAiwgFiles` itself only removes files whose AIWG
+ *     receipt hash matches their bytes AND whose recorded owners no longer
+ *     ship the stem. Without bundle identity, it uses the global source set.
+ *     Any still-shipping recorded owner protects a shared path.
  *   - Aggregate-file paths (e.g. `AGENTS.md`) and unset paths are skipped.
  *
  * @param {object} provider loaded provider module
@@ -48,22 +50,25 @@ export function bulkInstallOwnsFlatArtifacts(target) {
 }
 
 export function pruneStaleAiwgArtifacts(provider, target, srcRoot, opts, explicitSource) {
-  if (opts.skillsOnly && !opts.kernelOnly) return; // skills run their own prune in the provider
+  if (opts.copyMode ?? opts.copyStandardSkills) return;
+  if (opts.skillsOnly && (!opts.kernelOnly || provider.name === 'grok-build')) return; // skills run their own prune in the provider
 
   const aiwgRoot = resolveAiwgRoot(srcRoot);
-  if (!aiwgRoot) return; // no AIWG tree → bundle/standalone deploy; never prune
+  if (!aiwgRoot && !opts.bundleOnly) return; // standalone deploy without an ownership scope
 
   // Gate: only framework/addon deploys are eligible. A default deploy (no
   // --source) sources from the AIWG root. An explicit --source is eligible
   // only when it lives under <aiwgRoot>/agentic/code (bundled fw/addon).
-  if (explicitSource) {
+  if (explicitSource && !opts.bundleOnly) {
     const codeRoot = path.join(aiwgRoot, 'agentic', 'code');
     const rel = path.relative(codeRoot, path.resolve(explicitSource));
     const underCode = !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
     if (!underCode) return; // project-local bundle / external source → skip
   }
 
-  if (opts.kernelOnly) {
+  // Grok bulk mode writes native agents; reconcile against the corpus below,
+  // rather than treating its newly deployed agents as obsolete bulk output.
+  if (opts.kernelOnly && provider.name !== 'grok-build') {
     // Kernel-only delivers skills and rules. The empty desired set below
     // applies only to bulk agents/commands left by
     // the pre-#152 bulk default, when the bulk install is the only thing this
@@ -102,8 +107,11 @@ export function pruneStaleAiwgArtifacts(provider, target, srcRoot, opts, explici
     if (!relPath) continue;                 // type not file-deployed by provider
     if (relPath.endsWith('.md')) continue;  // aggregate file (e.g. AGENTS.md)
 
-    const desired = computeAllArtifactBasenames(srcRoot, type);
-    if (!desired) continue;                 // no global desired set → skip
+    const onlyOwner = opts.bundleOnly ? deploymentOwner(opts) : undefined;
+    const selectedStems = onlyOwner && new Set(listMdFiles(path.join(srcRoot, type)).map(file => artifactStem(path.basename(file))));
+    const inventory = onlyOwner ? { stems: selectedStems, ownerStems: new Map([[onlyOwner, selectedStems]]) }
+      : computeArtifactInventory(srcRoot, type);
+    if (!inventory) continue;               // no global desired set → skip
 
     const destDir = path.isAbsolute(relPath) ? relPath : path.join(target, relPath);
     // Activation projection owns its complete selected rule set, including extensions.
@@ -112,13 +120,21 @@ export function pruneStaleAiwgArtifacts(provider, target, srcRoot, opts, explici
       const receipt = path.join(destDir, '.aiwg-manifest.json');
       if (fs.existsSync(receipt) && JSON.parse(fs.readFileSync(receipt, 'utf8')).delivery) continue;
     }
-    const removed = pruneStaleAiwgFiles(destDir, desired, {
+    let skillCommandStems = null;
+    if (type === 'commands') {
+      skillCommandStems = onlyOwner
+        ? new Set(listSkillDirs(path.join(srcRoot, 'skills')).map(file => path.basename(file)))
+        : computeAllSkillNames(srcRoot);
+    }
+    const removed = pruneStaleAiwgFiles(destDir, inventory.stems, {
+      ownerStems: inventory.ownerStems,
+      onlyOwner,
       dryRun: opts.dryRun,
       verbose: opts.verbose,
       // Retire wrappers whose source skill no longer ships (#2511). Only the
       // command directory holds them; the kernel-only branch returns earlier,
       // so a bulk install still cannot touch wrappers it did not write.
-      skillCommandStems: type === 'commands' ? computeAllSkillNames(srcRoot) : null,
+      skillCommandStems,
     });
     if (removed.length > 0 && !opts.quiet) {
       console.log(`  Pruned: ${removed.length} stale AIWG ${type} file${removed.length === 1 ? '' : 's'}`);

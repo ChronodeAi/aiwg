@@ -20,6 +20,8 @@
  */
 
 import fs from 'fs/promises';
+import { appendMuseDeployment, applyDeploymentHealth } from './workspace-deployment-health.mjs';
+import { readAuthorizationHealth } from './authorization-health.mjs';
 import { importImpl } from '../_resolve-impl.mjs';
 import { collectDecisionOffloadReport, formatDecisionOffloadReport } from './decision-offload-report.mjs';
 import { existsSync } from 'fs';
@@ -219,7 +221,7 @@ function normalizeRegistryFrameworks(registry) {
 async function countDirEntries(dirPath) {
   try {
     const entries = await fs.readdir(dirPath, { withFileTypes: true });
-    return entries.length;
+    return entries.filter(entry => !entry.name.startsWith('.')).length;
   } catch {
     return 0;
   }
@@ -233,6 +235,8 @@ async function collectProviderDeployments(projectRoot) {
     { name: 'cursor', path: '.cursor', artifactDirs: ['agents', 'commands', 'skills', 'rules'] },
     { name: 'opencode', path: '.opencode', artifactDirs: ['agent', 'command', 'skill', 'rule'] },
     { name: 'warp', path: '.warp', artifactDirs: ['agents', 'commands', 'skills', 'rules'] },
+    { name: 'devin', path: '.devin', artifactDirs: ['agents', 'skills', 'rules'] },
+    { name: 'devin', path: '.windsurf', artifactDirs: ['agents', 'workflows', 'skills', 'rules'] },
     { name: 'universal', path: '.agents', artifactDirs: ['agents', 'commands', 'skills', 'rules'] }
   ];
 
@@ -488,7 +492,7 @@ async function buildWorkspaceStatus(projectRoot) {
     });
   }
 
-  result.providerDeployments = await collectProviderDeployments(projectRoot);
+  result.providerDeployments = await appendMuseDeployment(projectRoot, await collectProviderDeployments(projectRoot), configRead.data);
   result.projectLocalBundles = await collectProjectLocalBundles(
     aiwgPath,
     new Set(result.frameworks.map(framework => framework.id))
@@ -521,10 +525,16 @@ async function buildWorkspaceStatus(projectRoot) {
     });
   }
 
+  await applyDeploymentHealth(result, projectRoot, packageRoot);
   return result;
 }
 
 async function buildVerificationProbe(projectRoot) {
+  const { deploymentProbeScope } = await importImpl(import.meta.url, 'cli/services/deployment-probe-scope.js');
+  if (await deploymentProbeScope(projectRoot) === 'user') {
+    const { buildDeploymentStatusProbe } = await importImpl(import.meta.url, 'cli/services/deployment-verification.js');
+    return buildDeploymentStatusProbe(projectRoot, packageRoot, { scope: 'user' });
+  }
   const workspace = await buildWorkspaceStatus(projectRoot);
   const frameworkCount = workspace.frameworks.length;
   const providerCount = workspace.providerDeployments.length;
@@ -547,6 +557,7 @@ async function buildVerificationProbe(projectRoot) {
 
   return {
     schema: 'aiwg.status.probe.v1',
+    authorization: await readAuthorizationHealth(projectRoot),
     nativeSandboxWarnings: workspace.nativeSandboxWarnings,
     rule_pins: workspace.rule_pins,
     generated_at: new Date().toISOString(),

@@ -38,6 +38,8 @@ describe('shipped component discovery coverage', () => {
       missingRuntimeAssets: 0,
     });
     expect(report.counts.covered + report.counts.exempt).toBe(report.counts.total);
+    expect(report.components.map(component => component.component)).toContain('launchdarkly');
+    expect(report.components.map(component => component.component)).toContain('ux-complete');
 
     for (const component of report.components) {
       if (component.status === 'exempt') continue;

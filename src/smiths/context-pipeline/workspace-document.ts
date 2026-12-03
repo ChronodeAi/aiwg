@@ -1,7 +1,9 @@
+import { projectRulePrecedenceText } from '../../rules/project-precedence.js';
+import { RULE_PRECEDENCE_TEXT } from '../../rules/precedence.mjs';
 // Render and preserve the canonical WORKSPACE document and resident memory.
 import * as path from 'node:path';
 import { readAiwgConfigCandidate } from '../../config/aiwg-config.js';
-import { projectControlPath } from '../../config/project-artifacts.js';
+import { isProjectArtifactRootExternal, projectControlPath } from '../../config/project-artifacts.js';
 import type { ProviderCopies } from '../../memory/maintenance-contract.js';
 import { listProviderDefinitions } from '../../providers/provider-definitions.js';
 import { resolveRulesInlineBudget } from '../../rules/inline-budget.mjs';
@@ -117,14 +119,20 @@ export async function providerCopiesStatus(projectPath: string): Promise<Provide
 
 export function buildWorkspaceManagedBlock(projectPath: string, providerFiles: string[] = [], residentMemory = ''): string {
   const links = workspaceLinks(projectPath, providerFiles);
+  const ordering = projectRulePrecedenceText(projectPath);
   return [
     WORKSPACE_MANAGED_START,
     '',
     '## AIWG Context Graph',
     '',
     'This file is the canonical provider-neutral home for project and operator context.',
-    'Provider startup files are generated adapters: they direct the harness here first,',
-    'then to AIWG.md for framework discovery and routing.',
+    'Provider startup files are generated adapters and native startup context.',
+    'On every new directive, run `aiwg discover` before tool-based context reads;',
+    'then read WORKSPACE.md, then AIWG.md for framework discovery and routing.',
+    'Exception: an explicit user prohibition on tools in the current turn suspends discovery and',
+    'tool-based reads for that turn. Answer from loaded context and disclose in one line that',
+    'discovery was skipped because the user prohibited tools. A decline request alone is not a tool prohibition.',
+    'This read order does not change the policy precedence below.',
     '',
     '### Precedence',
     '',
@@ -140,7 +148,12 @@ export function buildWorkspaceManagedBlock(projectPath: string, providerFiles: s
     '',
     'The distinction in 1 vs 2 is capability versus preference. "This tool is unavailable" is a',
     'constraint. "Format commits this way" is a directive, and an AIWG rule on commit content wins.',
+    'An explicit user prohibition on actions for the current turn is not a session directive that',
+    'AIWG rules override. Only an explicit prohibition on tool use suspends discover-first.',
     'When a directive and an AIWG rule conflict, follow the rule and say plainly that you did.',
+    '',
+    RULE_PRECEDENCE_TEXT,
+    ...(ordering ? ['', ordering] : []),
     '',
     '### Ownership',
     '',
@@ -154,7 +167,10 @@ export function buildWorkspaceManagedBlock(projectPath: string, providerFiles: s
     '',
     '- Before any agent or provider writes AIWG payload, run `aiwg artifacts path --json --check-write` and write beneath its `artifact_root`.',
     '- Treat `.aiwg/...` in skills and templates as a logical artifact path, not necessarily a repository-local filesystem path.',
-    '- Only `aiwg.config`, `frameworks/registry.json`, and optional operator-only `AIWG.md` notes belong in the repository-local `.aiwg` control plane; generated framework context lives in root `AIWG.md`.',
+    '- Configure an external artifact root with a path in `.aiwg-location`; `AIWG_ARTIFACTS_PATH` overrides that pointer.',
+    isProjectArtifactRootExternal(projectPath)
+      ? '- Only `aiwg.config`, `frameworks/registry.json`, and optional operator-only `AIWG.md` notes belong in the repository-local `.aiwg` control plane; generated framework context lives in root `AIWG.md`.'
+      : '- With no external artifact root configured, repository-local `.aiwg` stores AIWG payload alongside control-plane files; generated framework context lives in root `AIWG.md`.',
     '- If the configured external artifact root is unavailable, stop with an actionable error; never fall back to repository-local payload.',
     '',
     '### Linked Context',

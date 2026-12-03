@@ -17,7 +17,9 @@ concurrency:
 jobs:
   test:
     name: Test
-    runs-on: ubuntu-latest
+    # Repository-private label on the titan-aiwg runner only, so this job never
+    # lands on the shared one-slot build01 runner (#4129).
+    runs-on: aiwg-ci
     # npm 10.8.2 in the Node 20 image cannot validate packages signed after
     # npm's registry-key rotation. Keep the signature hard gate on the same
     # digest-pinned npm 11 runtime used by the publication workflow.
@@ -30,8 +32,15 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
         with:
-          # The changed-code coverage gate diffs HEAD against its parent (#3641).
-          fetch-depth: 2
+          # Identity gate needs the complete push range, including merge parents (#3838).
+          fetch-depth: 0
+
+      - name: Verify pushed commit identity and signatures (#3838)
+        if: gitea.event_name == 'push'
+        env:
+          AIWG_PUSH_BEFORE: ${{ gitea.event.before }}
+          AIWG_PUSH_AFTER: ${{ gitea.event.after }}
+        run: node tools/ci/check-commit-identity.mjs
 
       - name: Install dependencies
         # Plain `npm ci` (no --omit=optional). Sharp's prebuilt libvips
@@ -117,14 +126,15 @@ jobs:
       - name: Install SQLite test backend
         # Keep native prebuild plumbing out of the default/package-lock install
         # tree while making the optional production backend mandatory in CI.
-        # This exact-version follow-up must not re-resolve the already-locked
-        # graph through the seven-day age filter; match the publish gate.
+        # It reads the committed lock and keeps the release-age gate, so it adds
+        # the backend without changing any locked package. Do not add
+        # --package-lock=false: that re-resolves the whole graph from the registry.
         # Shared with contributors as `npm run features:sqlite` so a local run
         # and a CI run install the same backend the same way (#2515).
         run: npm run features:sqlite
 
       - name: Verify test runner ownership
-        run: npm run lint:test-registration
+        run: npm run lint:test-registration -- --report test-results/test-registration.json
 
       - name: Verify test child-process timeouts
         run: npm run lint:test-process-timeouts
@@ -133,6 +143,11 @@ jobs:
         # Partial/planned packs remain visible; fake mechanics never qualify a
         # vendor profile and missing qualification cannot be reported as a pass.
         run: npm run lint:orchestration-packs
+
+      - name: Record runner headroom before coverage (#3977)
+        # Coverage spawns real fixture CLIs; record shared-host load before it can fail (#3866).
+        # Read-only; never fails. The later headroom step before the watcher test stays.
+        run: node tools/ci/runner-headroom.mjs .
 
       - name: Enforce measured testing-quality and audit-foundation coverage
         run: npm run test:coverage:testing-quality && npm run test:coverage:audit-foundations && npm run test:coverage:enforcement && npm run test:coverage:orchestration-changed
@@ -353,6 +368,13 @@ jobs:
       - name: Verify native shard inventory
         run: node tools/testing/check-native-shards.mjs 4
 
+      - name: Install jq for default tests (node:24 image does not ship it)
+        # CI capability contract tests execute the authored jq predicates.
+        run: |
+          if ! command -v jq >/dev/null 2>&1; then
+            apt-get update && apt-get install -y --no-install-recommends jq
+          fi
+
       - name: Run default test shard
         env:
           # Shared-runner policy: paired Node baselines, median of 7 samples.
@@ -383,10 +405,16 @@ jobs:
   # immutable source cache. Keep them serial and outside the general worker
   # pool while retaining them as a required build prerequisite.
   deployment:
-    name: Provider deployment integration
+    name: Provider deployment integration (shard ${{ matrix.shard }}/3)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      AIWG_DEPLOYMENT_SHARD: ${{ matrix.shard }}
     runs-on: ubuntu-latest
     container: node:24@sha256:050bf2bbe33c1d6754e060bec89378a79ed831f04a7bb1a53fe45e997df7b3bb
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
@@ -395,7 +423,7 @@ jobs:
       - name: Build CLI prerequisites
         run: npm run build:cli
       - name: Run serial provider deployment integration
-        run: node tools/ci/run-with-hang-report.mjs --timeout 18m -- npm run test:deployment
+        run: node tools/ci/run-with-hang-report.mjs --timeout 30m -- npm run test:deployment
 
   # Full-corpus index performance, real package installation/build, and
   # full-corpus discovery are isolated gates. They must not compete with the
@@ -441,6 +469,11 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
+    env:
+      # npm ci fills this cache, and the package-install tests reuse it, so a
+      # slow registry cannot push a cold dependency install past its cap.
+      npm_config_cache: /tmp/aiwg-package-npm-cache
+      AIWG_PACKAGE_TEST_NPM_CACHE: /tmp/aiwg-package-npm-cache
     steps:
       - name: Checkout code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1

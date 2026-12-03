@@ -11,6 +11,9 @@ import { resolveRuleBindingTarget } from '../../../src/artifacts/query-engine.js
 import type { ArtifactIndex } from '../../../src/artifacts/types.js';
 
 const repo = path.resolve(import.meta.dirname, '../../..');
+// Claude deploys built-in-colliding skills under AIWG names (#4380, #4381).
+const claudeBuiltins = JSON.parse(fs.readFileSync(path.join(repo, 'tools/agents/providers/claude-builtins.json'), 'utf8'));
+const CLAUDE_SKILL_DEPLOY_NAMES: Record<string, string> = { steward: 'aiwg-steward-routing', ...claudeBuiltins.skillDeployNames };
 const wave = ['delivery-policy', 'sdlc-right-sizing', 'vague-discretion', 'respect-repo-access-manifest', 'native-ux-tools'];
 const providers = ['claude', 'codex', 'cursor', 'hermes', 'warp', 'openclaw'];
 const read = (file: string) => fs.readFileSync(file, 'utf8');
@@ -114,6 +117,7 @@ describe('Wave 2 canonical rule delivery (#2942)', () => {
     // Build the framework index in this isolated HOME so the result does not depend on test order.
     const discoverEnv = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP,
       PATH: process.env.PATH, HOME: home, AIWG_ROOT: repo,
+      AIWG_ARTIFACTS_PATH: path.join(home, 'artifacts'),
       XDG_CONFIG_HOME: path.join(home, '.config'), XDG_DATA_HOME: path.join(home, '.local/share'),
       XDG_CACHE_HOME: path.join(home, '.cache'), XDG_STATE_HOME: path.join(home, '.local/state'),
       AIWG_NO_UPDATE_CHECK: '1', NO_UPDATE_NOTIFIER: '1', CI: '1' };
@@ -154,7 +158,7 @@ describe('Wave 2 canonical rule delivery (#2942)', () => {
     for (const { name, data } of rules) for (const [kind, ids] of Object.entries(data.bound_to) as Array<[string, string[]]>) {
       for (const id of ids) {
         const definitions = outputs.filter(file => file.includes(`/${kind === 'flows' ? 'skills' : kind}/`) &&
-          (kind !== 'agents' ? file.endsWith(`/${id}/SKILL.md`) : new RegExp(`/${id}\\.(?:md|toml)$`).test(file)));
+          (kind !== 'agents' ? file.endsWith(`/${provider === 'claude' ? (CLAUDE_SKILL_DEPLOY_NAMES[id] ?? id) : id}/SKILL.md`) : new RegExp(`/${id}\\.(?:md|toml)$`).test(file)));
         expect(definitions.length, `${provider} ${kind}:${id}`).toBeGreaterThan(0);
         for (const file of definitions) {
           const content = read(file);

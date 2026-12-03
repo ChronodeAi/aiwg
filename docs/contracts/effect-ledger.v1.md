@@ -503,6 +503,9 @@ names the rule (for example `decision-lifecycle/v1#receipt`).
 
 ## CLI and exit codes
 
+`aiwg effect verify --decisions` adds read-only, bidirectional authorization reconciliation (`aiwg.effect.decision-reconcile.v1`); its versioned report and optional receipt binding are defined in `$AIWG_ROOT/schemas/effects/EffectDecisionReconcile.v1.schema.json`. The five states, scope closure, explicit release/expiry, separate compensation events, denial coverage gaps and exit precedence are specified in [HITL authorization](../configuration/hitl-authorization.md#reconcile-decisions-against-their-protected-effects). Existing ledger and receipt bytes and ordinary `verify` output are unchanged without the optional fields/flags.
+
+
 `aiwg effect id | intent | record | lookup | reconcile | probe | verify |
 checkpoint | kinds | keys`, plus the operator command `recover-lock` (see
 "Stale lock recovery"). `record` performs intent, verify and completed in one
@@ -649,3 +652,13 @@ recovery, modelled on the D16 quota-lock recovery
   HMAC migration, key independence and reviews persisted before the ledger;
   `test/conformance/decision-v1/review-effect-crash.test.ts` is the
   killed-process crash matrix.
+
+## Authorization grants (#4000)
+
+Grants use the internal extension kind `x.aiwg.authorization-grant` (like
+`x.aiwg.ledger-lock-recovery`): a grant has no external effect for a verifier to
+check, so it is not a core kind. It carries a bounded human grant inside the
+signed predicate and binds its canonical digest to `payloadDigest`. See
+[Authorization grant v1](authorization-grant.v1.md) for the schema, storage API,
+derived private index and `aiwg config authorization verify` command. Existing
+effect signatures, keyrings, hash chains and artifact routing apply unchanged.

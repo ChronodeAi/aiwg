@@ -24,7 +24,7 @@ import { getProviderDefinition, listProviderDefinitions } from '../../providers/
  * Providers that receive AGENTS.md emission at project root.
  *
  * Sources kept in sync:
- * - ADR-1 §3 default-on rollout (`.aiwg/architecture/adr-agents-md-aggregation.md`)
+ * - ADR-1 §3 default-on rollout (`docs/configuration/workspace-context.md`)
  * - ADR-1 §4 per-provider variants table (file-name + twin-file emission)
  */
 export const AGENTS_MD_PROVIDERS: ReadonlySet<Platform> = new Set(
@@ -33,7 +33,7 @@ export const AGENTS_MD_PROVIDERS: ReadonlySet<Platform> = new Set(
     .map((definition) => definition.id),
 );
 
-export type AgentsMdProvider = Platform & ('antigravity' | 'codex' | 'copilot' | 'cursor' | 'windsurf' | 'hermes' | 'grokbot' | 'grok-build' | 'muse' | 'pi' | 'omp' | 'warp' | 'factory' | 'opencode');
+export type AgentsMdProvider = Platform & ('antigravity' | 'codex' | 'copilot' | 'cursor' | 'devin' | 'hermes' | 'grokbot' | 'grok-build' | 'muse' | 'pi' | 'omp' | 'warp' | 'factory' | 'opencode');
 
 /** Compatibility query: every registered provider receives root AIWG.md (#3762). */
 export function shouldEmitContextFiles(provider: Platform): boolean {

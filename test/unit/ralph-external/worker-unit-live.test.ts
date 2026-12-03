@@ -1,7 +1,8 @@
 // Real systemd cases clean up their own units and assert the manager has no failed workers.
 import { workerInvocationFixture } from '../../fixtures/worker-single-invocation.js';
 import { spawnSync as realSpawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { rmSync } from '../../helpers/worker-capture-cleanup.mjs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -108,7 +109,9 @@ describe('MAJOR regression (#2895): systemd-unit mode has real stop authority', 
       // (checked via getWorkerIsolationStatus inside finish()); issuing the
       // stop request is not itself proof of termination.
       expect(['confirmed', 'uncertain']).toContain(result.termination);
-      if (result.termination === 'confirmed') expect(result.descendants).toBe('stopped');
+      // The launcher reports descendants 'none' once termination is confirmed (session-launcher result);
+      // a stopped, collected unit became confirmable with #4158.
+      if (result.termination === 'confirmed') expect(result.descendants).toBe('none');
     } finally {
       spawnSync('systemctl', ['--user', 'stop', unit], { timeout: 10000 });
       spawnSync('systemctl', ['--user', 'reset-failed', unit], { timeout: 10000 });

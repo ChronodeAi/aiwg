@@ -1,8 +1,10 @@
+import { readPrebuiltExport } from '../../src/artifacts/fortemi-core-compact.js';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { boundedSpawnSync } from '../../src/process/bounded-child-process.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { AiwgFortemiRecord } from '../../src/artifacts/browser-export.js';
 import { assertContract, assertRuleBytes, boundRuleFixture, bundles, kinds } from '../helpers/bound-rule-surfaces.js';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -25,6 +27,12 @@ describe('shipped relationship tables', () => {
       const filename = JSON.parse(pack.stdout)[0].filename;
       const unpack = boundedSpawnSync('tar', ['-xzf', path.join(tmp, filename), '-C', tmp], 'long', { encoding: 'utf8' });
       expect(unpack.status, unpack.stderr).toBe(0);
+      const exported = readPrebuiltExport(JSON.parse(fs.readFileSync(path.join(installed,
+        'prebuilt/fortemi-core/framework/aiwg-fortemi-index-v2.json'), 'utf8')));
+      const templates = (exported.items as AiwgFortemiRecord[]).filter(item => item.search?.type === 'template');
+      expect(templates.length).toBeGreaterThan(100);
+      expect(templates.filter(item => !item.search?.capability?.trim()
+        || /\{\{[^}]*\}\}|^\s*#/.test(item.search.capability)).map(item => item.source.path)).toEqual([]);
       // Offline runtime dependencies; package contents come from the packed manifest above.
       fs.symlinkSync(path.join(root, 'node_modules'), path.join(installed, 'node_modules'), 'dir');
       const data = path.join(tmp, 'data');
@@ -36,8 +44,68 @@ describe('shipped relationship tables', () => {
       expect(result.status, result.stderr).toBe(0);
       expect(JSON.parse(result.stdout).bound_rules.length).toBeGreaterThan(0);
       expect(result.stderr).not.toContain('source digest differs');
+      const cli = (args: string[], json = true) => {
+        const response = boundedSpawnSync(process.execPath, [path.join(installed, 'bin/aiwg.mjs'), ...args, ...(json ? ['--json'] : [])], 'long', {
+          cwd: tmp, encoding: 'utf8', maxBuffer: 1024 * 1024,
+          env: { ...process.env, HOME: path.join(tmp, 'home'), XDG_DATA_HOME: data,
+            XDG_CONFIG_HOME: path.join(tmp, 'config'), XDG_CACHE_HOME: path.join(tmp, 'cache'), AIWG_ROOT: installed },
+        });
+        expect(response.status, response.stderr).toBe(0);
+        return json ? JSON.parse(response.stdout) : response.stdout;
+      };
+      // #4030: the text card must handle both template lists and a string run hint.
+      const create = cli(['show', 'skill', 'issue-create']);
+      expect(create.templates.length).toBeGreaterThan(0);
+      expect(typeof create.run_hint).toBe('string');
+      const createText = cli(['show', 'skill', 'issue-create'], false);
+      expect(createText).toContain('# skill: issue-create');
+      expect(createText).toContain('## Templates');
+      expect(cli(['show', 'skill', create.id], false)).toBe(createText);
+      const skill = cli(['show', 'skill', 'issue-update']);
+      expect(skill.templates.map((template: any) => template.name)).toEqual(expect.arrayContaining([
+        'progress-update', 'blocker-found', 'feedback-needed', 'task-completed',
+      ]));
+      expect(cli(['show', 'template', 'progress-update']).used_by)
+        .toEqual(expect.arrayContaining([expect.objectContaining({ name: 'issue-update', type: 'skill' })]));
+      const found = cli(['discover', 'post a status update on an issue']).results.find((item: any) => item.name === 'issue-update');
+      expect(found.templates).toHaveLength(3);
+      expect(found.templates[0].show_command).toMatch(/^aiwg show template /);
+      const handoff = cli(['show', 'template', 'checkpoint-handoff']);
+      expect(handoff.description).toContain('aiwg checkpoint create --handoff');
+      expect(handoff.description).not.toContain('{{');
+      const handoffText = cli(['show', 'template', 'checkpoint-handoff'], false);
+      expect(handoffText).toContain('aiwg checkpoint create --handoff');
+      const discoveredHandoff = cli(['discover', 'session handoff']).results
+        .find((item: any) => item.name === 'checkpoint-handoff');
+      expect(discoveredHandoff.capability).toBe(handoff.description);
       const files = fs.readdirSync(data, { recursive: true }).map(String);
       expect(files.some(file => file.endsWith('metadata.json'))).toBe(false);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }, 60_000);
+
+  it('#4027 reads packaged docs runbook bodies by id from an external cwd', () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aiwg-runbook-packed-'));
+    try {
+      const pack = boundedSpawnSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', tmp], 'long', {
+        cwd: root, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024,
+      });
+      expect(pack.status, pack.stderr).toBe(0);
+      const unpack = boundedSpawnSync('tar', ['-xzf', path.join(tmp, JSON.parse(pack.stdout)[0].filename), '-C', tmp], 'long', { encoding: 'utf8' });
+      expect(unpack.status, unpack.stderr).toBe(0);
+      const installed = path.join(tmp, 'package');
+      fs.symlinkSync(path.join(root, 'node_modules'), path.join(installed, 'node_modules'), 'dir');
+      const cli = (args: string[]) => {
+        const response = boundedSpawnSync(process.execPath, [path.join(installed, 'bin/aiwg.mjs'), ...args], 'long', {
+          cwd: tmp, encoding: 'utf8', maxBuffer: 1024 * 1024,
+          env: { ...process.env, HOME: path.join(tmp, 'home'), XDG_DATA_HOME: path.join(tmp, 'data'),
+            XDG_CONFIG_HOME: path.join(tmp, 'config'), XDG_CACHE_HOME: path.join(tmp, 'cache'), AIWG_ROOT: installed },
+        });
+        expect(response.status, response.stderr).toBe(0);
+        return response.stdout;
+      };
+      const runbook = JSON.parse(cli(['show', 'runbook', 'agentic-install-runbook', '--body', '--json']));
+      expect(runbook.path).toBe(path.join(installed, 'docs/agentic-install-runbook.md'));
+      expect(cli(['show', 'runbook', runbook.id, '--body'])).toBe(fs.readFileSync(runbook.path, 'utf8'));
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }, 60_000);
 });
@@ -76,10 +144,7 @@ describe('#2313 bound rule identity across production surfaces', () => {
     }, 120_000);
   }
 
-  // Confirmed product mismatch: compoundGoverningRules excludes kernel pins in discover;
-  // showBindings retains them. Refactoring its 2,833-line owner below 500 lines plus
-  // these checks exceeds this slice's six-file limit. Preserve the failing oracle.
-  it.skip('#3768 https://git.integrolabs.net/roctinam/aiwg/issues/3768: discover drops a kernel-pinned rule that show keeps (pin parity)', () => {
+  it('#3768 https://git.integrolabs.net/roctinam/aiwg/issues/3768: discover drops a kernel-pinned rule that show keeps (pin parity)', () => {
     for (const [lane, packageRoot] of [['source', fixture.stage], ['packed', fixture.installed]]) {
       for (const kind of kinds) {
         const discovery = fixture.cli(packageRoot, lane, ['discover', 'amber beacon', '--type', kind], true);

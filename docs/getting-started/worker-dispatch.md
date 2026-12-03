@@ -1,23 +1,58 @@
 # Turn On Direct Worker Dispatch
 
+Self-hosted OpenAI-compatible models can be declared under
+`parallelism.clis.<cli>.localModels` with an endpoint and exact model/checkpoint
+labels. Refresh observes `GET /models`; doctor qualification signs accessible
+model/role tuples, and resolve renders the CLI adapter launch. These observations
+report local processing for `dataPolicy.allowedProcessing: ["local"]` and the
+local-only path preflight. See [endpoint-backed direct workers](../models/local-models.md#endpoint-backed-direct-workers-4193)
+for configuration, environment-variable authentication, host limits, and privacy.
+
+
+Unknown workers count against every group's cap and host capacity. Workers with
+workspace/group markers consume their own group's cap; workers attributed to
+another workspace consume host capacity only. For inspection and safe recovery,
+see [worker attribution and recovery](worker-attribution.md).
+
 > **First time using AIWG?** Begin with [Install, Connect, and Verify](install-connect-verify.md).
 
 For shared admission, fenced cancellation and recovery, see [Operate managed worker
 dispatch](managed-worker-dispatch.md).
 
+For an optional machine-readable allowed-path brief template, warn/reject policy,
+and result findings, see [Scope a worker brief](worker-scope.md).
+
 ## What it does
 
 AIWG can dispatch bounded pieces of work directly to other AI CLIs installed on your machine (for example
-Codex or Muse), instead of only delegating inside the single provider session you are talking to. This is
+Codex, Muse or Cursor), instead of only delegating inside the single provider session you are talking to. This is
 controlled by one setting: `parallelism.worker_dispatch` in `.aiwg/aiwg.config`. It is off by default.
 
 When it is off, AIWG's model-selected delegation rubric still applies — the active provider delegates to
 its own native subagents. When it is on, AIWG can also place work directly onto other configured worker
 CLIs. See [local-only conductor inputs](../providers/conductor-local-only-inputs.md) before opening classified task files.
 
+Codex 0.167 workers cannot rely on project hooks in fresh worktrees: exec requires saved folder and hook trust, and the bundled `--ignore-user-config` profile skips the saved config. Per-run `-c` trust does not enable hooks. Follow the [Codex operator review and discovery fallback](../providers/codex-direct.md#project-hooks-in-codex-0167-4035-4036); AIWG never grants trust.
+
+Cursor's [direct-worker profile](../providers/cursor-direct.md) supports `cursor-agent 2026.11.13-eacade1`.
+Approve it with `aiwg doctor --probe-workers --qualify --cli cursor`, then resolve with `--transport shell --format shell`.
+Select the exact listed model ID including its effort variant (for example, `gpt-5.3-codex-high`); never append bracket effort overrides.
+Models such as `composer-2.5` have no separate effort selector; effort remains validated metadata.
+Cursor renders read-only and workspace-write shell invocations; groups use the default launch mode since configuration reserves `launchMode: "native-sandbox"` for Codex.
+On hosts with `kernel.apparmor_restrict_unprivileged_userns=1`, `cursorsandbox` needs a host AppArmor profile allowing user namespaces; retain `--sandbox enabled`.
+
+Codex workers in flake projects can run the test app's prebuilt store program
+with narrow cache writes via `parallelism.clis.codex.extraWritableRoots` (for
+example `~/.cache/nix` and `~/.cache/uv`). The conductor resolves, builds and warms
+the entry first; the worker runs it directly with network off. Leave
+`nixDaemonSocket` off on Linux, where the single-socket route is ineffective.
+Requalify after settings change. Qualification reports daemon and prebuilt-entry
+routes separately; use conductor verification if direct execution cannot run.
+See `$AIWG_ROOT/docs/getting-started/worker-nix.md` for the exact recipe and limits.
+
 ## What it costs
 
-Direct dispatch uses your **other accounts' quota**. If AIWG dispatches a task to Codex or Muse, that run
+Direct dispatch uses your **other accounts' quota**. If AIWG dispatches a task to Codex, Muse or Cursor, that run
 consumes that tool's own API/account usage — not the provider session you started from. Review the
 parallelism caps and worker configuration before enabling it on a shared or metered account.
 
@@ -117,6 +152,29 @@ aiwg config set --project parallelism.clis.codex '{"adapter":"providers:codex","
 When dispatch is disabled, JSON still includes every configured CLI with reason `WORKER_DIRECT_DISABLED`
 and a message explaining that no probes ran. Unknown `aiwg doctor` flags exit non-zero naming the flag.
 
+### Recovering quota before the reported reset
+
+A terminal usage-limit failure records the configured quota scope in the trusted host installation
+store. Resolution excludes that scope until its reported reset; expired records are ignored.
+A later successful `aiwg doctor --probe-workers` or completed qualification clears the record only
+for the same CLI and configured quota scope. Failed probes, failed or partial qualifications and
+`--dry-run` leave it intact. A successful captured worker launch also clears an older matching record;
+nonzero exits and terminal provider errors do not establish recovery. Other scopes remain unchanged.
+Doctor uses its existing installation checks without an inference call; it does not measure remaining
+provider quota. A subsequent usage-limit failure records exhaustion again.
+
+After confirming that quota returned early, an operator can also clear exactly one scope:
+
+```bash
+aiwg models quota clear --scope codex-subscription
+```
+
+Use the configured `parallelism.clis.<cli>.quotaScope` label. The command reports removed records,
+preserves installation approvals and other scopes, and appends a `delete` entry naming the command
+and scope through the existing activity log. Its configured storage destination and normal logging
+opt-out apply. Add `--dry-run` to preview without changing the store or writing an activity entry.
+No manual edit to `worker-installations.json` is needed.
+
 ## Configure a worker group
 
 > "Set up a harness group with Codex for coding and Muse as fallback. Keep credentials out of both files."
@@ -136,6 +194,8 @@ effort is missing. Set that role's `initialEffort` in `models.json` before quali
 may lack local-only settings. Null effort is reserved for models with qualified evidence that effort does
 not apply. When no installation approval is recorded, `models resolve` still reports
 `OG_ADAPTER_UNQUALIFIED`; run qualification to diagnose missing role effort.
+
+For one-command preparation, run `aiwg ralph-external --prepare-worker-tree /absolute/tree --branch writer --base origin/main [--from /absolute/control]`. It projects worker settings and policy, protects them from staging, initializes distinct signing trust, writes runtime excludes and finishes with qualification. Re-runs report drift without overwriting edits. Use `--remove-worker-tree /absolute/tree` for clean-tree removal and approval/key cleanup. See `$AIWG_ROOT/docs/getting-started/worker-tree-preparation.md` for prerequisites and recovery.
 
 Qualify each worktree from its own project root. The host installation store retains up to 128 approvals
 keyed by CLI and canonical workspace path; requalifying one workspace replaces only its approval. Each
@@ -210,7 +270,9 @@ your local bindings; replace them if these CLIs use different accounts or share 
 }
 ```
 
-**`models.json` (project root):**
+**`models.json` (project root):** Omitted provider tiers inherit shipped defaults
+through user configuration; this worker-selection-only file preserves Claude pins.
+See [model configuration merge semantics](../configuration/model-configuration.md#configuration-file-location).
 
 ```json
 {
@@ -422,6 +484,26 @@ aiwg models resolve --role maintenance --task maintenance --group maintenance \
 
 No Mission/MC state, daemon, scheduler or activation marker is needed for this direct handoff.
 
+The rendered Tier 0 shell command checks predecessors and reserves final, stdout, stderr and provider capture paths before starting the CLI. Existing files or earlier attempt reservations cause refusal; stdout/stderr also use shell noclobber. Re-resolving after changing the brief or group cannot overwrite a previous attempt. Keep the entire rendered command, including its preflight guard, when copying it; a private derived prompt is staged beside the reserved final output, then delivered through stdin or the profile’s existing prompt-file argument. The source brief stays unchanged and its contents stay off argv.
+
+Raw shell attempts leave a private `.shell-<task hash>` reservation beside the final and `.launch-owner` sidecars on output paths. Their termination remains unknown, so another raw command for the same workspace, role and task in that output parent refuses even with new output names. Retain these records and outputs; do not delete reservations to bypass an uncertain predecessor. The guard also refuses open launcher predecessors found in that parent. Separate output parents are separate predecessor inventories, as with launcher capture roots. To retry deliberately after checking the earlier attempt, resolve again with `--final-output` in a new directory; that directory starts its own inventory while the earlier attempt's outputs stay intact.
+
+Raw handoffs preserve outputs through reservations; the one-shot launcher additionally creates read-only capture snapshots and authenticated termination evidence (see “Direct-path recovery evidence and status” below). Raw reservations provide no protection against an unconfined same-user process deliberately changing files. Shell exit zero alone does not establish final validity or task acceptance.
+
+## Worker artifacts and deliverable handoff
+
+For stdin and prompt-file profiles, the launcher and raw rendered shell handoffs give workers the same final-output contract: both add the absolute final-output path and a minimal seven-field `workerClaims` example to the launch brief, with an example item for each claim, artifact and check (each is an object; limitations are plain strings). Write that wrapper at the declared path, and put task-specific data (such as `{facts, warning}`) in a separate artifact. `FINAL_OUTPUT_INVALID` leaves `exit.json.finalOutputFailure` and the CLI diagnostic naming the failure kind, expected path and unverified root-level candidates; candidate discovery never accepts an answer or repairs the launch. A `wrong-location` diagnosis flags a possible misplaced same-named file, not proof of its contents. Scans are bounded and report truncation or errors.
+
+Artifact-only profiles such as Warp require the launcher's workspace artifact materialization and cleanup. `--transport shell --format shell` explicitly refuses these profiles with `OG_ADAPTER_UNQUALIFIED`, naming the launcher (with a JSON plan) and MCP `worker-invoke` as the supported routes. A JSON plan's raw shell command also refuses execution; it cannot silently launch with a raw brief or an unstaged skill.
+
+After confirming the worker stopped, inspect the candidate as data and independently verify it using `aiwg ralph-external --verify-worker --run-dir /absolute/run --artifact /absolute/worker-tree/answer.json --check '<conductor-defined check JSON>' --json` (see Rule 9 for protected checks). Only an `accepted` result permits integration: add `--deliverable /absolute/conductor/answer.json` to that same verification command. It re-pins the source, checks the copied bytes against `artifactDigest`, and atomically publishes them to the declared path outside worker-writable roots. An existing regular destination may be replaced; its parent must already exist. Blocked/rejected verification or a changed source leaves the destination untouched. Check the required deliverable shape. If extracting or reshaping data, validate the resulting deliverable separately and retain the source digest and verification record. Keep the original invalid launch evidence; placing a verified task answer does not make its worker final valid.
+
+For deterministic structured fields, use the existing protected-check path described in [structured artifact acceptance](worker-artifact-acceptance.md). Its offline fixtures separate schema validity from independent evidence support and do not establish provider reliability.
+
+For enforced integration, the operator runs `aiwg ralph-external --run-conductor --conductor-root ABS_DIR --deliverable ABS_DIR -- <conductor argv>` and starts the existing localhost HTTP MCP server outside the unit with `--toolsets workers`. Call `worker-verify-deliver` with conductor-defined checks; accepted bytes are rechecked at publish time and recorded in the signed effect ledger. The conductor cannot write declared deliverables or reach the user-manager bus. Hosts without enforced write/home/tmp namespaces (#4128) fail closed with no degraded override. Protect the containing deliverable directory and keep ledger keys/storage outside writable grants. Check current bytes with `--verify-worker --delivery-status --deliverable ABS_FILE --json`; missing records or later edits are unverified. Hooks have incomplete coverage for pasted/interpreter writes. See [enforced delivery setup, host requirements and limits](confined-conductor.md).
+
+Malformed worker publications return `PUBLICATION_INVALID` with a remedy for each missing or unknown key (for example, `run_dir is required for a worker publication`). Requests containing `typed_stop` use `TYPED_STOP_INVALID` for malformed or mixed fields. Typed stops require `launch_count: 0` and can only be published before any worker launch in the MCP server session; a recorded launch returns `TYPED_STOP_LAUNCH_MISMATCH`. After a launch, retry the worker or publish a verified worker artifact.
+
 ## Qualify the installed CLIs
 
 > "Qualify the installed helpers in this worktree."
@@ -465,6 +547,16 @@ keep polling owned run files and processes from the shell at the same cadence. H
 are not progress. On correlated failure across workers sharing one account, quota, or host, pause further
 launches there and report cause and scope.
 
+## Mission task dependencies and selective recovery
+
+Mission cycles may declare `dependsOn: ["cycle-id"]` (an empty array opts a root into dependency mode). The existing conductor validates IDs and rejects unknown dependencies and cycles before dispatch, then runs ready tasks in dependency order. A failed task blocks only its descendants; independent siblings complete. The ledger retains `checkpoint.failed`, `checkpoint.blocked`, `checkpoint.preserved` and `recovery.cuts` with failed/blocked/preserved sets. `resumeFrom` preserves completed outputs and costs and requires the same mission and dependency declaration.
+
+The host's `authorizeRetry(cycle, failedResult)` hook must call the existing `prepareWorkerRetry` with `missionCycleId: cycle.id`, a fresh resolved invocation and `retryOf`. Its optional `missionRetry` evidence binds the cycle to the confirmed predecessor stop and the new attempt's resolved health windows. Return that evidence to the conductor; it passes it to `runWorker` as `invocation.retry`. Execute through the existing supervised launcher, which enforces health windows, remaining attempts and budgets; evidence alone does not supervise arbitrary callbacks. Refused evidence leaves the task failed and its descendants blocked. One selective retry is allowed per failed node across checkpoints; another failure remains failed for escalation. Successful recovery releases descendants without replaying completed siblings. Missions with no dependency declarations retain the original behavior and ledger bytes.
+
+Opt in to bounded retry history and input identity with `recoveryPolicy: { version: 1, attemptHistory: true, inputIdentity: true }`. Corrections invalidate only affected descendants on resume; see [mission correction recovery](../addons/aiwg-utils/mission-recovery.md) for fields, stale sets, and limits.
+
+Research caveat: REF-3285 reports 100% selective recovery versus 55% full replay using injected failures that clear on the first retry by design. This does not establish semantic-failure recovery.
+
 ## Direct-path recovery evidence and status
 
 > "The worker failed. Check whether it is a real provider or quota outage, and show me what is safe to retry."
@@ -495,6 +587,12 @@ remaining task deadline and 300 seconds. Only its verified success closes the sc
 blocks overlapping retries; unavailable qualified probes require operator intervention. No recovery path
 grants more attempts, budget, or permissions.
 
+When an attempt ends, the launcher copies its captures and output files into a read-only
+`.captures-<run directory>` folder beside the run directory and records their digests in `exit.json`.
+Verification checks those digests before it runs any protected check, and a later attempt cannot reuse
+an earlier attempt's capture or output paths. Because the folder is read-only, remove an old runs
+directory with `chmod -R u+w <runs-dir> && rm -rf <runs-dir>`.
+
 ### Command reference: recovery status
 
 Read status with the existing command:
@@ -510,6 +608,10 @@ latest recorded launcher snapshot with its observation time; it cannot query a s
 memory. Status reads never launch probes, expire reservations, reset scopes, kill workers, or retry work.
 These records are diagnostic snapshots, not persisted breaker authority: a conductor restart still starts
 with closed scopes and retains the separate stop-before-retry checks.
+
+Before launching, the launcher checks existing captures in the run directory's parent (and the configured capture root) for an open predecessor in the same workspace, role and task. Changing the brief or group does not bypass this check. For an intentional correction, pass `--retry-of-run-dir DIR --retry-correction`; add `--check-descendants` to reconcile uncertain termination from owned process evidence. Only a confirmed stop permits the correction. The new invocation preserves `previousAttemptId` and the chain's task digest and records both old/new brief and group digests in `retryCorrection`.
+
+A revalidation refusal before spawn records `launchState: "never-started"` after releasing its reserved outputs and capture directory. A fresh attempt in the same run parent needs no retry linkage for that refusal, even if its exit record could not be published. The launcher authenticates the marker against its private ownership and process records and rejects conflicting capture or exit evidence. Attempts that spawned, and older records without this proof, still require confirmed termination.
 
 Automatic correction supports one narrow mechanical action: refresh the executable binding after
 launcher-observed `ENOENT`, with no process started and a confirmed predecessor stop. The owner reloads

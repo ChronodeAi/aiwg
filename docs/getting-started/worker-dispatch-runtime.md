@@ -70,7 +70,9 @@ When recorded installations are refused, `WorkerPolicyError` keeps the
 `binding-mismatch`, `effective-config-digest`, `evidence`, `environment-name`,
 `adapter-conflict`, `module-registration`, `binary-identity`, `scope-digest`, or
 `version`. The launcher includes these codes on stderr. Rejection details omit
-underlying error text, environment values, file contents, and filesystem paths.
+underlying error text, environment values, file contents, and filesystem paths,
+except that a policy mismatch names the signed approval's worker-tree path and
+changed policy pointers so you can requalify that tree.
 
 Doctor checks each observed configured member/role with a synthetic brief through
 the same nonlaunching invocation builder and native argument checks as resolution.
@@ -123,7 +125,10 @@ worktree reports `qualified_workspace_mismatch` at `/request/workdir`; qualify
 from that worktree before resolving there. Build and preparation failures include
 fixed `reason` identifiers (`invocation_build_failed`, `native_argv_invalid`, or
 `invocation_prepare_failed`) and pointers to the failing invocation stage, in both
-JSON plans and shell-mode refusals. Internal error text remains redacted.
+JSON plans and shell-mode refusals. Internal error text remains redacted. When the brief
+file does not exist yet and the selected adapter needs its content, resolution reports
+`OG_CONFIG_REFERENCE` with reason `brief_missing` at `/request/brief`: write the brief, then
+resolve again. Adapters that can build without it still return a preparatory plan.
 
 Shell commands use `env -i` and pass only names from the qualified profile.
 Process profiles retain PATH; Codex includes `env -i CODEX_HOME="${CODEX_HOME-}" HOME="${HOME-}" PATH="${PATH-}"`.
@@ -193,6 +198,9 @@ is for operators only. Run the launcher from your own shell **outside your own
 harness sandbox**, using Claude Code `sandbox.excludedCommands` or an unsandboxed Bash call. The worker CLI's native sandbox, per-task worktree and resource scope
 provide isolation. Never nest sandboxes: a CLI sandbox inside a conductor
 sandbox fails.
+
+Missing run-directory parents inside the conductor project root are created with mode 0700; symlinked components are refused, and missing parents outside the project must be created before launch.
+If systemd has already collected an owned worker unit, cleanup succeeds without a reset or warning and retains confirmed stop evidence; loaded units still require a matching launch Description.
 
 If the worker's actual sandbox mechanism fails on the host and you choose to
 disable it for trusted tasks, explicitly opt in through a separate group. Merge
@@ -351,6 +359,23 @@ aiwg ralph-external --verify-worker --run-dir /absolute/private/runs/attempt-1 \
   --json
 ```
 
+The [conductor tool guard](../providers/conductor-local-only-inputs.md) offers opt-in
+execution checks (default `false`). Set
+`defaults.workerSelection.guards.denyConductorWorkerExecution: true` in the shared
+project policy (`models.json`) and redeploy Claude to refuse direct worker tests and imports,
+including resource-only `systemd-run` wrappers,
+with guidance to this verifier. `parallelism.worker_dispatch` alone does not
+enable the check. The guard is not a sandbox; strong enforcement
+requires the harness boundary. Worker diff and source inspection stay allowed.
+
+Worker trees qualified separately need the same guard flag in their project
+policy too. Qualification binds the full worker-selection policy, including this
+guard. After changing it, align the conductor and worker policies and run
+`aiwg doctor --probe-workers --qualify` in each separately qualified worker tree.
+Qualifying only the conductor does not refresh those approvals. Worker-tree
+invocation checks can pass while resolution from a conductor with a different
+policy remains blocked.
+
 Repeat `--check` for multiple checks. Each JSON object accepts `id`, an absolute
 `command` outside the worktree, and optional `args`, absolute `cwd` within the
 worktree, `envNames` and `timeoutMs` (1–86400000). The exact supplied binaries form
@@ -366,7 +391,9 @@ worker-writable roots before authenticating run metadata.
 
 The CLI uses the installed `verifyWorkerArtifact`, `runProtectedCheck` and
 `computeWorktreeTreeDigest` implementation. It checks owned confirmed-stop records
-and live-probes required write/home/network confinement before executing checks.
+and live-probes required write/home/tmp/network confinement before executing checks.
+Linux prefers distro bwrap, with a live-probed systemd alternative. See the
+[per-OS support matrix and qualification gaps](../security/verifier-isolation.md).
 Missing isolation returns `blocked`, `ISOLATION_UNAVAILABLE`, and exit 2; there is
 no degraded override. Move verification to a host that enforces those protections.
 A check failure returns `rejected` and exit 1. Exit 0 returns `accepted` with the
@@ -386,3 +413,5 @@ Your assistant checks observed lineage for the review, since different CLI names
 The resolver's `reviewOf` and `requireDifferentFamily` check observed lineage.
 Different CLI names do not establish different families; different families do
 not establish independent errors. Agreement is not proof, including same-vendor and cross-vendor agreement. Consequential claims require an executable check or accountable human acceptance. Prefer independent voting, or structured review with diverse initial answers and calibrated confidence, over plain debate. Record observed evaluator model/vendor/family, acceptance criteria reference, generator/evaluator disagreements and a re-review link after material fixes. Do not claim reduced human-review time. See `docs/decision/evaluator-calibration.md` for calibration and REF-2922, REF-2923, REF-2919/2921 public sources.
+
+Every reviewer, judge and voter must receive the same full evidence packet (criteria, source/output and check results), with a digest recorded per recipient. Partial-information agreement is not consensus. Flag missing or different packet digests and exclude the entire affected panel from agreement statistics. See `$AIWG_ROOT/docs/decision/evaluator-calibration.md` for the REF-3292 design constraint and caveats.

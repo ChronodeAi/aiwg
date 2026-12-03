@@ -141,7 +141,7 @@ jobs:
         # workflows: the full test suite contains mandatory SQLite-backed
         # session conformance tests.
         run: |
-          npm install --no-save --save-dev --package-lock=false --min-release-age=0 better-sqlite3@12.8.0
+          npm install --no-save --save-dev better-sqlite3@12.8.0
           node -e "require('better-sqlite3')"
 
       - name: Run type check
@@ -152,6 +152,13 @@ jobs:
 
       - name: Verify native shard inventory
         run: node tools/testing/check-native-shards.mjs 2
+
+      - name: Install jq for default tests (node:24 image does not ship it)
+        # CI capability contract tests execute the authored jq predicates.
+        run: |
+          if ! command -v jq >/dev/null 2>&1; then
+            apt-get update && apt-get install -y --no-install-recommends jq
+          fi
 
       - name: Run default test shard
         env:
@@ -164,7 +171,13 @@ jobs:
         run: node tools/ci/run-with-hang-report.mjs --timeout 20m -- npm test -- --shard=${{ matrix.shard }}/2 --maxWorkers=4
 
   deployment:
-    name: Provider deployment integration
+    name: Provider deployment integration (shard ${{ matrix.shard }}/3)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      AIWG_DEPLOYMENT_SHARD: ${{ matrix.shard }}
     runs-on: ubuntu-latest
     container: node:24@sha256:050bf2bbe33c1d6754e060bec89378a79ed831f04a7bb1a53fe45e997df7b3bb
     needs: build

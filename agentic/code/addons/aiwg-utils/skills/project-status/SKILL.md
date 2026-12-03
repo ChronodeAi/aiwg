@@ -27,10 +27,14 @@ commandHint:
 > aiwg show skill <name> --body
 > ```
 >
-> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `steward`) are directly invokable as slash commands. See [skill-discovery rule](../../../addons/aiwg-utils/rules/skill-discovery.md).
+> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `aiwg-steward-routing` on Claude Code) are directly invokable as slash commands. See [skill-discovery rule](../../../addons/aiwg-utils/rules/skill-discovery.md).
 
 
 # Project Status (Cross-Framework Aggregator)
+
+## Output template
+
+When producing a stakeholder status report, use this template around the observed contributor blocks; preserve the established JSON response contract: @$AIWG_ROOT/agentic/code/addons/aiwg-utils/templates/stakeholder-status-report.md. Fill every required section; explain non-applicable fields and unrun checks.
 
 ## Task
 

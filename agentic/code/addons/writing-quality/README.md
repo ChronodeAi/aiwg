@@ -16,7 +16,127 @@ The Writing Quality addon provides content validation and writing improvement ca
 
 These are editorial preferences, not evidence of human or AI authorship. Apply only the requirements chosen by the author or project; other phrase and structure suggestions are advisory. Preserve quotations, code, literal terms, inventories, checklists, questionnaires, intentional punctuation, necessary uncertainty and domain terminology. A flagged phrase can be retained with a reason. Zero highlights and numeric scores are not publication gates. Never invent metrics, experiences, opinions or failures to satisfy a style marker.
 
-`WritingValidationEngine.diagnose(content, options)` and the exported `diagnoseWriting` API return contextual diagnostics with UTF-16 spans, explanations and reasoned exceptions, with `publicationGate: false`. The Python scanner in `skills/ai-pattern-detection/scripts/` remains a legacy regex implementation; it does not implement that API. Its `authenticity_score` and `grade`, and the legacy validator’s `score`, `authenticityScore` and `aiPatternScore`, are deprecated heuristic compatibility output. Existing numeric fields and calculations remain available; they are not human-authorship probabilities or quality guarantees.
+`WritingValidationEngine.diagnose(content, options)` and the exported `diagnoseWriting` API return contextual diagnostics with UTF-16 spans, explanations and reasoned exceptions, with `publicationGate: false`. The Python scanner in `skills/ai-pattern-detection/scripts/` does not implement that API. Its `authenticity_score` and `grade`, and the legacy validator’s `score`, `authenticityScore` and `aiPatternScore`, are deprecated heuristic compatibility output. Numeric fields remain available; they are not human-authorship probabilities or quality guarantees.
+
+## Current Scanner Coverage (November 2026)
+
+The [shared structural editing rules](patterns/common-ai-tells.md) and
+[review checklist](validation/banned-patterns.md) give tiered examples and fixes
+for local rhetoric, campaign reuse and substance in articles and how-tos.
+Profiles inherit this guidance through the voice framework. Definitions,
+importance openings, broad effect triads, staged casualness and substance need
+editorial review beyond the automated checks described below. The dated lexical
+catalogue is reviewed quarterly; punctuation and passive voice alone are valid.
+
+The Python scanner, validation engine and contextual diagnostics detect local
+`not … but`, `X, not Y`, `rather than`, negated evidence/proof/substitute assertions,
+listed antonym pairs across a comma, significance labels and self-explaining
+asides, empty openers, and generic engagement questions. New findings carry
+canonical rule IDs and cut/check/watch tiers (critical/warning/info in validation).
+They are editing suggestions. Sentence-sequence checks cover adjacent parallel
+predicates with the same first two words and either a polarity flip or one listed
+antonym (cut), paragraph-final explicit moral/lesson openers of 3–10 words (cut),
+and four consecutive sentences of 1–4 words (check). Generic factual closers are
+not detected. Moral candidates containing protected spans, numbers or identifiers
+are excluded. Colon reveals are watch tier: a short setup withholds its complement,
+then supplies a short sentence-final punchline. Frequency never triggers a colon
+finding. Lists, definitions, digits/citations, code and quotation introductions
+are excluded; ambiguous technical introductions remain unflagged.
+
+Fragment review excludes questions and runs made entirely of one identical
+sentence; exact repetition is handled by campaign comparison. This preserves
+questionnaire punctuation and keeps repetition distinct from staccato rhythm.
+
+Campaign mode compares repeated sentences of six or more words (cut), eight-word
+runs shared by three documents (check), and opening/closing three-word skeletons
+shared by three documents (check). Numbers and versions normalize only for
+skeletons. Repeated sentences suppress overlapping phrase findings; findings
+identify every affected document, including the first. Compare one campaign at a
+time; unrelated campaigns can share legitimate vocabulary. Campaigns are capped
+at 200 documents; split larger sets before scanning. This bounds document count,
+not the number of findings or related occurrences in a repetitive campaign.
+
+```bash
+aiwg writing --cross linkedin.md telegram.md x-thread.md
+aiwg writing --cross --json campaign/
+python3 -I skills/ai-pattern-detection/scripts/pattern_scanner.py --cross --report campaign/
+```
+
+Python defaults to JSON; omit `--report` for structured campaign output.
+Programmatic callers use `diagnoseWritingBatch(documents, { cross: true })` or
+`engine.validateBatch(files, context, { cross: true })`. Defaults preserve existing
+single-document checks and exact paragraph repetition in contextual batches.
+These are heuristics: short generic statements and factual technical negations
+remain residuals for author review. Explicit moral openers can carry useful
+instructions; the scanner cannot judge meaning. Mirroring requires an aligned
+predicate contrast; sharing an opener and negation with different verbs is
+insufficient.
+Sentence boundaries handle common abbreviations and versions but cannot parse
+all prose. These checks do not identify authorship.
+
+The shared [dated catalogue](skills/ai-pattern-detection/references/current-patterns.json)
+contains the 2023, 2024–25, 2026, copula and spectral lexical sets; next review is
+2027-02-12. Two markers in a paragraph or four in a file trigger a lexical finding
+per affected paragraph. Spectral-only clusters are watch tier. Lone leverage and
+enhance do not trigger findings. Contextual diagnostics retain the existing single
+delve and figurative rich-tapestry prompts when no cluster replaces them; explicit
+author phrase rules and exceptions still apply. Literal textile descriptions are
+exempt from the default rich-tapestry prompt.
+
+All three surfaces protect front matter, headings (including Setext), image alt
+text, fenced/inline/indented code, quoted passages, tables, comments and inventory
+lines before matching. Offsets still refer to the original source. Local contrasts
+are suppressed when both operands contain numbers within six tokens of the
+comparison divider, or a reason (`because`, `while`) or correction cue occurs
+inside or within four tokens of the match without a semicolon/colon boundary.
+A date elsewhere in a sentence does not exempt it: “It is not just the score in
+2026.” still produces a finding. These are proximity heuristics, not semantic proof.
+Precise passives and standalone em dashes, colons and semicolons produce no finding.
+All three surfaces recognize a narrow rhetorical adjective triad with either
+comma style; real inventories remain unflagged. Python calls it `three_item_list`;
+validation and contextual diagnostics call it `struct_three_items` (watch tier).
+
+Python `position` is a zero-based Unicode code-point offset and `column` is a
+one-based code-point column. Validation `location.start/end` and contextual
+diagnostic `start/end` are zero-based UTF-16 code-unit offsets (end exclusive);
+validation `column` is a one-based UTF-16 column. All source lines are one-based. These units apply to local, structural and
+campaign findings, including related source lines.
+ASCII positions agree across surfaces. In `🧵 Thoughts?`, Python reports position
+2, column 3; both TypeScript surfaces start at 3 and validation reports column 4.
+The astral character occupies one Python code point and two UTF-16 code units.
+
+Compatibility penalties use prose rates rather than raw document counts. Python
+deductions are per 100 prose words. Validation severity deductions and its
+phrase-density component use rates per 50 prose words. Repeating
+the same prose in additional paragraphs does not increase those penalties merely
+because the document is longer. The contextual API has no score.
+
+## Optional structural judgment
+
+The Python scanner, asynchronous validation and campaign CLI can send loose
+mirrored-predicate, colon-reveal and three-fragment candidates through the existing
+`aiwg decision ask` / `askDecision()` engine. A candidate alone is never a finding.
+The shared questions distinguish rhetorical contrast from factual pairs, a
+withheld punchline from a list or definition, and a prose beat from runbook steps.
+The bounded context includes the masked paragraph and nearest Markdown heading.
+Protected spans remain excluded from candidates.
+
+This uses the decision engine's existing opt-in and sampling configuration; there
+are no additional writing flags or config keys. Only an answered yes with finite
+confidence at least 0.8 produces an advisory finding. JSON findings include
+`modelAssisted: true` and `confidence`; diagnostics use
+`confidence: { kind: 'model-assisted', value, calibrated: false }`. Text campaign
+reports label model assistance and confidence. These values are provider signals,
+not calibrated correctness or authorship probabilities. Author review still decides.
+
+With decision ask disabled (`AIWG_DECISION_ENABLED=0`), unavailable, or below
+threshold, deterministic behavior is unchanged: 49/56 annotated positives per
+surface and zero findings on 22 wholly negative files. The seven semantic gaps
+remain in `known-gaps.json`. The offline judgment stub reaches 56/56 with the
+same clean negatives; this does not establish live model accuracy. Default tests
+use stubs and make no network calls. Python uses the installed `aiwg` CLI and
+falls back when it is absent. Context is sent to the configured decision service
+only with its existing opt-in; review private text accordingly.
 
 ## Components
 

@@ -41,7 +41,7 @@ const VALID_PROVIDERS = [
   'pi',
   'omp',
   'warp',
-  'windsurf',
+  'devin',
   'generic',
 ];
 
@@ -51,6 +51,10 @@ const VALID_FRAMEWORKS = [
   'marketing',
   'forensics',
   'ops',
+  'cicd-complete',
+  'cicd',
+  'ux-complete',
+  'ux',
   'security-engineering',
   'knowledge-base',
   'media-curator',
@@ -63,6 +67,8 @@ const PROFILE_PRESETS = {
   beginner: { framework: 'sdlc', goal: 'help me start a project' },
   default: { framework: 'sdlc', goal: 'help me start a project' },
   sdlc: { framework: 'sdlc', goal: 'help me start a project' },
+  cicd: { framework: 'cicd-complete', goal: 'design my CI/CD pipeline' },
+  ux: { framework: 'ux-complete', goal: 'design this screen' },
   research: { framework: 'research', goal: 'organize research and citations' },
   marketing: { framework: 'marketing', goal: 'plan a marketing campaign' },
   forensics: { framework: 'forensics', goal: 'investigate an incident' },
@@ -83,7 +89,7 @@ const INTENT_CLUSTERS = [
   { match: /write|voice|draft|prose|copy/i, framework: 'writing', discover: 'apply voice profile' },
 ];
 
-const PROVIDER_PROMPT_ORDER = ['codex', 'claude', 'deepseek-harness', 'pi', 'omp', 'opencode', 'cursor', 'copilot', 'warp', 'windsurf', 'factory', 'openclaw', 'grokbot', 'muse', 'generic'];
+const PROVIDER_PROMPT_ORDER = ['codex', 'claude', 'deepseek-harness', 'pi', 'omp', 'opencode', 'cursor', 'copilot', 'warp', 'devin', 'factory', 'openclaw', 'grokbot', 'muse', 'generic'];
 
 function parseArgs(args) {
   const options = {
@@ -216,7 +222,8 @@ function detectProviders(projectRoot, env = process.env) {
     ['cursor', '.cursor'],
     ['opencode', '.opencode'],
     ['warp', '.warp'],
-    ['windsurf', '.windsurf'],
+    ['devin', '.devin'],
+    ['devin', '.windsurf'],
     ['generic', '.agents'],
   ];
   for (const [provider, relativePath] of projectSignals) {

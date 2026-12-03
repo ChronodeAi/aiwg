@@ -34,6 +34,14 @@ function run(command: string) {
   return result.stdout;
 }
 describe('MCP capability help', () => {
+  it('documents the authenticated, project-bound HTTP options', () => {
+    const output = run('--help');
+    for (const flag of ['--project', '--token-env', '--token-file', '--host', '--allow-remote-bind', '--allowed-host', '--max-sessions', '--tools']) {
+      expect(output).toContain(flag);
+    }
+    expect(output).toContain('127.0.0.1');
+    expect(output).toContain('stdio (default)');
+  });
   it('reports counts equal to the registered core and every optional toolset', async () => {
     const server = await createServer();
     try {
@@ -47,6 +55,8 @@ describe('MCP capability help', () => {
       expect(Number(output.match(/OPT-IN TOOLSETS \((\d+) additional tools/)?.[1])).toBe(names.size);
       for (const name of KNOWN_TOOLSETS) expect(output).toMatch(new RegExp(`^  ${name} +`, 'm'));
       expect(output).toContain('ask-user');
+      expect(output).toContain('aiwg_authorization_grant_request');
+      expect(output).toContain('aiwg_authorization_grant_lookup');
     } finally {
       await server.close();
     }

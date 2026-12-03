@@ -302,9 +302,8 @@ Works with:
 
 ## Output Format
 
-Report progress in phases — **DISCOVERY** (files/sections found), **DECOMPOSITION**
-(strategy + sub-call count), **AGGREGATION** (intermediate results collected), and
-**SYNTHESIS** (final artifact written). On completion, emit an execution summary
+Report **DISCOVERY** (files/sections), **DECOMPOSITION** (strategy + sub-calls),
+**AGGREGATION** (intermediate results), and **SYNTHESIS** (final artifact). Emit a summary
 (files analyzed, sub-agents spawned, recursion depth, duration), cost metrics
 (total/sub-call tokens, cost vs baseline), and artifact paths (query-plan,
 intermediate dir, final-result.md).
@@ -314,10 +313,10 @@ intermediate dir, final-result.md).
 
 ## Schema References
 
-- @$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/schemas/rlm-task-state.yaml - Task state tracking
-- @$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/schemas/rlm-config.yaml - Configuration options
-- @$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/schemas/rlm-trajectory.yaml - Execution trajectory format
-- @$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/schemas/cost-tracking.yaml - Sub-call cost tracking
+- @${CLAUDE_PLUGIN_ROOT}/schemas/rlm-task-state.yaml - Task state tracking
+- @${CLAUDE_PLUGIN_ROOT}/schemas/rlm-config.yaml - Configuration options
+- @${CLAUDE_PLUGIN_ROOT}/schemas/rlm-trajectory.yaml - Execution trajectory format
+- @${CLAUDE_PLUGIN_ROOT}/schemas/cost-tracking.yaml - Sub-call cost tracking
 
 ## References
 

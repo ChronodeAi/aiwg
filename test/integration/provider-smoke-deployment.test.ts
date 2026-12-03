@@ -20,7 +20,7 @@ const providers = [
   ['factory', '.factory/.aiwg/skills'],
   ['opencode', '.opencode/.aiwg/skill'],
   ['warp', '.warp/.aiwg/skills'],
-  ['windsurf', '.windsurf/.aiwg/skills'],
+  ['devin', '.devin/.aiwg/skills'],
   ['grokbot', 'home/configured-grokbot-skills/.aiwg/skills'],
   ['hermes', 'home/.hermes/skills/.aiwg'],
   ['openclaw', 'home/.openclaw/.aiwg/skills'],
@@ -101,7 +101,7 @@ describe('provider deployment smoke', () => {
       // OpenCode's agent writer consumes the framework layout; its tiny
       // external-bundle path deploys skills but does not collect direct agents.
       const framework = provider === 'opencode';
-      const result = spawnSync(process.execPath, [path.join(ROOT, 'bin/aiwg.mjs'), 'use', framework ? 'sdlc' : 'deploy-smoke',
+      const result = spawnSync(process.execPath, [path.join(ROOT, 'bin/aiwg.mjs'), 'use', framework ? 'sdlc' : 'deploy-smoke', '--copy-all',
         '--provider', provider, '--no-hooks', '--no-context-files', '--quiet',
         ...(framework ? ['--no-utils', '--no-project-local'] : []),
       ], { cwd: project, env, encoding: 'utf8', timeout: 60_000, maxBuffer: 2 * 1024 * 1024 });
@@ -113,8 +113,8 @@ describe('provider deployment smoke', () => {
         expect(readFileSync(path.join(project, '.opencode/rule/RULES-INDEX.md'), 'utf8')).toContain('# Rule kernel index');
         return;
       }
-      assertSkill(project, skills);
       const native = `.${provider}`;
+      assertSkill(project, provider === 'codex' ? skills : `${native}/skills`);
       const agentDir = path.join(project, native, provider === 'factory' ? 'droids' : 'agents');
       expect(hasBody(agentDir, 'Run the synthetic agent check.'), agentDir).toBe(true);
       const ruleDir = path.join(project, native, 'rules');

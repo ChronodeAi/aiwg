@@ -3,14 +3,14 @@
  *
  * Validates `.aiwg/{extensions,addons,frameworks,plugins,providers}/<name>/manifest.json`
  * for project-local artifact bundles. Implements the design in
- * `.aiwg/architecture/design-manifest-schema.md` (#1044).
+ * `docs/project-local/manifest-reference.md` (#1044).
  *
  * Layered above the per-artifact Extension type validation in `validation.ts`:
  * the bundle manifest declares the bundle (a directory containing artifacts);
  * the existing schemas validate individual artifact bodies inside the bundle.
  *
  * @implements #1044
- * @architecture .aiwg/architecture/design-manifest-schema.md
+ * @architecture docs/project-local/manifest-reference.md
  */
 
 import { z } from 'zod';
@@ -77,6 +77,7 @@ const bundleNamePattern = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 // ============================================
 
 const ArtifactListsSchema = z.object({
+  flows: z.array(z.string()).max(200).optional(),
   agents: z.array(z.string()).max(200).optional(),
   skills: z.array(z.string()).max(500).optional(),
   rules: z.array(z.string()).max(200).optional(),
@@ -89,6 +90,7 @@ const ArtifactListsSchema = z.object({
 });
 
 const EntryPathsSchema = z.strictObject({
+  flows: safeRelativePath.optional(),
   agents: safeRelativePath.optional(),
   skills: safeRelativePath.optional(),
   rules: safeRelativePath.optional(),
@@ -175,7 +177,8 @@ export const ProviderConfigSchema = z.strictObject({
     'omp',
     'pi',
     'warp',
-    'windsurf',
+    'devin',
+    'windsurf', // Deprecated extends alias for existing provider bundles.
   ]),
   displayName: z.string().min(1).max(128).optional(),
   aliases: z.array(z.string().min(1).max(64)).max(20).optional(),
@@ -265,6 +268,29 @@ export const CliCommandsSchema = z.strictObject({
 // Top-level BundleManifestSchema
 // ============================================
 
+/** Pinned, inert third-party skill sources; renames map upstream names to local names. */
+const upstreamSkillName = z.string().max(64).regex(bundleNamePattern);
+export const BundleUpstreamSchema = z.strictObject({
+  repo: z.string().min(1).max(2048).refine(value => {
+    if (/[\u0000-\u001f\u007f]/.test(value) || value.startsWith('-')) return false;
+    try {
+      const locator = new URL(value);
+      return !locator.username && !locator.password && !locator.search && !locator.hash;
+    } catch { return !value.includes('::'); }
+  }, 'must be a credential-free repository locator'),
+  commit: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/, 'must be a full Git commit id'),
+  license: z.string().min(1).max(128),
+  skills: z.array(upstreamSkillName).min(1).max(500),
+  renames: z.record(upstreamSkillName, upstreamSkillName),
+}).refine(value => {
+  const names = value.skills.map(name => value.renames[name] ?? name);
+  return new Set(value.skills).size === value.skills.length
+    && new Set(names).size === names.length
+    && Object.keys(value.renames).every(name => value.skills.includes(name));
+}, 'skills and renamed names must be unique; rename keys must be upstream skills');
+
+export type BundleUpstream = z.infer<typeof BundleUpstreamSchema>;
+
 export const BundleManifestSchema = z.strictObject({
   // Required core fields
   id: z.string()
@@ -284,6 +310,14 @@ export const BundleManifestSchema = z.strictObject({
   author: z.string().max(128).optional(),
   license: z.string().max(64).optional(),
   repository: url().max(512).optional(),
+  upstream: z.array(BundleUpstreamSchema).max(50).optional(),
+
+  // Addon inventory/flags use the same top-level shape as validate-addon and
+  // upstream manifests. Nested *Config declarations remain supported.
+  ...ArtifactListsSchema.shape,
+  core: z.boolean().optional(),
+  autoInstall: z.boolean().optional(),
+  devOnly: z.boolean().optional(),
 
   // Type-discriminated nested config (exactly one matches `type`)
   addonConfig: AddonConfigSchema.optional(),
@@ -338,6 +372,8 @@ export type BundleManifest = z.infer<typeof BundleManifestSchema>;
 // ============================================
 
 export interface ManifestValidationError {
+  /** Readable bundle identity retained even when other manifest fields fail. */
+  bundleId?: string;
   /** Filesystem path of the manifest.json */
   path: string;
   /** Dot-path within the manifest (e.g., "addonConfig.entry.skills") */
@@ -350,6 +386,20 @@ export interface ManifestValidationError {
   hint?: string;
   /** error severity */
   severity: 'error' | 'warning';
+}
+
+/** Format a field diagnostic consistently with `aiwg list --project-local`. */
+export function formatManifestValidationError(error: ManifestValidationError): string {
+  return `${error.field}: expected ${error.expected}, got ${error.actual}`
+    + (error.hint ? `; hint: ${error.hint}` : '');
+}
+
+function stringifyManifestValue(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
+  }
 }
 
 /**
@@ -382,14 +432,15 @@ export function zodErrorToValidationErrors(
       const keys = issue.keys.map((key) => `"${String(key)}"`).join(', ');
       actual = `unknown key(s): ${keys}`;
     }
-    if (issue.code === 'invalid_type' && hasInput) {
+    if ((issue.code === 'invalid_type' || issue.code === 'invalid_value') && hasInput) {
       let value: unknown = input;
       for (const segment of issue.path) {
         value = value !== null && typeof value === 'object' && Object.hasOwn(value, segment)
           ? (value as Record<PropertyKey, unknown>)[segment] : undefined;
       }
-      // Emit only the former type classification, never rejected values.
-      actual = value === null ? 'null' : Array.isArray(value) ? 'array'
+      // Enum diagnostics need the rejected value; type errors retain their classification.
+      actual = issue.code === 'invalid_value' ? stringifyManifestValue(value)
+        : value === null ? 'null' : Array.isArray(value) ? 'array'
         : typeof value === 'number' && Number.isNaN(value) ? 'nan'
         : (issue.expected as string) === 'int' && typeof value === 'number' ? 'float'
         : typeof value;
@@ -397,7 +448,9 @@ export function zodErrorToValidationErrors(
     return {
       path: manifestPath,
       field: issue.path.join('.') || '(root)',
-      expected: issue.message,
+      expected: issue.code === 'invalid_value' && Array.isArray(issue.values)
+        ? `one of ${issue.values.map(stringifyManifestValue).join('|')}`
+        : issue.message,
       actual,
       severity: 'error',
     };
