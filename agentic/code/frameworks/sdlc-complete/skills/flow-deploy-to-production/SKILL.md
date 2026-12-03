@@ -697,7 +697,7 @@ regression_detected:
 2. **Run Smoke Tests on Green**:
    ```
    Task(
-       subagent_type="qa-engineer",
+       subagent_type="test-engineer",
        description="Execute smoke tests on green environment",
        prompt="""
        Read smoke test plan: agentic/code/frameworks/sdlc-complete/templates/test/test-suite-card.md
@@ -961,7 +961,7 @@ regression_detected:
 
    # Agent 2: Smoke Tests (Production)
    Task(
-       subagent_type="qa-engineer",
+       subagent_type="test-engineer",
        description="Execute smoke tests against production",
        prompt="""
        Run smoke tests against production environment post-deployment
@@ -1228,7 +1228,7 @@ regression_detected:
 4. **Declare Incident and Initiate RCA**:
    ```
    Task(
-       subagent_type="incident-commander",
+       subagent_type="incident-responder",
        description="Declare incident and start root cause analysis",
        prompt="""
        Deployment failed, rollback executed

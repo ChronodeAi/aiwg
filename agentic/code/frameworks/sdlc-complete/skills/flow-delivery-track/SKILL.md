@@ -686,7 +686,7 @@ Progress: {completed}/{total} tasks complete
 
    # Runbook Updates
    Task(
-       subagent_type="operations-manager",
+       subagent_type="reliability-engineer",
        description="Update operational runbooks",
        prompt="""
        Review iteration {N} for operational changes:

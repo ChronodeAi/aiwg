@@ -443,7 +443,7 @@ Based on your answers, I'll adjust:
 
    # Operational Readiness
    Task(
-       subagent_type="operations-manager",
+       subagent_type="reliability-engineer",
        description="Validate operational readiness",
        prompt="""
        Check operational readiness criteria:

@@ -408,7 +408,7 @@ Based on your answers, I'll adjust:
 
    # Agent 3: Human Resources Coordinator
    Task(
-       subagent_type="human-resources-coordinator",
+       subagent_type="project-manager",
        description="Create team onboarding guide",
        prompt="""
        Create comprehensive onboarding guide for new team members:

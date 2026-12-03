@@ -296,7 +296,7 @@ Based on your answers, I'll adjust:
 
    # Agent 4: Business Analyst (Business Risks)
    Task(
-       subagent_type="business-analyst",
+       subagent_type="business-process-analyst",
        description="Identify business and organizational risks",
        prompt="""
        Read project intake: .aiwg/intake/project-intake.md
@@ -326,7 +326,7 @@ Based on your answers, I'll adjust:
 4. **Synthesize Workshop Results**:
    ```
    Task(
-       subagent_type="risk-manager",
+       subagent_type="project-manager",
        description="Synthesize risk identification workshop results",
        prompt="""
        Read all risk identification inputs:
@@ -382,7 +382,7 @@ Based on your answers, I'll adjust:
 1. **Launch Risk Assessment Agent**:
    ```
    Task(
-       subagent_type="risk-manager",
+       subagent_type="project-manager",
        description="Assess and score identified risks",
        prompt="""
        Read workshop results: .aiwg/risks/risk-workshop-{date}.md
@@ -453,7 +453,7 @@ Based on your answers, I'll adjust:
 1. **Launch Risk List Update Agent**:
    ```
    Task(
-       subagent_type="risk-manager",
+       subagent_type="project-manager",
        description="Update master risk list with assessment results",
        prompt="""
        Read current risk list: .aiwg/risks/risk-list.md
@@ -629,7 +629,7 @@ Based on your answers, I'll adjust:
 3. **Synthesize Spike Execution Summary**:
    ```
    Task(
-       subagent_type="risk-manager",
+       subagent_type="project-manager",
        description="Synthesize spike/POC results",
        prompt="""
        Read all spike/POC results:
@@ -683,7 +683,7 @@ Based on your answers, I'll adjust:
 1. **Launch Risk Retirement Validation Agent**:
    ```
    Task(
-       subagent_type="risk-manager",
+       subagent_type="project-manager",
        description="Validate risk retirements with evidence",
        prompt="""
        Read updated risk list: .aiwg/risks/risk-list.md

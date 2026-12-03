@@ -205,7 +205,7 @@ Task(
 
 # Parallel Specialized Reviewers
 Task(
-    subagent_type="business-analyst",
+    subagent_type="business-process-analyst",
     description="Validate business readiness for LOM",
     prompt="""
     Review business artifacts:
@@ -492,7 +492,7 @@ Task(
 )
 
 Task(
-    subagent_type="support-engineer",
+    subagent_type="support-lead",
     description="Validate support readiness",
     prompt="""
     Review support preparedness:

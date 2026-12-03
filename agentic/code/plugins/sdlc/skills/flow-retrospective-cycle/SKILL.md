@@ -202,7 +202,7 @@ Based on your answers, I'll:
    ```
    # Agent 1: Metrics Analyst
    Task(
-       subagent_type="scrum-master",
+       subagent_type="metrics-analyst",
        description="Collect iteration metrics for retrospective",
        prompt="""
        Gather metrics for retrospective preparation:
@@ -234,7 +234,7 @@ Based on your answers, I'll:
 
    # Agent 2: Feedback Collector
    Task(
-       subagent_type="agile-coach",
+       subagent_type="project-manager",
        description="Design pre-retrospective survey",
        prompt="""
        Create anonymous feedback survey for team members:
@@ -260,7 +260,7 @@ Based on your answers, I'll:
 
    # Agent 3: Pattern Analyzer
    Task(
-       subagent_type="retrospective-analyzer",
+       subagent_type="metrics-analyst",
        description="Identify patterns from previous retrospectives",
        prompt="""
        Read previous retrospectives: .aiwg/reports/retrospectives/*.md
@@ -287,7 +287,7 @@ Based on your answers, I'll:
 3. **Prepare Retrospective Agenda**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Create retrospective agenda",
        prompt="""
        Read preparation artifacts:
@@ -347,7 +347,7 @@ Based on your answers, I'll:
 1. **Set the Stage**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Initialize retrospective session",
        prompt="""
        Create retrospective session opening:
@@ -378,7 +378,7 @@ Based on your answers, I'll:
    ```
    # Example: Start/Stop/Continue Format
    Task(
-       subagent_type="agile-coach",
+       subagent_type="project-manager",
        description="Facilitate Start/Stop/Continue retrospective",
        prompt="""
        Read metrics and patterns:
@@ -416,7 +416,7 @@ Based on your answers, I'll:
 3. **Generate Insights and Root Causes**:
    ```
    Task(
-       subagent_type="retrospective-analyzer",
+       subagent_type="metrics-analyst",
        description="Analyze feedback and identify root causes",
        prompt="""
        Read retrospective feedback:
@@ -469,7 +469,7 @@ Based on your answers, I'll:
 1. **Prioritize Improvements**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Prioritize retrospective improvements",
        prompt="""
        Read insights: .aiwg/working/retrospective/insights-and-root-causes.md
@@ -537,7 +537,7 @@ Based on your answers, I'll:
 3. **Link to Work Management**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Create work items for action items",
        prompt="""
        Read action items: .aiwg/working/retrospective/action-items.md
@@ -587,7 +587,7 @@ Based on your answers, I'll:
 1. **Generate Retrospective Report**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Create retrospective summary report",
        prompt="""
        Read all retrospective artifacts:
@@ -724,7 +724,7 @@ Based on your answers, I'll:
 1. **Setup Progress Tracking**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Create action item progress tracking",
        prompt="""
        Read action items: .aiwg/reports/retrospectives/action-tracker.md
@@ -757,7 +757,7 @@ Based on your answers, I'll:
 2. **Define Success Metrics**:
    ```
    Task(
-       subagent_type="retrospective-analyzer",
+       subagent_type="metrics-analyst",
        description="Define improvement effectiveness metrics",
        prompt="""
        Read action items: .aiwg/working/retrospective/action-items.md

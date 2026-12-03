@@ -275,7 +275,7 @@ Based on your answers, I'll adjust:
 
    # Agent 2: Senior Developer - Technical Feasibility
    Task(
-       subagent_type="senior-developer",
+       subagent_type="software-implementer",
        description="Evaluate technical feasibility",
        prompt="""
        Review architecture options: .aiwg/working/architecture-evolution/architecture-options.md
@@ -419,7 +419,7 @@ Task(
 
    # Agent 2: Data Architect - Data Changes
    Task(
-       subagent_type="data-architect",
+       subagent_type="database-optimizer",
        description="Identify data model changes",
        prompt="""
        Analyze data architecture changes.

@@ -210,7 +210,7 @@ Based on your answers, I'll adjust:
    ```
    # Product Owner perspective
    Task(
-       subagent_type="product-owner",
+       subagent_type="product-strategist",
        description="Provide business priorities and acceptance criteria",
        prompt="""
        Review iteration requirements and provide:
@@ -225,7 +225,7 @@ Based on your answers, I'll adjust:
 
    # Architecture perspective
    Task(
-       subagent_type="software-architect",
+       subagent_type="architecture-designer",
        description="Validate technical feasibility",
        prompt="""
        Review refined requirements and assess:
@@ -375,7 +375,7 @@ Based on your answers, I'll adjust:
 
    # Architecture Impact
    Task(
-       subagent_type="software-architect",
+       subagent_type="architecture-designer",
        description="Analyze architecture impact",
        prompt="""
        For change request {CR-ID}:
@@ -508,7 +508,7 @@ Based on your answers, I'll adjust:
    )
 
    Task(
-       subagent_type="product-owner",
+       subagent_type="product-strategist",
        description="Provide business perspective",
        prompt="""
        Review change requests from business value perspective.
@@ -517,7 +517,7 @@ Based on your answers, I'll adjust:
    )
 
    Task(
-       subagent_type="software-architect",
+       subagent_type="architecture-designer",
        description="Provide technical perspective",
        prompt="""
        Review change requests for technical feasibility and architectural integrity.

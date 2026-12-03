@@ -278,7 +278,8 @@
         "context-librarian",
         "traceability-manager",
         "toolsmith",
-        "support-lead"
+        "support-lead",
+        "training-coordinator"
       ],
       "defaultRole": "efficiency",
       "minimumTier": "economy",

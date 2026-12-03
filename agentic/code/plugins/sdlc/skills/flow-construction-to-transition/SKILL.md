@@ -467,7 +467,7 @@ Based on your answers, I'll adjust:
 1. **Prepare Training Materials**:
    ```
    Task(
-       subagent_type="training-lead",
+       subagent_type="training-coordinator",
        description="Prepare and validate training materials",
        prompt="""
        Create/validate training materials:
@@ -488,7 +488,7 @@ Based on your answers, I'll adjust:
 2. **Deliver Training**:
    ```
    Task(
-       subagent_type="training-lead",
+       subagent_type="training-coordinator",
        description="Coordinate user training delivery",
        prompt="""
        Plan and track training delivery:
@@ -533,7 +533,7 @@ Based on your answers, I'll adjust:
 4. **Generate Training and Acceptance Report**:
    ```
    Task(
-       subagent_type="product-owner",
+       subagent_type="product-strategist",
        description="Create User Training and Acceptance Report",
        prompt="""
        Synthesize training and UAT results:
@@ -591,7 +591,7 @@ Based on your answers, I'll adjust:
 2. **Operations Team Training**:
    ```
    Task(
-       subagent_type="operations-lead",
+       subagent_type="reliability-engineer",
        description="Train and validate operations team readiness",
        prompt="""
        Train operations team on:

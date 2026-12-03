@@ -314,7 +314,7 @@ Based on your answers, I'll adjust:
 2. **Synthesize Delivery Kickoff**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Finalize Delivery track kickoff",
        prompt="""
        Read all Delivery planning artifacts:
@@ -413,7 +413,7 @@ When the install registry lists `ux` or `ux-complete`, the Product Designer offe
 2. **Synthesize Discovery Plan**:
    ```
    Task(
-       subagent_type="iteration-coordinator",
+       subagent_type="project-manager",
        description="Create Discovery track plan",
        prompt="""
        Read all Discovery planning artifacts:
@@ -577,7 +577,7 @@ When the install registry lists `ux` or `ux-complete`, the Product Designer offe
 2. **Create Handoff Package**:
    ```
    Task(
-       subagent_type="iteration-coordinator",
+       subagent_type="project-manager",
        description="Package Discovery items for handoff",
        prompt="""
        Create handoff package for iteration {N+1}:
@@ -600,7 +600,7 @@ When the install registry lists `ux` or `ux-complete`, the Product Designer offe
 3. **Conduct Handoff Meeting** (simulated):
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Document handoff meeting outcomes",
        prompt="""
        Simulate Discovery→Delivery handoff meeting:
@@ -696,7 +696,7 @@ When the install registry lists `ux` or `ux-complete`, the Product Designer offe
 3. **Conduct Retrospective**:
    ```
    Task(
-       subagent_type="retrospective-analyzer",
+       subagent_type="metrics-analyst",
        description="Facilitate iteration retrospective",
        prompt="""
        Analyze iteration {N} for improvements:

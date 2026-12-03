@@ -322,7 +322,7 @@ Based on your answers, I'll adjust:
 2. **Create Meeting Template**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Create reusable meeting notes template",
        prompt="""
        Create meeting notes template for recurring syncs:
@@ -393,7 +393,7 @@ Based on your answers, I'll adjust:
 
    # Agent 2: Agile Coach - Escalation Matrix
    Task(
-       subagent_type="agile-coach",
+       subagent_type="project-manager",
        description="Define escalation paths",
        prompt="""
        Create escalation matrix:
@@ -429,7 +429,7 @@ Based on your answers, I'll adjust:
 2. **Create Blocker Resolution Process**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Document blocker resolution workflow",
        prompt="""
        Define end-to-end blocker resolution process:
@@ -573,7 +573,7 @@ Based on your answers, I'll adjust:
 1. **Setup Knowledge Sharing Framework**:
    ```
    Task(
-       subagent_type="technical-lead",
+       subagent_type="architecture-designer",
        description="Create knowledge sharing structure",
        prompt="""
        Design knowledge sharing framework:
@@ -616,7 +616,7 @@ Based on your answers, I'll adjust:
 2. **Create Initial Demo Schedule**:
    ```
    Task(
-       subagent_type="program-manager",
+       subagent_type="project-manager",
        description="Schedule first cross-team demo",
        prompt="""
        Plan first cross-team demo:

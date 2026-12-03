@@ -411,7 +411,7 @@ Based on your answers, I'll adjust:
 3. **Synthesize Requirements Matrix**:
    ```
    Task(
-       subagent_type="compliance-auditor",
+       subagent_type="compliance-checker",
        description="Create unified compliance requirements matrix",
        prompt="""
        Read framework-specific requirements matrix
@@ -454,7 +454,7 @@ Based on your answers, I'll adjust:
 1. **Generate Evidence Collection Checklist**:
    ```
    Task(
-       subagent_type="compliance-auditor",
+       subagent_type="compliance-checker",
        description="Create evidence collection checklist",
        prompt="""
        Read requirements matrix: .aiwg/compliance/requirements-matrix-{framework}.md
@@ -612,7 +612,7 @@ Based on your answers, I'll adjust:
 3. **Validate Evidence Quality**:
    ```
    Task(
-       subagent_type="compliance-auditor",
+       subagent_type="compliance-checker",
        description="Validate evidence completeness and quality",
        prompt="""
        Review all collected evidence
@@ -658,7 +658,7 @@ Based on your answers, I'll adjust:
 1. **Launch Gap Analysis Agents** (parallel by severity):
    ```
    Task(
-       subagent_type="compliance-auditor",
+       subagent_type="compliance-checker",
        description="Identify compliance gaps",
        prompt="""
        Read:
@@ -814,7 +814,7 @@ Based on your answers, I'll adjust:
 
    # High Priority Gaps
    Task(
-       subagent_type="compliance-specialist",
+       subagent_type="compliance-checker",
        description="Create high-priority gap remediation plans",
        prompt="""
        Similar structure for high-priority gaps
@@ -919,7 +919,7 @@ Based on your answers, I'll adjust:
 2. **Execute Control Tests** (parallel by control domain):
    ```
    Task(
-       subagent_type="security-tester",
+       subagent_type="security-auditor",
        description="Test technical controls",
        prompt="""
        Execute technical control tests:
@@ -956,7 +956,7 @@ Based on your answers, I'll adjust:
    )
 
    Task(
-       subagent_type="compliance-auditor",
+       subagent_type="compliance-checker",
        description="Test administrative controls",
        prompt="""
        Test administrative controls through:
@@ -975,7 +975,7 @@ Based on your answers, I'll adjust:
 3. **Consolidate Test Results**:
    ```
    Task(
-       subagent_type="compliance-auditor",
+       subagent_type="compliance-checker",
        description="Consolidate control testing results",
        prompt="""
        Read all test results
@@ -1015,7 +1015,7 @@ Based on your answers, I'll adjust:
 1. **Generate Executive Compliance Report**:
    ```
    Task(
-       subagent_type="compliance-auditor",
+       subagent_type="compliance-checker",
        description="Generate comprehensive compliance report",
        prompt="""
        Read all compliance artifacts:

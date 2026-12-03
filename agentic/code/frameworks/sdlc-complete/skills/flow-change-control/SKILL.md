@@ -311,7 +311,7 @@ Based on your answers, I'll adjust:
 
    # Agent 4: Risk Impact
    Task(
-       subagent_type="risk-manager",
+       subagent_type="project-manager",
        description="Assess risk impact",
        prompt="""
        Analyze change request: .aiwg/decisions/change-requests/CR-{id}.md
@@ -342,7 +342,7 @@ Based on your answers, I'll adjust:
 3. **Synthesize Impact Assessment**:
    ```
    Task(
-       subagent_type="change-analyst",
+       subagent_type="system-analyst",
        description="Synthesize comprehensive impact assessment",
        prompt="""
        Read all impact analyses:
@@ -430,7 +430,7 @@ Overall Impact: MEDIUM | Recommendation: APPROVE
    # For each CCB member, launch review:
 
    Task(
-       subagent_type="executive-sponsor",
+       subagent_type="executive-orchestrator",
        description="CCB review: Business and budget perspective",
        prompt="""
        Review change request and impact assessment:
@@ -451,7 +451,7 @@ Overall Impact: MEDIUM | Recommendation: APPROVE
    )
 
    Task(
-       subagent_type="product-owner",
+       subagent_type="product-strategist",
        description="CCB review: Product and scope perspective",
        prompt="""
        Review change request and impact assessment
@@ -494,7 +494,7 @@ Overall Impact: MEDIUM | Recommendation: APPROVE
 3. **Synthesize CCB Decision**:
    ```
    Task(
-       subagent_type="ccb-coordinator",
+       subagent_type="configuration-manager",
        description="Document CCB decision",
        prompt="""
        Read all CCB reviews from .aiwg/working/ccb-reviews/*-{id}.md
@@ -864,7 +864,7 @@ Conditions: Create ADR for API versioning strategy
 
 ```
 Task(
-    subagent_type="change-analyst",
+    subagent_type="system-analyst",
     description="Generate comprehensive change control report",
     prompt="""
     Synthesize all change control artifacts for CR-{id}:

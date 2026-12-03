@@ -172,7 +172,7 @@ Based on your answers, I'll adjust:
    ```
    # Agent 1: Knowledge Manager (lead)
    Task(
-       subagent_type="knowledge-manager",
+       subagent_type="training-coordinator",
        description="Assess knowledge domain and create transfer scope",
        prompt="""
        Create knowledge assessment for transfer:
@@ -334,7 +334,7 @@ Based on your answers, I'll adjust:
 
    # Agent 2: Subject Matter Expert (knowledge holder role)
    Task(
-       subagent_type="subject-matter-expert",
+       subagent_type="domain-expert",
        description="Identify and create missing documentation",
        prompt="""
        Acting as {from-member} (knowledge holder perspective)
@@ -462,7 +462,7 @@ Based on your answers, I'll adjust:
 3. **Synthesize Shadowing Learnings**:
    ```
    Task(
-       subagent_type="knowledge-manager",
+       subagent_type="training-coordinator",
        description="Synthesize shadowing phase learnings",
        prompt="""
        Read all shadowing session logs
@@ -514,7 +514,7 @@ Based on your answers, I'll adjust:
    ```
    # For each reverse shadowing session (4-8 total)
    Task(
-       subagent_type="learner",
+       subagent_type="software-implementer",
        description="Simulate reverse shadowing session {N}",
        prompt="""
        Reverse Shadowing Session {N}
@@ -640,7 +640,7 @@ Based on your answers, I'll adjust:
    ```
    # For each validation scenario
    Task(
-       subagent_type="learner",
+       subagent_type="software-implementer",
        description="Execute validation scenario {N}",
        prompt="""
        As {to-member}, complete validation scenario {N}
@@ -675,7 +675,7 @@ Based on your answers, I'll adjust:
 
    # Parallel evaluation by holder
    Task(
-       subagent_type="subject-matter-expert",
+       subagent_type="domain-expert",
        description="Evaluate validation scenarios",
        prompt="""
        As {from-member}, evaluate {to-member}'s performance
@@ -814,7 +814,7 @@ Based on your answers, I'll adjust:
 3. **Generate Final Report**:
    ```
    Task(
-       subagent_type="knowledge-manager",
+       subagent_type="training-coordinator",
        description="Generate knowledge transfer completion report",
        prompt="""
        Create comprehensive transfer report including:
