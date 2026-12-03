@@ -60,7 +60,9 @@ export function frameworkSourceDigest(root: string, cache = true): string {
   if (activation) add(activation, activationKey);
   const sources = Object.keys(files).sort().map(file => [file, files[file].checksum]);
   const digest = `sha256:${sha256(JSON.stringify({ revision: REVISION, extractor: INDEX_EXTRACTOR_VERSION, config, sources }))}`;
-  if (cache) {
+  // A dry run (`--dry-run`, read-only reports) may read the receipt but never
+  // writes it: the receipt lives under the user's data directory.
+  if (cache && process.env.AIWG_CLI_DRY_RUN !== '1') {
     const text = JSON.stringify({ version: REVISION, files });
     if (text !== JSON.stringify(previous)) {
       fs.mkdirSync(path.dirname(receiptPath), { recursive: true });

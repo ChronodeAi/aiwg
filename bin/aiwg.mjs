@@ -269,8 +269,11 @@ maybeWarnUnbuiltDist();
 // installation/channel state before the command context exists.
 function isReadOnlyReport(args) {
   // Scaffolding validates its own writes; startup must leave rejected requests untouched.
+  // Printing a command's help reads nothing and must write nothing, including
+  // the installation record (`aiwg use --help` on a fresh HOME).
   return ['new', '-new', '--new'].includes(args[0])
-    || (args[0] === 'memory' && (['audit', 'cost', 'recommend', 'plan', 'verify'].includes(args[1]) || args.includes('--preview') || args.includes('--help') || args.includes('-h')))
+    || args.includes('--help') || args.includes('-h')
+    || (args[0] === 'memory' && (['audit', 'cost', 'recommend', 'plan', 'verify'].includes(args[1]) || args.includes('--preview')))
     || (['marketplace', 'market'].includes(args[0]) && args[1] === 'search' && args.includes('--plugins'))
     || (args[0] === 'help' && args[1] === 'memory')
     || (args[0] === 'rules' && ['inventory', 'list'].includes(args[1]))
@@ -417,7 +420,7 @@ const invocationId = ensureInvocationId();
  */
 async function resolveRouterPath() {
   const { loadConfig, resolveEffectiveInstallationRoot } = await import('../dist/src/channel/manager.mjs');
-  const config = await loadConfig({ createIfMissing: !process.argv.slice(2).includes('--dry-run') });
+  const config = await loadConfig({ createIfMissing: !process.argv.slice(2).includes('--dry-run') && !readOnlyReport });
   const effectiveRoot = resolveEffectiveInstallationRoot(packageRoot, config);
   if (effectiveRoot !== packageRoot) {
     const devRouter = path.join(effectiveRoot, 'dist', 'src', 'cli', 'router.js');

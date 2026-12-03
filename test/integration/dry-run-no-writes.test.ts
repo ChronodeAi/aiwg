@@ -76,4 +76,23 @@ describe('dry runs write nothing', () => {
     expect(snapshot(home)).toEqual(homeBefore);
     expect(snapshot(project)).toEqual(projectBefore);
   });
+
+  it('aiwg use --dry-run leaves HOME and the project unchanged', () => {
+    const homeBefore = snapshot(home);
+    const projectBefore = snapshot(project);
+    const result = cli(['use', 'sdlc', '--provider', 'omp', '--dry-run', '--yes']);
+    expect(result.status, result.stderr).toBe(0);
+    expect(existsSync(join(home, '.aiwg/installation.json'))).toBe(false);
+    expect(snapshot(home)).toEqual(homeBefore);
+    expect(snapshot(project)).toEqual(projectBefore);
+  }, 300000);
+
+  it('aiwg use --help writes no installation record', () => {
+    for (const flag of ['--help', '-h']) {
+      const result = cli(['use', flag]);
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('aiwg use');
+    }
+    expect(snapshot(home)).toEqual({});
+  });
 });
