@@ -1,5 +1,14 @@
 # Grok Build CLI 1.0.50 — preserved evidence extracts (#2906)
 
+Current headless update (#2577, 2026-11-09): supplied 1.0.77 captures accept
+`--no-auto-update`, so the bounded headless transport restores that switch.
+It now also parses `streaming-messages-json` separately from `streaming-json`.
+The [sanitized excerpts](../../test/fixtures/providers/grok-build/headless-1.0.77/README.md)
+and [replay tests](../../test/unit/providers/grok-build-headless.test.ts) cover
+the observed successful stream and cancelled JSON/message results. See the
+[claim dispositions](grok-build-native-agents.md) for limits. Historical 1.0.50
+flag observations below do not override this later captured invocation.
+
 This file preserves the exact documentation extracts the `grok-build`
 direct-shell profile's safety claims rely on, so they are independently
 checkable rather than taken on an agent's paraphrase.
@@ -263,3 +272,20 @@ and: `3. XAI_API_KEY -- fallback when no session token is active.`
 named in the registry's `envAllowlist` (`["XAI_API_KEY", "HOME"]`); only
 the variable *name* is allowlisted for pass-through, never a value
 rendered into argv or logs.
+
+
+## Supplied 1.0.77 capture update (2026-11-09)
+
+The [Linux capture review](grok-build-evidence/2026-11-09.md) supersedes older
+flag assumptions for **1.0.77**: `--no-auto-update` is present in the captured
+headless command, alongside `--allow "Bash(aiwg *)"`, `--max-turns 6`, and the
+four `--output-format` values. No new CLI or model invocation was performed.
+
+The single-result key set includes `cwd` and `thought` as well as usage, cost,
+turn count and session/request metadata. Observed streaming types are `text`,
+`thought`, `tool_call`, `tool_call_update`, `available_commands`, `usage`, and
+`end`. The [structural snapshot](../../test/fixtures/providers/grok-build/capture-1.0.77/snapshot.json)
+backs an offline schema comparison; it does not substitute for full CLI help,
+config/InspectReport JSON schemas, ACP negotiation, or negative transport cases.
+The [drift procedure](grok-build-qualification.md#clischema-drift-check-and-proposed-scheduling)
+keeps those missing captures explicit and proposes operator-approved scheduling.

@@ -5,6 +5,7 @@ import { classifyUnreadableWorkerProcess, readProcCgroup } from './worker-invoca
 import { importImpl } from '../../_resolve-impl.mjs';
 const { WORKER_INVOCATION_MARKER } = await importImpl(import.meta.url, 'config/worker-invocation-marker.mjs');
 export { WORKER_INVOCATION_MARKER };
+const { workerAttributionEnvironment } = await importImpl(import.meta.url, 'config/worker-attribution.mjs');
 
 function startedBeforeWorker(fs, path, startTicks) {
   if (typeof startTicks !== 'string' || !/^\d+$/.test(startTicks)) return false;
@@ -23,14 +24,16 @@ function startedBeforeWorker(fs, path, startTicks) {
   finally { if (fd !== undefined) fs.closeSync(fd); }
 }
 
-export function buildWorkerInvocationEnvironment(envNames, invocationId, inherited = process.env) {
+export function buildWorkerInvocationEnvironment(envNames, invocationId, inherited = process.env, attribution) {
   if (typeof invocationId !== 'string' || !invocationId || invocationId.includes('\0')) {
     throw new Error('Worker environment requires a non-empty NUL-free invocation ID');
   }
-  const names = [...new Set([...envNames, WORKER_INVOCATION_MARKER])];
+  const markers = attribution ? workerAttributionEnvironment(invocationId, attribution.cwd, attribution.selected.group)
+    : { [WORKER_INVOCATION_MARKER]: invocationId };
+  const names = [...new Set([...envNames, ...Object.keys(markers)])];
   const env = Object.fromEntries(envNames.filter(name => inherited[name] !== undefined)
     .map(name => [name, inherited[name]]));
-  return { env: { ...env, [WORKER_INVOCATION_MARKER]: invocationId }, envNames: names };
+  return { env: { ...env, ...markers }, envNames: names };
 }
 
 export function scanWorkerInvocationProcesses({ invocationId, startTicks, uid = process.getuid?.(),
@@ -59,13 +62,15 @@ export function scanWorkerInvocationProcesses({ invocationId, startTicks, uid = 
   const present = () => ({ ...unknown('same-uid process still carries invocation marker (possible escaped descendant)'), markerPresent: true });
   const gone = error => ['ENOENT', 'ESRCH'].includes(error.code);
   let directory, uncertain = null;
+  // A time bound must never hide earlier unreadable-process or byte-bound evidence.
+  const timedOut = () => uncertain ?? { ...unknown('same-uid invocation-marker scan time bound reached'), timeBoundReached: true };
   try {
     directory = fs.opendirSync(procRoot);
     // Stream entries and cap per-process reads; neither a huge PID set nor
     // a large environment can turn this proof into an unbounded allocation.
     const buffer = Buffer.alloc(Math.min(65536, maxEnvironmentBytes + 1));
     for (let count = 0; ; count++) {
-      if (now() >= deadline) return unknown('same-uid invocation-marker scan time bound reached');
+      if (now() >= deadline) return timedOut();
       const entry = directory.readSync();
       if (!entry) return uncertain ?? { confirmed: true, missing: null };
       if (count >= maxEntries) return unknown('same-uid invocation-marker scan count bound reached');
@@ -79,7 +84,7 @@ export function scanWorkerInvocationProcesses({ invocationId, startTicks, uid = 
         let bytes = 0, tail = '';
         const decoder = new StringDecoder('utf8');
         for (;;) {
-          if (now() >= deadline) return unknown('same-uid invocation-marker scan time bound reached');
+          if (now() >= deadline) return timedOut();
           const size = fs.readSync(fd, buffer, 0, Math.min(buffer.length, maxEnvironmentBytes + 1 - bytes), null);
           if (!size) break;
           bytes += size;
@@ -96,12 +101,12 @@ export function scanWorkerInvocationProcesses({ invocationId, startTicks, uid = 
         // failures and unreadable/missing start times still cannot prove absence.
         if (gone(error)) continue;
         if (!sameUid) {
-          uncertain = unknown('unreadable same-uid process environment or ownership');
+          uncertain = { ...unknown('unreadable same-uid process environment or ownership'), retryable: true };
           continue;
         }
         if (!workerKnown) {
           if (!startedBeforeWorker(fs, path, startTicks)) {
-            uncertain = unknown('unreadable same-uid process environment or ownership');
+            uncertain = { ...unknown('unreadable same-uid process environment or ownership'), retryable: true };
           }
           continue;
         }
@@ -115,7 +120,7 @@ export function scanWorkerInvocationProcesses({ invocationId, startTicks, uid = 
           workerCgroup: resolvedWorkerCgroup, selfCgroup: resolvedSelfCgroup,
           now, deadline, ...(maxAncestryDepth === undefined ? {} : { maxDepth: maxAncestryDepth }) });
         if (verdict === 'possible-descendant') {
-          uncertain = unknown('unreadable same-uid process links to the worker (ancestry, session, group or cgroup)');
+          uncertain = { ...unknown('unreadable same-uid process links to the worker (ancestry, session, group or cgroup)'), retryable: true };
         }
       } finally { if (fd !== undefined) fs.closeSync(fd); }
     }

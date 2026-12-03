@@ -1,9 +1,11 @@
+import { workerQuotaExhaustion, type WorkerQuotaObservation } from './worker-quota-observations.mjs';
 import { hostResourceReport, type HostResourceReport } from '../config/host-resource-report.mjs';
 import type { HostResourceSample } from '../config/host-resource-runtime.mjs';
 import { workerReviewLineageDiagnostics } from './worker-review-lineage.js';
 // Resolves eligible worker tuples against current config, catalog and installation snapshots.
 import { isFlagshipModel, flagshipElected, normalizeModelTier } from './tiers.js';
 import { ownWorkerRoleGuidance } from './worker-selection-policy.js';
+import { exceedsWorkerAutoTier, rankWorkerChoices, workerSelectionTier } from './worker-tier-selection.js';
 import { resolveWorkerCeilings } from './worker-ceilings.js';
 import { mergeGroupWorkerPolicy } from '../config/worker-group-templates.js';
 import { WORKER_DISPATCH_ENABLE_COMMAND, WORKER_DISPATCH_READINESS_COMMAND } from './worker-dispatch-offer.js';
@@ -42,7 +44,7 @@ export interface WorkerResolutionBinding {
 
 export interface WorkerPlanSnapshot {
   config: AiwgConfig;
-  /** Fresh host sample supplied by the launch host; never request-controlled. */
+  /** Timestamped host sample supplied by the launch host; never request-controlled. */
   hostResources?: HostResourceSample;
   /** ConfigLoader.load(parallelism), including restriction origins and wrapper pins. */
   models: MergedModelConfig;
@@ -50,6 +52,7 @@ export interface WorkerPlanSnapshot {
   catalog: DynamicModelCatalog;
   registry: ProviderModelCapabilityRegistry;
   installations: Record<string, WorkerResolutionBinding>;
+  quotaObservations?: WorkerQuotaObservation[];
   /** Current trusted restrictions; these can only remove candidates. */
   constraints?: { revokedModels?: string[]; unavailableMembers?: string[]; maxParallel?: number; ceilings?: WorkerResolutionCeilings };
 }
@@ -166,10 +169,10 @@ export function resolveWorkerPlan(snapshot: WorkerPlanSnapshot, request: WorkerP
     policy: structuredClone(policy), origins: structuredClone(snapshot.models.workerPolicyOrigins),
     choice: null, capacity: 'conductor-guidance-only', ceilings: {},
   };
-  if (snapshot.hostResources) {
-    plan.resources = hostResourceReport({ config: snapshot.config, live: snapshot.hostResources });
-    plan.slots = plan.resources.slots;
-  }
+  const resourceInput = { config: snapshot.config, live: snapshot.hostResources ?? { supported: false, reason: 'host snapshot missing' },
+    now: () => Date.parse(request.now) };
+  plan.resources = hostResourceReport(resourceInput);
+  plan.slots = plan.resources.slots;
   const diagnostic = (code: WorkerPolicyDiagnostic['code'], pointer: string, message: string): WorkerPolicyDiagnostic => ({ code, pointer, message });
   const block = (code: WorkerPolicyDiagnostic['code'], pointer: string, message: string): void => {
     plan.diagnostics.push(diagnostic(code, pointer, message));
@@ -237,9 +240,10 @@ export function resolveWorkerPlan(snapshot: WorkerPlanSnapshot, request: WorkerP
   const guidance = role ? ownWorkerRoleGuidance(policy, role) : undefined;
   if (!role || !guidance) block('OG_CONFIG_REFERENCE', '/defaults/workerSelection/roleGuidance', 'Requested role has no guidance');
   if (request.member && !request.group) block('OG_CONFIG_REFERENCE', '/request/member', 'Group-local member pins require a group');
-  if (request.group && !guidance?.groups.includes(request.group)) block('OG_CONFIG_REFERENCE', '/request/group', 'Group is outside role guidance');
+  if (request.group && !guidance?.groups.includes(request.group)) block('OG_CONFIG_REFERENCE', '/request/group', `Group is outside role guidance. Edit models.json: add ${JSON.stringify(request.group)} to defaults.workerSelection.roleGuidance.${role}.groups.`);
   if ([request.maxParallel, snapshot.constraints?.maxParallel].some(value => value !== undefined && (!Number.isSafeInteger(value) || value < 0))) block('OG_CONFIG_REFERENCE', '/request/maxParallel', 'Capacity ceilings must be nonnegative integers');
   plan.diagnostics.push(...workerReviewLineageDiagnostics(request));
+  if (plan.diagnostics.some(diagnostic => diagnostic.code === 'OG_CONFIG_REFERENCE')) return plan;
   const candidateGroups = request.group ? [request.group] : guidance?.groups ?? [];
   const unqualifiedGroups = new Set(qualificationGaps.map(gapGroup));
   const qualifiedGroups = candidateGroups.filter(groupId => !unqualifiedGroups.has(groupId));
@@ -269,7 +273,7 @@ export function resolveWorkerPlan(snapshot: WorkerPlanSnapshot, request: WorkerP
     const transport = permissions.transport;
     if (request.transport === 'mcp' && permissions.launchMode === 'native-sandbox') {
       const reason = diagnostic('OG_POLICY_RELAXATION', `/parallelism/groups/${groupId}/execution/launchMode`,
-        'MCP worker-invoke does not support native-sandbox isolation. Use models resolve --transport shell and the shell launcher, or select a group with systemd-unit isolation.');
+        '--transport mcp selects an MCP-server worker, which native-sandbox groups do not support. Resolve with --transport shell, then launch with --launch-worker, or from a confined conductor with MCP worker-invoke transport "shell"; or select a group with systemd-unit isolation.');
       for (const member of group.members ?? []) plan.exclusions.push({ group: groupId, member: member.id, model: member.model, effort: null, diagnostics: [reason] });
       if (request.group === groupId) plan.diagnostics.push(reason);
       continue;
@@ -351,33 +355,39 @@ export function resolveWorkerPlan(snapshot: WorkerPlanSnapshot, request: WorkerP
           const flagship = normalizeModelTier(guidance.tier) === 'flagship' || isFlagshipModel(row.apiModelId);
           if (flagship && !flagshipElected(request.authority ?? {})) deny('OG_MODEL_UNAPPROVED', '/request/authority', 'Flagship models are user-elected only');
           const premium = ['premium', 'flagship', 'max-quality'].includes(guidance.tier) || observation.pricing.costClass === 'premium';
+          if (exceedsWorkerAutoTier(workerSelectionTier(guidance.tier, row.apiModelId, observation.pricing), policy, request.authority)) {
+            deny('OG_MODEL_UNAPPROVED', '/defaults/workerSelection/maxAutoTier', 'Candidate exceeds the automatic worker tier ceiling; pins and conductor choices do not grant user authority');
+          }
           // Worker candidates always invoke a model; deterministic/routine hints must not bypass premium authority.
           const authority = routeModelTier({ ...request.authority, deterministic: false, routine: false, requestedTier: flagship ? 'flagship' : undefined,
             defaultTier: guidance.tier === 'economy' ? 1 : 2, requestedPremium: premium || request.authority?.requestedPremium });
           if (authority.requiresConfirmation) deny('OG_MODEL_UNAPPROVED', '/request/authority', `${authority.rationale.join('; ')}; agents may pass --authorize-premium only after the human explicitly confirmed the premium escalation (escalation-discipline rule)`);
           const installation = parallelism.clis?.[member.cli];
           const admission = parallelism.admission;
+          const quota = workerQuotaExhaustion(snapshot.quotaObservations, installation?.quotaScope, now.getTime());
+          if (quota) deny('OG_HOST_CAPACITY', '/parallelism/admission/quotaCaps',
+            `Quota ${quota.quotaScope} is exhausted; reset ${quota.resetAt ?? 'unknown (provider supplied no reset time)'}`);
           const capEntries = [
             ['max_parallel_subagents', parallelism.max_parallel_subagents], ['group.maxParallel', group.maxParallel],
             ['admission.groupCaps', admission?.groupCaps?.[groupId]],
             ['admission.memberCaps', admission?.memberCaps?.[`${groupId}/${member.id}`]],
             ['admission.cliCaps', admission?.cliCaps?.[member.cli]], ['admission.modelCaps', admission?.modelCaps?.[key]],
-            ['admission.quotaCaps', installation && admission?.quotaCaps?.[installation.quotaScope]],
+            ['admission.quotaCaps', quota ? 0 : installation && admission?.quotaCaps?.[installation.quotaScope]],
           ] as const;
           const caps = [...capEntries.map(([, value]) => value), snapshot.constraints?.maxParallel, request.maxParallel]
             .filter((value): value is number => value !== undefined);
           // The shared report owns project/group caps; the remaining entries scope the tuple.
-          const resources = snapshot.hostResources && hostResourceReport({ config: snapshot.config, live: snapshot.hostResources, group: groupId,
+          const resources = hostResourceReport({ ...resourceInput, group: groupId,
             caps: [...capEntries.slice(3).map(([threshold, limit]) => ({ threshold, limit })),
               { threshold: 'constraints.maxParallel', limit: snapshot.constraints?.maxParallel, running: 0 },
               { threshold: 'request.maxParallel', limit: request.maxParallel, running: 0 }] });
           if (resources) {
             if (!plan.eligible.length) { plan.resources = resources; plan.slots = resources.slots; }
-            if (!resources.ok) deny('OG_ADAPTER_UNQUALIFIED', '/parallelism/admission/hostResources',
+            if (!resources.ok) deny(resources.failures.some(failure => failure.code === 'OG_HOST_ATTRIBUTION') ? 'OG_HOST_ATTRIBUTION' : 'OG_HOST_CAPACITY', '/parallelism/admission/hostResources',
               resources.failures.map(failure => `${failure.signal}: ${failure.reason}`).join('; '));
           }
           const effectiveMaxParallel = caps.length ? Math.min(...caps) : null;
-          if (effectiveMaxParallel === 0) deny('OG_ADAPTER_UNQUALIFIED', '/constraints/maxParallel', 'Current capacity ceiling is zero');
+          if (effectiveMaxParallel === 0) deny('OG_HOST_CAPACITY', '/constraints/maxParallel', 'Current capacity ceiling is zero');
           if (!reasons.some(reason => reason.blocking !== false)) plan.eligible.push({ ...tuple, cli: member.cli,
             inferenceProvider: row.llmProvider, modelKey: key, family: observation.family, identityEvidence: binding.identityEvidence,
             profile: binding.profile, transport,
@@ -389,6 +399,8 @@ export function resolveWorkerPlan(snapshot: WorkerPlanSnapshot, request: WorkerP
       }
     }
   }
+  rankWorkerChoices(plan.eligible, policy.strategy, tuple =>
+    findWorkerModelRow(snapshot.catalog.discovery?.instances?.[tuple.cli]?.models, tuple.model)!.worker!.pricing, guidance.tier);
   if (request.choice) {
     if (!request.choice.rationale.trim()) block('OG_CONFIG_REFERENCE', '/request/choice/rationale', 'Conductor choice requires a rationale');
     plan.selected = plan.eligible.find(tuple => matchesChoice(tuple, request.choice!)) ?? null;
@@ -400,11 +412,13 @@ export function resolveWorkerPlan(snapshot: WorkerPlanSnapshot, request: WorkerP
     plan.policy = groupPolicies.get(plan.selected.group);
     plan.status = 'eligible';
     plan.diagnostics.push(...plan.selected.diagnostics.filter(item => item.code === 'OG_SANDBOX_EXTERNAL'));
-    plan.choice = { source: request.choice ? 'conductor' : 'default', rationale: request.choice?.rationale ?? 'Role group order, member priority/declaration order, then qualified effort ladder',
+    plan.choice = { source: request.choice ? 'conductor' : 'default', rationale: request.choice?.rationale ?? (policy.strategy === undefined
+      ? 'Role group order, member priority/declaration order, then qualified effort ladder'
+      : `${policy.strategy} strategy; ties use role group order, member priority/declaration order, then qualified effort ladder`),
       ...(request.substitution && matchesChoice(plan.selected, request.substitution) ? { substitution: structuredClone(request.substitution) } : {}) };
   }
   if (!plan.selected && plan.resources?.slots === 0) {
-    block('OG_ADAPTER_UNQUALIFIED', '/parallelism/admission/hostResources',
+    block(plan.resources.failures.some(failure => failure.code === 'OG_HOST_ATTRIBUTION') ? 'OG_HOST_ATTRIBUTION' : 'OG_HOST_CAPACITY', '/parallelism/admission/hostResources',
       plan.resources.failures.map(failure => `${failure.signal}: ${failure.reason}`).join('; '));
   }
   plan.alternatives = plan.eligible.filter(tuple => tuple !== plan.selected);

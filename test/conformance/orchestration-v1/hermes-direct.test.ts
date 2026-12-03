@@ -1,3 +1,6 @@
+import { workerPromptBrief } from '../../../tools/ralph-external/lib/worker-prompt.mjs';
+import { shellCaptureBody } from '../../fixtures/shell-capture-command.js';
+import { workerMarkerNames, workerMarkerShell } from '../../fixtures/worker-attribution.js';
 import { copyWorkerAdapterRuntime } from '../../helpers/worker-adapter-runtime.mjs';
 /**
  * #2912 (B-OG-48) Hermes headless CLI worker profile: offline S1 profile work.
@@ -26,7 +29,8 @@ import { copyWorkerAdapterRuntime } from '../../helpers/worker-adapter-runtime.m
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, copyFile, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdtemp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { rm } from '../../helpers/worker-capture-cleanup.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -297,29 +301,29 @@ describe('T-OG-15 Hermes direct command contract', () => {
       '--provider', invocation.selected.inferenceProvider, '-m', MODEL, '--reasoning', invocation.selected.effort.value]);
     expect(JSON.stringify(invocation.argv)).not.toContain(MARKER);
     const quote = (value: string) => `'${value.replaceAll("'", "'\"'\"'")}'`;
-    expect(invocation.shellCommand).toBe(`cd ${quote(workdir)} && env -i AIWG_FAKE_WORKER_CONFIG="\${AIWG_FAKE_WORKER_CONFIG-}" ${invocation.argv.map(quote).join(' ')}`
-      + ` < ${quote(invocation.briefPath)} > ${quote(invocation.stdoutPath)} 2> ${quote(invocation.stderrPath)}`);
+    expect(shellCaptureBody(invocation)).toBe(`cd ${quote(workdir)} && env -i AIWG_FAKE_WORKER_CONFIG="\${AIWG_FAKE_WORKER_CONFIG-}" ${workerMarkerShell(invocation)} ${invocation.argv.map(quote).join(' ')}`
+      + ` < ${quote(`${invocation.finalPath}.worker-brief`)} > ${quote(invocation.stdoutPath)} 2> ${quote(invocation.stderrPath)}`);
     const { file, recordPath } = await fakeConfig(root, 'success');
     const result = await run('/bin/sh', ['-c', invocation.shellCommand!], { cwd: root,
       env: { PATH: process.env.PATH!, AIWG_FAKE_WORKER_CONFIG: file, HERMES_UNRELATED_SECRET: 'sk-synthetic-should-not-pass' } });
     expect(result.code, result.stderr).toBe(0);
     const record = JSON.parse(await readFile(recordPath, 'utf8'));
-    expect(record).toMatchObject({ query: payload, model: MODEL, provider: PROVIDER });
+    expect(record).toMatchObject({ query: workerPromptBrief(payload, invocation.finalPath!).toString(), model: MODEL, provider: PROVIDER });
     expect(record.query).toContain(MARKER);
     expect(record.argv).toEqual(invocation.argv.slice(2));
     expect(JSON.stringify(record.argv)).not.toContain(MARKER);
-    expect(record.envNames.filter((name: string) => !['PWD', 'SHLVL', '_'].includes(name))).toEqual(['AIWG_FAKE_WORKER_CONFIG']);
+    expect(record.envNames.filter((name: string) => !['PWD', 'SHLVL', '_'].includes(name))).toEqual(['AIWG_FAKE_WORKER_CONFIG', ...workerMarkerNames]);
     expect(existsSync(path.join(root, 'injected'))).toBe(false);
     const stdoutText = await readFile(invocation.stdoutPath, 'utf8');
     const final = owner.parseOutput(stdoutText);
     expect(final?.response).toContain('"status":"completed"');
     const claims = JSON.parse(stdoutText);
-    expect(claims).toMatchObject({ version: 1, status: 'completed', summary: `synthetic reply (${payload.length} chars)` });
+    expect(claims).toMatchObject({ version: 1, status: 'completed', summary: `synthetic reply (${workerPromptBrief(payload, invocation.finalPath!).toString().length} chars)` });
   });
 
   it('HD02b end to end through the real rendered command: a leading startup diagnostic on stdout still lets parseWorkerFinal accept the valid final beneath it; garbage preamble and diagnostic-only output still fail', async () => {
     const { plan, root } = await hermesPlan();
-    const invocation = plan.invocation!;
+    let invocation = plan.invocation!;
     const okRun = await fakeConfig(root, 'diagnostic-then-success');
     const okResult = await run('/bin/sh', ['-c', invocation.shellCommand!], { cwd: root, env: { PATH: process.env.PATH!, AIWG_FAKE_WORKER_CONFIG: okRun.file } });
     expect(okResult.code, okResult.stderr).toBe(0);
@@ -328,6 +332,7 @@ describe('T-OG-15 Hermes direct command contract', () => {
     await expect(owner.parseWorkerFinal(okStdout, { observation: { status: 'completed', termination: 'confirmed', transport: 'shell', exitCode: 0 } }))
       .resolves.toMatchObject({ status: 'completed' });
 
+    invocation = (await hermesPlan()).plan.invocation!;
     const garbageRun = await fakeConfig(root, 'diagnostic-garbage-preamble');
     const garbageResult = await run('/bin/sh', ['-c', invocation.shellCommand!], { cwd: root, env: { PATH: process.env.PATH!, AIWG_FAKE_WORKER_CONFIG: garbageRun.file } });
     expect(garbageResult.code, garbageResult.stderr).toBe(0);
@@ -335,6 +340,7 @@ describe('T-OG-15 Hermes direct command contract', () => {
     await expect(owner.parseWorkerFinal(garbageStdout, { observation: { status: 'completed', termination: 'confirmed', transport: 'shell', exitCode: 0 } }))
       .rejects.toThrow();
 
+    invocation = (await hermesPlan()).plan.invocation!;
     const onlyRun = await fakeConfig(root, 'diagnostic-only');
     const onlyResult = await run('/bin/sh', ['-c', invocation.shellCommand!], { cwd: root, env: { PATH: process.env.PATH!, AIWG_FAKE_WORKER_CONFIG: onlyRun.file } });
     expect(onlyResult.code, onlyResult.stderr).toBe(0);

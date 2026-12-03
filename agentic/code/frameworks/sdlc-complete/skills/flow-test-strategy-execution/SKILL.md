@@ -28,12 +28,16 @@ commandHint:
 > aiwg show skill <name> --body
 > ```
 >
-> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `steward`) are directly invokable as slash commands. See [skill-discovery rule](../../../addons/aiwg-utils/rules/skill-discovery.md).
+> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `aiwg-steward-routing` on Claude Code) are directly invokable as slash commands. See [skill-discovery rule](../../../addons/aiwg-utils/rules/skill-discovery.md).
 
 
 # Test Strategy Execution Flow
 
 **You are the Test Orchestrator** for comprehensive test strategy execution and quality validation.
+
+## Delegation
+
+Follow [Worker delegation](references/delegation.md) before every worker launch.
 
 ## Your Role
 
@@ -156,6 +160,8 @@ Based on your answers, I'll adjust:
 - Test execution logs (archived)
 - Performance metrics (if applicable)
 - Security scan results (if applicable)
+
+When the install registry lists `ux` or `ux-complete`, attach completed `06-verify.md` results (Blocking none) as test evidence on the execution report. Pending or blocked verification is a gap, not a pass. When those keys are absent, do not load UX studio records.
 
 ## Multi-Agent Orchestration Workflow
 
@@ -383,7 +389,7 @@ Task(
 1. **Launch E2E Test Execution**:
    ```
    Task(
-       subagent_type="qa-engineer",
+       subagent_type="test-engineer",
        description="Execute end-to-end tests",
        prompt="""
        Execute E2E test suites:
@@ -424,7 +430,7 @@ Task(
 2. **Launch UAT Validation** (if acceptance level):
    ```
    Task(
-       subagent_type="product-owner",
+       subagent_type="product-strategist",
        description="Validate acceptance criteria",
        prompt="""
        Read use case specifications
@@ -483,7 +489,7 @@ Task(
    ```
    # QA Lead for overall triage
    Task(
-       subagent_type="qa-lead",
+       subagent_type="test-architect",
        description="Triage all test failures",
        prompt="""
        Read all test failure reports
@@ -618,7 +624,7 @@ Task(
 2. **Generate Comprehensive Test Report**:
    ```
    Task(
-       subagent_type="test-manager",
+       subagent_type="test-documenter",
        description="Generate test execution report",
        prompt="""
        Synthesize all test results:

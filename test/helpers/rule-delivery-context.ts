@@ -5,12 +5,27 @@ import { expect } from 'vitest';
 import { parseRuleFrontmatter } from '../../src/rules/activation.mjs';
 import { projectOnDemandReferences } from '../../tools/agents/providers/rule-presentation.mjs';
 
+/** Keep the complete rule-loading contract while checking discovery comes first. */
+export function assertRuleStartupHook(startup: string, provider: string, index: string): void {
+  if (['codex', 'muse', 'antigravity'].includes(provider)) {
+    const hook = startup.split(`<!-- AIWG:rule-hook-${provider}:start -->`)[1]?.split('<!-- AIWG:rule-hook-')[0] || '';
+    expect(hook, `${provider}: discovery hook`).toContain(`${provider}: On every new directive, including subagent tasks, run`);
+    expect(hook).toContain('as the first information-gathering call, before tool-based context reads');
+    expect(hook).toContain('After discovery, read and follow');
+    expect(hook).toContain('read every listed kernel file and fetch matching full rules before governed work');
+    expect(hook).toContain(`read and follow \`${index}\``);
+    expect(hook.indexOf('aiwg discover')).toBeLessThan(hook.indexOf(index));
+  } else {
+    expect(startup).toContain(`${provider}: Before every task and subagent task, read and follow \`${index}\``);
+  }
+}
+
 export function readRuleDeliveryContext(report: { contributors: Array<{ path: string }>; pins?: Array<{ name: string }> }, provider: string): string {
   const files = report.contributors.map(file => file.path);
   const manifests = [...new Set(files.filter(file => /[/\\](?:rules|rule|instructions)[/\\]/.test(file))
     .map(file => path.dirname(file)).map(dir => path.join(dir, '.aiwg-manifest.json')))];
   const read = (file: string) => fs.readFileSync(file, 'utf8');
-  const native = ['claude', 'cursor', 'grok-build', 'windsurf', 'opencode'].includes(provider);
+  const native = ['claude', 'cursor', 'grok-build', 'devin', 'opencode'].includes(provider);
   for (const file of manifests.filter(file => fs.existsSync(file))) {
     const manifest = JSON.parse(read(file));
     if (!manifest.delivery) continue; // Nested behavior files share the parent receipt.
@@ -21,13 +36,12 @@ export function readRuleDeliveryContext(report: { contributors: Array<{ path: st
     const startup = startupFiles.map(read).join('\n');
     if (!['claude', 'cursor'].includes(provider)) {
       for (const file of startupFiles) {
-        expect(read(file), `${provider}: hook in ${file}`).toContain(`${provider}: Before every task and subagent task, read and follow`);
-        expect(read(file)).toContain(path.relative(projectRoot, entryPoint).replaceAll('\\', '/'));
+        assertRuleStartupHook(read(file), provider, path.relative(projectRoot, entryPoint).replaceAll('\\', '/'));
       }
     }
     const assertLoaded = (file: string) => {
       const data = parseRuleFrontmatter(read(file)).data as Record<string, unknown>;
-      if (provider === 'windsurf') expect(data.trigger, `${provider}: always-on ${file}`).toBe('always_on');
+      if (provider === 'devin') expect(data.trigger, `${provider}: always-on ${file}`).toBe('always_on');
       if (provider === 'cursor') expect(data.alwaysApply, `${provider}: alwaysApply ${file}`).toBe(true);
       if (provider === 'opencode') {
         const { instructions } = JSON.parse(read(path.join(projectRoot, 'opencode.json')));
@@ -43,9 +57,9 @@ export function readRuleDeliveryContext(report: { contributors: Array<{ path: st
       return { ...parsed.rule, content, body: parsed.body, file,
         name: parsed.data.name || path.basename(file, '.md') };
     });
-    const projected = projectOnDemandReferences(rules, ['claude', 'cursor', 'windsurf'].includes(provider));
+    const projected = projectOnDemandReferences(rules, ['claude', 'cursor', 'devin'].includes(provider));
     for (const rule of projected.filter((rule: any) => rule.activation === 'kernel' || report.pins?.some(pin => pin.name === rule.name))) {
-      const name = path.basename(rule.file) === 'BEHAVIOR.md' ? `${['grok-build', 'windsurf'].includes(provider) ? 'behavior-' : 'behaviors/'}${path.basename(path.dirname(rule.file))}` : path.basename(rule.file, '.md');
+      const name = path.basename(rule.file) === 'BEHAVIOR.md' ? `${['grok-build', 'devin'].includes(provider) ? 'behavior-' : 'behaviors/'}${path.basename(path.dirname(rule.file))}` : path.basename(rule.file, '.md');
       const dest = path.join(path.dirname(entryPoint), `${name}.${provider === 'cursor' ? 'mdc' : 'md'}`);
       expect(read(dest), `${provider}: complete ${name}`).toContain(rule.body.trim());
       const index = read(entryPoint);
@@ -68,7 +82,7 @@ export function assertStartupRuleDelivery(root: string, provider: string, startu
     expect(startup.split(`<!-- AIWG:${owner}:start -->`), `${provider}: one ${owner}`).toHaveLength(2);
     expect(startup.split(`<!-- AIWG:${owner}:end -->`), `${provider}: complete ${owner}`).toHaveLength(2);
   }
-  expect(startup).toContain(`${provider}: Before every task and subagent task, read and follow \`${rulesDir}/RULES-INDEX.md\``);
+  assertRuleStartupHook(startup, provider, `${rulesDir}/RULES-INDEX.md`);
   const contributors = Object.keys(manifest.managed).map(name => ({ path: path.join(directory, name) }));
   readRuleDeliveryContext({ contributors }, provider);
   return fs.readFileSync(path.join(directory, 'RULES-INDEX.md'), 'utf8');

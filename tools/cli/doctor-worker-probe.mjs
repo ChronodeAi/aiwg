@@ -36,6 +36,7 @@ export function toWorkerProbeRecord(finding) {
     inRange: finding.code === 'WORKER_DIRECT_READY' ? true : (version !== null ? false : null),
     ready: finding.code === 'WORKER_DIRECT_READY',
     reason: finding.code,
+    ...(finding.code === 'WORKER_DIRECT_READY' && finding.status === 'warn' ? { warning: finding.message } : {}),
   };
 }
 
@@ -45,7 +46,20 @@ export function toWorkerProbeRecord(finding) {
 // the binding-level fallback (no resolver snapshot is resolved here) — the
 // records only speak to installation readiness, so the snapshot would add
 // resolution cost without changing them.
+// With --cli, a group-scoped diagnostic blocks only when that group uses the requested CLI (#4293);
+// others stay listed as non-blocking. Static wiring diagnostics are unchanged.
+export function scopeDiagnosticsToCli(diagnostics, parallelism, cli) {
+  if (!cli) return diagnostics;
+  return diagnostics.map(row => {
+    const group = /^\/parallelism\/groups\/([^/]+)\//.exec(row.pointer ?? '')?.[1];
+    if (!group) return row;
+    const usesCli = (parallelism?.groups?.[group]?.members ?? []).some(member => member.cli === cli);
+    return usesCli ? row : { ...row, blocking: false };
+  });
+}
+
 export async function runWorkerProbe(projectDir, options, workerConfig) {
+  const probeStartedAt = Date.now();
   let exitCode = 0;
   const parallelism = workerConfig?.parallelism;
   if (options.cli) {
@@ -106,11 +120,27 @@ export async function runWorkerProbe(projectDir, options, workerConfig) {
       }
     }
   }
+  const { collectWorkerPolicyDiagnostics } = await import('./doctor-worker-policy.mjs');
+  payload.workerPolicyDiagnostics = scopeDiagnosticsToCli(
+    await collectWorkerPolicyDiagnostics(projectDir, workerConfig), parallelism, options.cli);
+  if (payload.workerPolicyDiagnostics.some(row => row.blocking !== false)) exitCode = 1;
+  if (workerDispatch && !options.dryRun) {
+    const { recordWorkerQuotaSuccess } = await importImpl(import.meta.url, 'models/worker-quota-observations.mjs');
+    const recovered = options.qualify
+      ? payload.qualification.results.filter(row => row.status === 'qualified' && !row.warning)
+      : workers.filter(row => row.ready);
+    for (const row of recovered) await recordWorkerQuotaSuccess({ cwd: projectDir, cli: row.cli,
+      quotaScope: parallelism.clis?.[row.cli]?.quotaScope, now: probeStartedAt });
+  }
   if (options.json !== false) process.stdout.write(`${JSON.stringify(payload, null, 2)}\n`);
   else {
     for (const finding of wrapperTextFindings(payload.wrapperEnforcement)) console.log(`${finding.name}: ${finding.message}`);
+    for (const diagnostic of payload.workerPolicyDiagnostics) console.log(`Worker Policy: ${diagnostic.code} ${diagnostic.pointer}: ${diagnostic.message}`);
     for (const warning of payload.nativeSandboxWarnings) console.log(`Warning: ${warning.message}`);
-    for (const worker of workers) console.log(`Direct Worker ${worker.cli}: ${worker.reason}`);
+    for (const worker of workers) {
+      console.log(`Direct Worker ${worker.cli}: ${worker.reason}`);
+      if (worker.warning) console.log(`Warning: ${worker.warning}`);
+    }
     if (payload.sandboxChecks?.length) console.log(`Worker sandbox checks: ${JSON.stringify(payload.sandboxChecks)}`);
     if (payload.qualification) console.log(`Worker qualification: ${JSON.stringify(payload.qualification)}`);
     if (payload.invocationChecks?.length) console.log(`Worker invocation checks: ${JSON.stringify(payload.invocationChecks)}`);

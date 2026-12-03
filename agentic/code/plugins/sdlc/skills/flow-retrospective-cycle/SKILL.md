@@ -28,7 +28,7 @@ commandHint:
 > aiwg show skill <name> --body
 > ```
 >
-> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `steward`) are directly invokable as slash commands. See [skill-discovery rule](https://github.com/jmagly/aiwg/blob/main/agentic/code/addons/aiwg-utils/rules/skill-discovery.md).
+> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `aiwg-steward-routing` on Claude Code) are directly invokable as slash commands. See [skill-discovery rule](https://github.com/jmagly/aiwg/blob/main/agentic/code/addons/aiwg-utils/rules/skill-discovery.md).
 
 
 # Retrospective Cycle Flow
@@ -202,7 +202,7 @@ Based on your answers, I'll:
    ```
    # Agent 1: Metrics Analyst
    Task(
-       subagent_type="scrum-master",
+       subagent_type="metrics-analyst",
        description="Collect iteration metrics for retrospective",
        prompt="""
        Gather metrics for retrospective preparation:
@@ -234,7 +234,7 @@ Based on your answers, I'll:
 
    # Agent 2: Feedback Collector
    Task(
-       subagent_type="agile-coach",
+       subagent_type="project-manager",
        description="Design pre-retrospective survey",
        prompt="""
        Create anonymous feedback survey for team members:
@@ -260,7 +260,7 @@ Based on your answers, I'll:
 
    # Agent 3: Pattern Analyzer
    Task(
-       subagent_type="retrospective-analyzer",
+       subagent_type="metrics-analyst",
        description="Identify patterns from previous retrospectives",
        prompt="""
        Read previous retrospectives: .aiwg/reports/retrospectives/*.md
@@ -287,7 +287,7 @@ Based on your answers, I'll:
 3. **Prepare Retrospective Agenda**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Create retrospective agenda",
        prompt="""
        Read preparation artifacts:
@@ -347,7 +347,7 @@ Based on your answers, I'll:
 1. **Set the Stage**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Initialize retrospective session",
        prompt="""
        Create retrospective session opening:
@@ -378,7 +378,7 @@ Based on your answers, I'll:
    ```
    # Example: Start/Stop/Continue Format
    Task(
-       subagent_type="agile-coach",
+       subagent_type="project-manager",
        description="Facilitate Start/Stop/Continue retrospective",
        prompt="""
        Read metrics and patterns:
@@ -416,7 +416,7 @@ Based on your answers, I'll:
 3. **Generate Insights and Root Causes**:
    ```
    Task(
-       subagent_type="retrospective-analyzer",
+       subagent_type="metrics-analyst",
        description="Analyze feedback and identify root causes",
        prompt="""
        Read retrospective feedback:
@@ -469,7 +469,7 @@ Based on your answers, I'll:
 1. **Prioritize Improvements**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Prioritize retrospective improvements",
        prompt="""
        Read insights: .aiwg/working/retrospective/insights-and-root-causes.md
@@ -537,7 +537,7 @@ Based on your answers, I'll:
 3. **Link to Work Management**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Create work items for action items",
        prompt="""
        Read action items: .aiwg/working/retrospective/action-items.md
@@ -545,7 +545,7 @@ Based on your answers, I'll:
        For each action item, create:
 
        1. Work Package Card:
-          Use template: $AIWG_ROOT/.../work-package-card-template.md
+          Use template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/management/work-package-card.md
           - Type: Improvement
           - Priority: High (retro action)
           - Iteration: Next iteration
@@ -587,7 +587,7 @@ Based on your answers, I'll:
 1. **Generate Retrospective Report**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Create retrospective summary report",
        prompt="""
        Read all retrospective artifacts:
@@ -724,7 +724,7 @@ Based on your answers, I'll:
 1. **Setup Progress Tracking**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Create action item progress tracking",
        prompt="""
        Read action items: .aiwg/reports/retrospectives/action-tracker.md
@@ -757,7 +757,7 @@ Based on your answers, I'll:
 2. **Define Success Metrics**:
    ```
    Task(
-       subagent_type="retrospective-analyzer",
+       subagent_type="metrics-analyst",
        description="Define improvement effectiveness metrics",
        prompt="""
        Read action items: .aiwg/working/retrospective/action-items.md
@@ -1003,10 +1003,10 @@ Adjusting to create only 2 new actions (down from 3)
 ## References
 
 **Templates** (via $AIWG_ROOT):
-- Retrospective: `templates/management/retrospective-template.md`
-- Action Tracker: `templates/management/action-item-tracker.md`
-- Work Package: `templates/management/work-package-card-template.md`
-- Lessons Learned: `templates/management/lessons-learned-card.md`
+- Retrospective: `agentic/code/frameworks/sdlc-complete/templates/management/sprint-retrospective-template.md`
+- Action Tracker: action tracking fields in this skill
+- Work Package: `agentic/code/frameworks/sdlc-complete/templates/management/work-package-card.md`
+- Lessons Learned: lessons learned fields in this skill
 
 **Retrospective Formats**:
 - Agile Retrospectives by Derby & Larsen

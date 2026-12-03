@@ -7,8 +7,8 @@
  * - Hierarchical configuration (default < user < project < agent)
  * - Backwards compatibility with v1 configs
  *
- * @implements @.aiwg/architecture/ADR-015-enhanced-model-selection.md
- * @architecture @.aiwg/architecture/enhanced-model-selection-design.md
+ * @implements @docs/models/supported-models.md
+ * @architecture @docs/models/supported-models.md
  *
  * @module models
  */
@@ -54,7 +54,7 @@ export type { ConfigLocations } from './config-loader.js';
 export { ModelResolver } from './resolver.js';
 
 // Export provider-neutral runtime tier routing primitive
-export { routeModelTier } from './router.js';
+export { routeModelTier, resolveModelTier } from './router.js';
 
 export {
   discoverGrokBuildModels,

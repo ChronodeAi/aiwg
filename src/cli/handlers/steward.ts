@@ -21,6 +21,8 @@ import type { CommandHandler, HandlerContext, HandlerResult } from './types.js';
 import { AiwgError, EXIT_CODES, handlerResultFromError } from '../errors.js';
 import {
   loadCapabilityMatrix,
+  resolveCapabilitySurface,
+  capabilityRows,
   isExternalStrategy,
   type CapabilityMatrix,
   type ProviderCapabilities,
@@ -60,16 +62,6 @@ interface ResolvedStewardProvider {
  */
 function normalizeFeatureKey(input: string): string {
   return input.trim().toLowerCase().replace(/-/g, '_');
-}
-
-// ── Detect current provider ────────────────────────────────────────────────────
-
-async function detectProvider(ctx?: HandlerContext): Promise<string | null> {
-  const resolution = await resolveActiveProvider({
-    cwd: ctx ? getProjectDir(ctx, ctx.args) : process.cwd(),
-    detectProcess: true,
-  });
-  return capabilityProviderId(resolution.provider);
 }
 
 // ── Formatters ────────────────────────────────────────────────────────────────
@@ -143,6 +135,7 @@ async function handleSteward(args: string[], ctx?: HandlerContext): Promise<void
   aiwg steward — Provider capability awareness and command routing
 
   Usage:
+    aiwg steward signed-merges [--apply|--skip]   Optional signed local merge setup
     aiwg steward decision-offload [--json]         Offline advisory readiness and adoption report
     aiwg steward capabilities --provider <name>   Capabilities for a specific provider
     aiwg steward capabilities --feature <name>    Provider support matrix for a feature
@@ -153,13 +146,13 @@ async function handleSteward(args: string[], ctx?: HandlerContext): Promise<void
     aiwg steward models --route --capability-type <agent|skill|rule|workflow>
       --capability <id> --assignment <text> [--provider <name>] [--json]
                                                   Emit a capability-bound wrapper launch envelope
-    aiwg steward authorization                    Bounded HITL policy: inspect/validate/preview/enable/revoke
+    aiwg steward authorization                    HITL policy and grants: inspect/validate/preview/enable/revoke/list/show/search/explain/verify
     aiwg steward permissions audit                Find normalized-model errors and legacy grants
     aiwg steward permissions migrate --dry-run    Preview legacy permission normalization
     aiwg steward permissions migrate --apply      Back up and atomically normalize config
 
   Providers:
-    antigravity (agy), claude-code, codex, copilot, cursor, deepseek-harness (dsh), factory, opencode, pi, omp, warp, windsurf, hermes, openclaw
+    antigravity (agy), claude-code, codex, copilot, cursor, deepseek-harness (dsh), factory, opencode, pi, omp, warp, devin, hermes, openclaw
 
   Features:
     cron, agent_teams, tasks, mcp, behaviors, mission_control, daemon
@@ -171,6 +164,11 @@ async function handleSteward(args: string[], ctx?: HandlerContext): Promise<void
     or human rationale escalates.
 `);
     return;
+  }
+
+  if (subcommand === 'signed-merges') {
+    const { stewardSignedMerges } = await import('./steward-signing.js');
+    return stewardSignedMerges(args.slice(1), ctx ? getProjectDir(ctx, args) : process.cwd());
   }
 
   if (subcommand === 'decision-offload') {
@@ -297,7 +295,10 @@ async function handleSteward(args: string[], ctx?: HandlerContext): Promise<void
           exitCode: EXIT_CODES.USAGE,
         });
       }
-      console.log(formatProvider(resolved.id, resolved.provider, matrix, resolved.projectLocal));
+      const session = await resolveActiveProvider({ cwd: ctx ? getProjectDir(ctx, ctx.args) : process.cwd(), explicitProvider: requestedProvider });
+      const identity = normalizeProviderId(requestedProvider) ?? resolved.id;
+      console.log(`  Provider: ${identity}; surface: ${identity === session.provider ? session.surface ?? 'unknown' : 'unknown'}`);
+      console.log(formatProvider(resolved.id, resolveCapabilitySurface(resolved.provider, session.surface), matrix, resolved.projectLocal));
       return;
     }
 
@@ -326,7 +327,7 @@ async function handleSteward(args: string[], ctx?: HandlerContext): Promise<void
       if (feat.native_example) console.log(`  Native example: ${feat.native_example}`);
       console.log(`\n  Provider support:\n`);
 
-      for (const [providerId, provider] of Object.entries(matrix.providers)) {
+      for (const [providerId, provider] of Object.entries(capabilityRows(matrix))) {
         const isNative = provider.native_features?.[featureId as FeatureKey] === true;
         const emulation = provider.emulation?.[featureId as FeatureKey] ?? null;
         const status = isNative
@@ -341,19 +342,21 @@ async function handleSteward(args: string[], ctx?: HandlerContext): Promise<void
     }
 
     // No flag — show current provider
-    const detected = await detectProvider(ctx);
+    const session = await resolveActiveProvider({ cwd: ctx ? getProjectDir(ctx, ctx.args) : process.cwd() });
+    const detected = capabilityProviderId(session.provider);
     if (!detected) {
       console.log(`  Could not detect active provider. Specify with --provider <name>.`);
       console.log(`  Detection checks explicit env, runtime markers, process ancestry, and unambiguous project config.`);
       console.log(`  Run 'aiwg runtime-info' to verify provider detection.`);
       return;
     }
-    const provider = matrix.providers[detected];
+    const base = matrix.providers[detected];
+    const provider = base && resolveCapabilitySurface(base, session.surface);
     if (!provider) {
       console.log(`  Detected provider ${detected} not found in capability matrix.`);
       return;
     }
-    console.log(`  (Detected provider: ${detected})`);
+    console.log(`  (Detected provider: ${session.provider}; surface: ${session.surface ?? 'unknown'})`);
     console.log(formatProvider(detected, provider, matrix));
     return;
   }
@@ -387,8 +390,10 @@ async function handleSteward(args: string[], ctx?: HandlerContext): Promise<void
       });
     }
 
-    const detected = await detectProvider(ctx) ?? BASELINE_PROVIDER;
-    const provider = matrix.providers[detected];
+    const session = await resolveActiveProvider({ cwd: ctx ? getProjectDir(ctx, ctx.args) : process.cwd() });
+    const detected = capabilityProviderId(session.provider) ?? BASELINE_PROVIDER;
+    const base = matrix.providers[detected];
+    const provider = base && resolveCapabilitySurface(base, session.surface);
 
     console.log(`\n  Routing advice for: ${capabilityId}`);
     console.log(`  Provider: ${provider?.display_name ?? detected}`);

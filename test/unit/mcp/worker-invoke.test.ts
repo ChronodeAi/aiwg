@@ -29,6 +29,7 @@ import { workerSigningFixture } from '../../helpers/worker-qualification-signing
 import { workerResolutionFixture } from '../../fixtures/worker-resolution.js';
 import { systemdClientFixture } from '../../fixtures/systemd-client.js';
 import { registerSystemdLaunchPreparationTests } from './worker-invoke-launch-preparation.js';
+import { workerPromptBrief } from '../../../tools/ralph-external/lib/worker-prompt.mjs';
 import { detectWorkerIsolation } from '../../../tools/ralph-external/lib/worker-isolation.mjs';
 import { workerInputSchema, workerOutputSchema } from '../../fixtures/ralph-worker-protocol.mjs';
 import { parseToolsets, registerOptInToolsets, KNOWN_TOOLSETS } from '../../../src/mcp/tools/subsystems.mjs';
@@ -1151,6 +1152,38 @@ describe('cancellation and uncertain-run capacity (#2892 M2)', () => {
     expect(runBody.termination).toBe('confirmed');
   });
 
+  it('#4151: a shell worker final written as plain workerClaims JSON (real worker shape) completes', async () => {
+    const root = await tempRoot();
+    const work = path.join(root, 'work'); await mkdir(work);
+    const briefPath = path.join(root, 'brief.md'); await writeFile(briefPath, 'hello');
+    const finalPath = path.join(work, 'final.json');
+    const f = buildFixture(root, 'shell');
+    const tools = new Map<string, any>();
+    const registry = createInvocationRegistry();
+    const child: any = new EventEmitter();
+    child.pid = 123457;
+    child.kill = () => true;
+    await registerWorkerInvokeToolset({ registerTool(name: string, config: any, handler: any) { tools.set(name, { config, handler }); } }, {
+      projectRoot: root, registry, workerWorktreesRoot: work,
+      loadWorkerInputs: async () => ({ snapshot: f.snapshot, drivers: f.drivers }),
+      launchShellWorker: async () => ({ launched: true, mode: 'degraded', child }),
+      now: () => new Date(f.now),
+    });
+    const call = tools.get('worker-invoke').handler;
+    const runPromise = call({
+      operation: 'run', request_id: 'plain-final', role: 'coding', task: 'implementation', group: 'workers',
+      brief: briefPath, workdir: work, final_output: finalPath, transport: 'shell',
+    });
+    const [pendingEntry] = registry.values().filter((e: any) => e.requestId === 'plain-final');
+    await waitFor(() => registry.get(pendingEntry.invocationId)?.control != null);
+    const claims = { version: 1, status: 'completed', summary: 'ok', claims: [], artifacts: [], checks: [], limitations: [] };
+    await writeFile(finalPath, `${JSON.stringify(claims, null, 2)}\n`);
+    child.emit('close', 0);
+    const body = JSON.parse((await runPromise).content[0].text);
+    expect(body.diagnostics ?? []).not.toContainEqual(expect.objectContaining({ code: 'OG_CONTRACT_INVALID' }));
+    expect(body.status, JSON.stringify(body)).toBe('completed');
+  });
+
   it('cancel on an invocation with no live control handle still marks the run cancelled, not completed', async () => {
     const root = await tempRoot();
     const work = path.join(root, 'work'); await mkdir(work);
@@ -1630,7 +1663,7 @@ describe('run/status/cancel lifecycle (shell transport, injected launch)', () =>
       stdin: 'closed', envNames: [],
     });
     const launchShellWorker = vi.fn(async invocation => {
-      expect(invocation.isolation).toBe('systemd-unit');
+      expect(invocation.isolation).toBe(launchMode);
       const claims = { version: 1, status: 'completed', summary: 'Synthetic result.', claims: [], artifacts: [], checks: [], limitations: [] };
       await writeFile(invocation.finalPath, JSON.stringify({ type: 'result', result: claims }));
       return { launched: true, mode: 'systemd-unit', unit: 'synthetic.service' };
@@ -1649,16 +1682,8 @@ describe('run/status/cancel lifecycle (shell transport, injected launch)', () =>
     const body = JSON.parse(result.content[0].text);
     expect(body.termination).toBe('confirmed');
     expect(registry.canStart()).toBe(true);
-    if (launchMode === 'native-sandbox') {
-      expect(body.status).toBe('blocked');
-      expect(body.diagnostics).toEqual([{ code: 'OG_POLICY_RELAXATION', pointer: '/worker/isolation',
-        message: 'MCP worker-invoke run does not support pinned native-sandbox isolation' }]);
-      expect(launchShellWorker).not.toHaveBeenCalled();
-      expect(existsSync(finalOutput)).toBe(false);
-    } else {
-      expect(launchShellWorker).toHaveBeenCalledOnce();
-      expect(body.status, JSON.stringify(body)).toBe('completed');
-    }
+    expect(launchShellWorker).toHaveBeenCalledOnce();
+    expect(body.status, JSON.stringify(body)).toBe('completed');
   });
 
   it('resolves, launches, parses the fixture CLI final, and reports completed', async () => {
@@ -3162,7 +3187,8 @@ summary: JSON.stringify({ params, stdinPath: process.platform === 'linux' ? read
     expect(result.status, JSON.stringify(result)).toBe('completed');
     expect(result.termination).toBe('confirmed');
     const frame = JSON.parse(result.result.claims.summary);
-    expect(frame.params).toEqual({ message: 'private worker brief', model_override: 'synthetic/a%b', cwd: h.work });
+    // #4156: the shell brief carries the launcher's final-output contract.
+    expect(frame.params).toEqual({ message: workerPromptBrief('private worker brief', h.input.final_output).toString('utf8'), model_override: 'synthetic/a%b', cwd: h.work });
     expect((await stat(h.input.final_output)).mode & 0o777).toBe(0o600);
     expect(frame.stdinPath.startsWith(h.work + path.sep)).toBe(false);
     await expect(stat(frame.stdinPath)).rejects.toMatchObject({ code: 'ENOENT' });
@@ -5032,7 +5058,7 @@ describe('disabled dispatch equals main through the full #2915 round 8 (D6) scen
   // case (see describe-block comment): proven ONCE, not per-scenario.
   // -------------------------------------------------------------------------
   it('scenario: audited brief-json preparation supplies a private params file on both sides', async () => {
-    async function runOne(registerFn: any, isolation: any) {
+    async function runOne(registerFn: any, isolation: any, contract: boolean) {
       const root = await tempRoot();
       const work = path.join(root, 'work'); await mkdir(work);
       const briefPath = path.join(root, 'brief.md'); await writeFile(briefPath, 'private brief content');
@@ -5068,14 +5094,15 @@ describe('disabled dispatch equals main through the full #2915 round 8 (D6) scen
         const body = JSON.parse(result.content[0].text);
         expect(body.status, JSON.stringify(body)).toBe('completed');
         expect(launch).toHaveBeenCalledOnce();
-        expect(framed).toEqual({ message: 'private brief content', model_override: 'synthetic/a%b', cwd: work });
+        // Intended divergence from the frozen baseline (#4156): current dispatch adds the final-output contract.
+        expect(framed).toEqual({ message: contract ? workerPromptBrief('private brief content', finalOutput).toString('utf8') : 'private brief content', model_override: 'synthetic/a%b', cwd: work });
         expect(existsSync(framedPath)).toBe(false);
         return body;
       } finally { launch.mockRestore(); }
     }
     const baselineIsolation = await import('../../fixtures/ralph-recovery-baseline/worker-isolation.mjs');
-    const baseline = await runOne(workerInvokeBaseline.registerWorkerInvokeToolset, baselineIsolation);
-    const branch = await runOne(registerProductionToolset, workerIsolation);
+    const baseline = await runOne(workerInvokeBaseline.registerWorkerInvokeToolset, baselineIsolation, false);
+    const branch = await runOne(registerProductionToolset, workerIsolation, true);
     expect(branch.status).toBe(baseline.status);
     expect(branch.termination).toBe(baseline.termination);
   }, 20000);
@@ -5582,6 +5609,8 @@ describe('review 11 populated default driver equivalence', () => {
         const adapter = f.snapshot.registry.providers.codex.workerAdapter!;
         adapter.id = 'codex';
         const binding = f.snapshot.installations.codex;
+        f.snapshot.config.parallelism!.clis = { codex: { adapter: 'providers:codex',
+          accountScope: binding.accountScope, quotaScope: 'fixture' } };
         // The installed executable is Node; give its fake CLI an exact version
         // response so the current loader can recheck the recorded approval.
         adapter.invocation.versionArgv = ['-e', `console.log(${JSON.stringify(binding.cliVersion)})`];
@@ -5601,7 +5630,9 @@ describe('review 11 populated default driver equivalence', () => {
         // Preserve the adapter body; only route its relative imports from the
         // private installed copy back to the current/frozen dependency graph.
         const source = (await readFile(adapterPath, 'utf8')).replace(
-          /from '(\.[^']+)'/g, (_match, relative) => `from '${pathToFileURL(path.resolve(path.dirname(adapterPath), relative)).href}'`);
+          /from '(\.[^']+)'/g, (_match, relative) => `from '${pathToFileURL(path.resolve(path.dirname(adapterPath), relative)).href}'`).replace(
+          "importImpl(import.meta.url, 'config/codex-worker-sandbox.mjs')",
+          `importImpl(${JSON.stringify(pathToFileURL(adapterPath).href)}, 'config/codex-worker-sandbox.mjs')`);
         await writeFile(path.join(configDir, 'driver.mjs'), source, { mode: 0o600 });
         await writeFile(path.join(configDir, 'package.json'), JSON.stringify({ name: 'fixture-codex', version: adapter.adapterVersion, type: 'module' }), { mode: 0o600 });
         const installation: any = {

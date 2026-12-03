@@ -2,19 +2,22 @@
  * Skill→Command Translation Layer
  *
  * Generates command files from canonical SKILL.md sources for providers that
- * require command format natively (Factory, OpenCode, Warp, Windsurf, Copilot,
+ * require command format natively (Factory, OpenCode, Warp, Devin Desktop, Copilot,
  * Codex, OpenClaw).
  *
  * Skills are the canonical source format; commands are deployment artifacts.
  * See ADR: Skills as the Canonical Extension Type.
  *
- * @implements .aiwg/architecture/adr-skills-canonical-extension-type.md
+ * @implements docs/extensions/extension-types.md
  * @issue #550
  */
 
-import { createHash } from 'node:crypto';
+import { statSync } from 'node:fs';
 import fs from 'fs/promises';
 import path from 'path';
+export { parseFrontmatter, providerNeedsCommands, providerUsesSkillsNatively } from './skill-command-frontmatter.js';
+import { recordManagedCommands, retireManagedSkillCommand } from './command-ownership.js';
+import { parseFrontmatter, providerNeedsCommands, type SkillFrontmatter } from './skill-command-frontmatter.js';
 
 /**
  * Ownership signal for generated command files (#2507).
@@ -26,12 +29,7 @@ import path from 'path';
  * same signals as any other deployed artifact, tagged `skill-command` so the
  * flat-command prune leaves them to the skills prune that governs their source.
  */
-const MANAGED_SIDECAR = '.aiwg-manifest.json';
 const MANAGED_MARKER_PATTERN = /^(?:<!--\s*aiwg:managed\s|#\s*aiwg:managed\s)/m;
-
-interface ManagedSidecar {
-  managed: Record<string, { hash: string; source: string; version: string; kind?: string }>;
-}
 
 function addManagedMarker(content: string, version: string, source: string): string {
   if (MANAGED_MARKER_PATTERN.test(content)) return content;
@@ -42,41 +40,55 @@ function addManagedMarker(content: string, version: string, source: string): str
 }
 
 /**
- * Merge generated command entries into a directory's managed sidecar.
- *
- * Best-effort: a translation that cannot record ownership still produced a
- * usable command file, so a sidecar failure must not fail the deploy.
+ * Project folder holding copies of the AIWG framework files that deployed
+ * commands read (templates, flow criteria, schemas, rules). The agent runs in
+ * the project without AIWG_ROOT, so `$AIWG_ROOT/...` paths do not resolve.
  */
-async function recordManagedCommands(
-  targetDir: string,
-  entries: { filename: string; content: string }[],
-  version: string,
-  source: string,
-): Promise<void> {
-  if (entries.length === 0) return;
-  const sidecarPath = path.join(targetDir, MANAGED_SIDECAR);
-  let sidecar: ManagedSidecar = { managed: {} };
-  try {
-    const parsed = JSON.parse(await fs.readFile(sidecarPath, 'utf-8')) as Partial<ManagedSidecar>;
-    if (parsed && typeof parsed === 'object' && parsed.managed) sidecar = parsed as ManagedSidecar;
-  } catch {
-    // No sidecar yet, or unreadable — start a fresh managed map.
-  }
-  for (const entry of entries) {
-    sidecar.managed[entry.filename] = {
-      hash: `sha256:${createHash('sha256').update(entry.content).digest('hex')}`,
-      source,
-      version,
-      kind: 'skill-command',
-    };
-  }
-  try {
-    await fs.writeFile(sidecarPath, `${JSON.stringify(sidecar, null, 2)}\n`, 'utf-8');
-  } catch {
-    // Non-fatal — the command files themselves are already written.
-  }
+export const DEPLOYED_FRAMEWORK_DIR = '.aiwg/framework';
+
+// `$AIWG_ROOT/agentic/code/...` or a bare corpus-relative `agentic/code/...`
+// path into a framework or addon templates/flows/schemas/rules folder.
+const FRAMEWORK_ASSET_REFERENCE = /(\$\{?AIWG_ROOT\}?\/|(?<![\w./-]))(agentic\/code\/(?:frameworks|addons)\/[\w-]+\/(?:[\w-]+\/)*?(?:templates|flows|schemas|rules)\/[\w./-]*[\w-])/g;
+
+/**
+ * Rewrite references to shipped framework files to their project-local copies
+ * and return the corpus-relative paths to copy. References that do not name an
+ * existing file are left as written.
+ */
+export function localizeFrameworkReferences(body: string, aiwgRoot: string): { body: string; assets: string[] } {
+  const assets = new Set<string>();
+  const localized = body.replace(FRAMEWORK_ASSET_REFERENCE, (match: string, _prefix: string, relative: string) => {
+    if (relative.split('/').includes('..')) return match;
+    try {
+      if (!statSync(path.join(aiwgRoot, relative)).isFile()) return match;
+    } catch {
+      return match;
+    }
+    assets.add(relative);
+    return `${DEPLOYED_FRAMEWORK_DIR}/${relative}`;
+  });
+  return { body: localized, assets: [...assets].sort() };
 }
 
+/** Copy referenced framework files into the project and record ownership. */
+async function deployFrameworkAssets(aiwgRoot: string, projectRoot: string, assets: string[], version: string): Promise<void> {
+  const byDir = new Map<string, { filename: string; content: string; sourcePath: string }[]>();
+  for (const relative of assets) {
+    const sourcePath = path.join(aiwgRoot, relative);
+    const content = await fs.readFile(sourcePath, 'utf-8');
+    const destination = path.join(projectRoot, DEPLOYED_FRAMEWORK_DIR, relative);
+    const current = await fs.readFile(destination, 'utf-8').catch(() => undefined);
+    if (current !== content) {
+      await fs.mkdir(path.dirname(destination), { recursive: true });
+      await fs.writeFile(destination, content, 'utf-8');
+    }
+    const dir = path.dirname(destination);
+    const entries = byDir.get(dir) ?? [];
+    entries.push({ filename: path.basename(destination), content, sourcePath });
+    byDir.set(dir, entries);
+  }
+  for (const [dir, entries] of byDir) await recordManagedCommands(dir, entries, version, 'bundled');
+}
 // ============================================
 // Types
 // ============================================
@@ -110,6 +122,13 @@ export interface TranslationOptions {
    * of operator-invocable command surfaces.
    */
   nameFilter?: (skillName: string) => boolean;
+  /**
+   * AIWG root whose framework files the generated commands reference. When
+   * set, references to templates, flow criteria, schemas and rules are
+   * rewritten to copies under `.aiwg/framework/`, and those files are copied
+   * into the project, so the commands work without AIWG_ROOT.
+   */
+  frameworkAssetRoot?: string;
 }
 
 export interface TranslatedCommand {
@@ -145,213 +164,6 @@ export interface TranslationResult {
 /**
  * Parsed SKILL.md frontmatter fields relevant to command translation
  */
-interface SkillFrontmatter {
-  description?: string;
-  commandHint?: {
-    argumentHint?: string;
-    allowedTools?: string | string[];
-    template?: string;
-    model?: string;
-    modelRole?: 'reasoning' | 'coding' | 'efficiency';
-    modelTier?: 'economy' | 'standard' | 'premium';
-    modelEffort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
-    modelRationale?: string;
-    category?: string;
-    orchestration?: boolean;
-    executionSteps?: string[];
-    cliDisabled?: boolean;
-  };
-  userInvocable?: boolean;
-  effort?: number;
-  context?: string;
-  disableModelInvocation?: boolean;
-  allowedTools?: string | string[];
-}
-
-// ============================================
-// Provider Configuration
-// ============================================
-
-/**
- * Providers that need command files generated from skills.
- *
- * Providers not listed here get skills deployed natively (no translation needed).
- */
-const PROVIDERS_NEEDING_COMMANDS = new Set([
-  'factory',
-  'opencode',  // OpenCode scans .opencode/command/**/*.md via ConfigCommand.load() (PUW-006 #1107)
-  'warp',
-  'windsurf',
-  'copilot',
-  'codex',
-  'openclaw',
-]);
-
-/**
- * Providers where skills are deployed natively (no command generation needed).
- */
-const SKILLS_ONLY_PROVIDERS = new Set([
-  'antigravity',
-  'claude',
-  'cursor',
-  'grokbot',
-  'hermes',
-  'muse', // #236: skills deploy natively; no command translation (indexed-only agents/commands/rules)
-  'openhuman',
-  'pi',
-  'omp',
-]);
-
-/**
- * Check if a provider needs command files generated from skills.
- */
-export function providerNeedsCommands(provider: string): boolean {
-  return PROVIDERS_NEEDING_COMMANDS.has(provider);
-}
-
-/**
- * Check if a provider uses skills natively (no command translation).
- */
-export function providerUsesSkillsNatively(provider: string): boolean {
-  return SKILLS_ONLY_PROVIDERS.has(provider);
-}
-
-// ============================================
-// Frontmatter Parsing
-// ============================================
-
-/**
- * Parse YAML-like frontmatter from a SKILL.md file.
- *
- * This is a lightweight parser that handles the subset of YAML used in
- * SKILL.md frontmatter. For full YAML support, a library like js-yaml
- * would be needed, but the frontmatter format is simple enough for this.
- */
-export function parseFrontmatter(content: string): { frontmatter: SkillFrontmatter; body: string } {
-  const fmMatch = content.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/);
-  if (!fmMatch) {
-    return { frontmatter: {}, body: content };
-  }
-
-  const fmRaw = fmMatch[1];
-  const body = fmMatch[2];
-  const frontmatter: SkillFrontmatter = {};
-
-  // Parse top-level keys
-  const lines = fmRaw.split('\n');
-  let i = 0;
-
-  while (i < lines.length) {
-    const line = lines[i];
-
-    // description: ...
-    const descMatch = line.match(/^description:\s*(.+)/);
-    if (descMatch) {
-      frontmatter.description = descMatch[1].trim();
-      i++;
-      continue;
-    }
-
-    // userInvocable: false
-    const uiMatch = line.match(/^userInvocable:\s*(true|false)/i);
-    if (uiMatch) {
-      frontmatter.userInvocable = uiMatch[1].toLowerCase() === 'true';
-      i++;
-      continue;
-    }
-
-    // user-invocable: false (kebab-case variant)
-    const uiKebabMatch = line.match(/^user-invocable:\s*(true|false)/i);
-    if (uiKebabMatch) {
-      frontmatter.userInvocable = uiKebabMatch[1].toLowerCase() === 'true';
-      i++;
-      continue;
-    }
-
-    // effort: N
-    const effortMatch = line.match(/^effort:\s*(\d+)/);
-    if (effortMatch) {
-      frontmatter.effort = parseInt(effortMatch[1], 10);
-      i++;
-      continue;
-    }
-
-    // context: fork|inherit
-    const ctxMatch = line.match(/^context:\s*(\w+)/);
-    if (ctxMatch) {
-      frontmatter.context = ctxMatch[1];
-      i++;
-      continue;
-    }
-
-    // disableModelInvocation: true
-    const dmiMatch = line.match(/^(?:disableModelInvocation|disable-model-invocation):\s*(true|false)/i);
-    if (dmiMatch) {
-      frontmatter.disableModelInvocation = dmiMatch[1].toLowerCase() === 'true';
-      i++;
-      continue;
-    }
-
-    // allowed-tools: (top-level, for the skill itself)
-    const atMatch = line.match(/^allowed-tools:\s*(.+)/);
-    if (atMatch) {
-      frontmatter.allowedTools = atMatch[1].trim();
-      i++;
-      continue;
-    }
-
-    // commandHint: block
-    if (line.match(/^commandHint:\s*$/)) {
-      const hint: SkillFrontmatter['commandHint'] = {};
-      i++;
-      while (i < lines.length && lines[i].match(/^\s+/)) {
-        const hintLine = lines[i].trim();
-
-        const ahMatch = hintLine.match(/^argumentHint:\s*(.+)/);
-        if (ahMatch) { hint.argumentHint = ahMatch[1].trim(); i++; continue; }
-
-        const hatMatch = hintLine.match(/^allowedTools:\s*(.+)/);
-        if (hatMatch) { hint.allowedTools = hatMatch[1].trim(); i++; continue; }
-
-        const tmplMatch = hintLine.match(/^template:\s*(.+)/);
-        if (tmplMatch) { hint.template = tmplMatch[1].trim(); i++; continue; }
-
-        const modMatch = hintLine.match(/^model:\s*(.+)/);
-        if (modMatch) { hint.model = modMatch[1].trim(); i++; continue; }
-
-        const roleMatch = hintLine.match(/^modelRole:\s*(reasoning|coding|efficiency)\s*$/);
-        if (roleMatch) { hint.modelRole = roleMatch[1] as NonNullable<typeof hint.modelRole>; i++; continue; }
-
-        const tierMatch = hintLine.match(/^modelTier:\s*(economy|standard|premium)\s*$/);
-        if (tierMatch) { hint.modelTier = tierMatch[1] as NonNullable<typeof hint.modelTier>; i++; continue; }
-
-        const effortMatch = hintLine.match(/^modelEffort:\s*(minimal|low|medium|high|xhigh)\s*$/);
-        if (effortMatch) { hint.modelEffort = effortMatch[1] as NonNullable<typeof hint.modelEffort>; i++; continue; }
-
-        const rationaleMatch = hintLine.match(/^modelRationale:\s*(.+)$/);
-        if (rationaleMatch) { hint.modelRationale = rationaleMatch[1].trim(); i++; continue; }
-
-        const catMatch = hintLine.match(/^category:\s*(.+)/);
-        if (catMatch) { hint.category = catMatch[1].trim(); i++; continue; }
-
-        const orchMatch = hintLine.match(/^orchestration:\s*(true|false)/i);
-        if (orchMatch) { hint.orchestration = orchMatch[1].toLowerCase() === 'true'; i++; continue; }
-
-        const cliMatch = hintLine.match(/^cliDisabled:\s*(true|false)/i);
-        if (cliMatch) { hint.cliDisabled = cliMatch[1].toLowerCase() === 'true'; i++; continue; }
-
-        i++;
-      }
-      frontmatter.commandHint = hint;
-      continue;
-    }
-
-    i++;
-  }
-
-  return { frontmatter, body };
-}
-
 // ============================================
 // Command Generation
 // ============================================
@@ -443,8 +255,9 @@ export async function translateSkillsToCommands(
     totalProcessed: 0,
   };
   // Ownership records for the commands this call writes (#2507).
-  const managedEntries: { filename: string; content: string }[] = [];
-  const promptEntries: { filename: string; content: string }[] = [];
+  const managedEntries: { filename: string; content: string; sourcePath: string }[] = [];
+  const promptEntries: { filename: string; content: string; sourcePath: string }[] = [];
+  const frameworkAssets = new Set<string>();
 
   // Check if this provider needs commands. nameFilter overrides the
   // provider gating: when an operator passes an explicit filter (e.g. Claude
@@ -456,6 +269,8 @@ export async function translateSkillsToCommands(
     }
     return result;
   }
+
+  if (options.provider === 'claude') await retireManagedSkillCommand(options.targetDir, 'steward.md', options.dryRun);
 
   // Read skill directories
   let entries: string[];
@@ -469,14 +284,18 @@ export async function translateSkillsToCommands(
 
   // Process each skill
   for (const skillName of entries) {
+    if (options.provider === 'claude' && skillName === 'steward') continue;
     // Apply name filter when provided (PUW-015 / #1116 — Claude flow filter).
     if (options.nameFilter && !options.nameFilter(skillName)) {
       continue;
     }
-    result.totalProcessed++;
     const skillMdPath = path.join(skillsDir, skillName, 'SKILL.md');
 
     try {
+      const receipt = await fs.readFile(path.join(skillsDir, skillName, '.aiwg-manifest.json'), 'utf8')
+        .then(text => JSON.parse(text)).catch(() => null);
+      if (receipt?.managed?.['SKILL.md']?.kind === 'pr-steward-guidance') continue;
+      result.totalProcessed++;
       const content = await fs.readFile(skillMdPath, 'utf-8');
       const { frontmatter, body } = parseFrontmatter(content);
 
@@ -498,8 +317,12 @@ export async function translateSkillsToCommands(
       }
 
       // Generate command content
+      const localized = options.frameworkAssetRoot
+        ? localizeFrameworkReferences(body, options.frameworkAssetRoot)
+        : { body, assets: [] as string[] };
+      for (const asset of localized.assets) frameworkAssets.add(asset);
       const commandContent = addManagedMarker(
-        generateCommandContent(skillName, frontmatter, body, options.provider),
+        generateCommandContent(skillName, frontmatter, localized.body, options.provider),
         options.deployVersion ?? 'unknown',
         'bundled',
       );
@@ -530,9 +353,9 @@ export async function translateSkillsToCommands(
           const promptPath = path.join(promptsDir, `${skillName}.prompt.md`);
           await fs.mkdir(promptsDir, { recursive: true });
           await fs.writeFile(promptPath, commandContent, 'utf-8');
-          promptEntries.push({ filename: `${skillName}.prompt.md`, content: commandContent });
+          promptEntries.push({ filename: `${skillName}.prompt.md`, content: commandContent, sourcePath: skillMdPath });
         }
-        managedEntries.push({ filename: commandFilename, content: commandContent });
+        managedEntries.push({ filename: commandFilename, content: commandContent, sourcePath: skillMdPath });
       }
 
       result.translated.push(translated);
@@ -565,6 +388,10 @@ export async function translateSkillsToCommands(
         version,
         'bundled',
       );
+    }
+    if (options.frameworkAssetRoot && frameworkAssets.size > 0) {
+      const projectRoot = options.projectPath ?? path.dirname(path.dirname(options.targetDir));
+      await deployFrameworkAssets(options.frameworkAssetRoot, projectRoot, [...frameworkAssets].sort(), version);
     }
   }
 

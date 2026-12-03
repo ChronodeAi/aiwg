@@ -27,26 +27,28 @@
  * .bak.<timestamp> file and restores it.
  */
 
+import { readFileSync } from 'node:fs';
+import { verifiedHookCommand } from './verified-hook-command.js';
 import { promises as fs } from 'node:fs';
 import * as path from 'node:path';
+import { captureDeploymentOutputs, recordDeploymentOutputs } from '../providers/deployment-ownership.mjs';
 import { mergeClaudeAttribution, undoClaudeAttribution } from './claude-attribution.js';
+import { managedHookScriptState } from './managed-hook-script-state.js';
+import { CLAUDE_HOOK_SCRIPTS as HOOK_SCRIPTS } from './claude-hook-definitions.js';
 
-/**
- * Hook script → Claude Code hook event mapping.
- *
- * Per the script-source comments at agentic/code/addons/aiwg-hooks/hooks/.
- */
-const HOOK_SCRIPTS: ReadonlyArray<{
-  file: string;
-  events: Readonly<Record<string, string | undefined>>;
-}> = [
-  { file: 'aiwg-permissions.cjs', events: { PermissionRequest: undefined } },
-  { file: 'aiwg-session.cjs', events: { SessionStart: undefined } },
-  {
-    file: 'aiwg-trace.cjs',
-    events: { SubagentStart: 'start', SubagentStop: 'stop' },
-  },
-];
+/** Canonical registrations shared by installation and the read-only drift check. */
+export function managedClaudeHooks(sourceFiles: readonly string[], root?: string, sourceDirectory?: string, scope?: 'project' | 'user') {
+  return HOOK_SCRIPTS.filter(({ file }) => sourceFiles.includes(file)).flatMap(({ file, events }) =>
+    Object.entries(events).map(([event, argument]) => ({
+      event,
+      script: path.posix.join('.claude', 'hooks', file),
+      hookId: file.replace(/\.(cjs|js)$/, ''),
+      command: root && sourceDirectory
+        ? verifiedHookCommand(root, path.posix.join('.claude', 'hooks', file), readFileSync(path.join(sourceDirectory, file)), argument ? [argument] : [], scope)
+        : `node ${path.posix.join('.claude', 'hooks', file)}${argument ? ` ${argument}` : ''}`,
+    })),
+  );
+}
 
 interface HookEntry {
   type: string;
@@ -74,6 +76,12 @@ interface LegacyHookMatcher {
 }
 
 export interface InstallOptions {
+  /** Final root when script files are being prepared in a staging directory. */
+  commandRoot?: string;
+  scope?: 'project' | 'user';
+  /** Deploy owner; standalone hook installation derives existing framework users. */
+  frameworkSlug?: string;
+  claimUnchangedSettings?: boolean;
   /** Project root absolute path (where .claude/ lives) */
   projectPath: string;
   /** Framework root (where agentic/code/addons/aiwg-hooks/ lives) */
@@ -173,6 +181,8 @@ async function atomicWrite(filePath: string, content: string): Promise<void> {
  * written.
  */
 export async function installAiwgHooks(opts: InstallOptions): Promise<InstallResult | null> {
+  const ownershipRoots = [path.join(opts.projectPath, '.claude')];
+  const ownershipBefore = opts.dryRun ? undefined : captureDeploymentOutputs(ownershipRoots);
   const sourceHooksDir = path.join(
     opts.frameworkRoot,
     'agentic',
@@ -210,6 +220,11 @@ export async function installAiwgHooks(opts: InstallOptions): Promise<InstallRes
     }
     const src = path.join(sourceHooksDir, file);
     const dst = path.join(claudeHooksDir, file);
+    const state = await managedHookScriptState(opts.projectPath, path.relative(opts.projectPath, dst), await fs.readFile(src));
+    if (state === 'operator-edited' || state === 'unreadable') {
+      result.warnings.push(`${dst}: kept (${state})`);
+      continue;
+    }
     if (opts.dryRun) {
       result.installedScripts.push(`${dst} (dry-run)`);
       continue;
@@ -265,67 +280,56 @@ export async function installAiwgHooks(opts: InstallOptions): Promise<InstallRes
     }
     settings.hooks = hooksObj;
 
-    for (const { file, events } of HOOK_SCRIPTS) {
-      if (!sourceFiles.includes(file)) continue;
-      // Claude Code parses hook commands as shell command strings. Keep the
-      // embedded script path POSIX-style on every host: native Windows
-      // backslashes are interpreted as escapes and collapse into a nonexistent
-      // path such as `.claudehooksaiwg-session.cjs` (#133).
-      const script = path.posix.join('.claude', 'hooks', file);
-      const hookId = file.replace(/\.(cjs|js)$/, '');
+    for (const { event, script, hookId, command } of managedClaudeHooks(sourceFiles, opts.commandRoot ?? opts.projectPath, sourceHooksDir, opts.scope)) {
+      if (!hooksObj[event]) hooksObj[event] = [];
+      const groups = hooksObj[event];
 
-      for (const [event, argument] of Object.entries(events)) {
-        const command = `node ${script}${argument ? ` ${argument}` : ''}`;
-        if (!hooksObj[event]) hooksObj[event] = [];
-        const groups = hooksObj[event];
-
-        // Find any existing AIWG-managed entry for this hookId and refresh
-        // its `command` to the current script path/extension. Required for
-        // users upgrading from pre-`.cjs` installs where the registered
-        // command still references `aiwg-{session,trace,permissions}.js` —
-        // those files no longer exist on disk after refresh, causing
-        // `MODULE_NOT_FOUND` at `node:internal/modules/cjs/loader` on every
-        // hook invocation. (Fixes regression report on Claude Code 2.1.157.)
-        // Match by `_aiwg_id` first, then by the script path. An entry invoking an
-        // AIWG-owned hook script without the managed tag is AIWG residue from an
-        // earlier install; appending a managed entry beside it registers the hook
-        // twice and runs it twice per event. Adopt it instead. (#2543)
-        let updated = false;
-        for (const group of groups) {
-          if (!Array.isArray(group.hooks)) continue;
-          for (const h of group.hooks) {
-            const sameId = h._aiwg_id === hookId;
-            const sameScript = typeof h.command === 'string' && h.command.includes(script);
-            if (!sameId && !sameScript) continue;
-            const adopting = !sameId && sameScript;
-            if (h.command !== command || h.type !== 'command' || h._aiwg_managed !== true || h._aiwg_id !== hookId) {
-              h.type = 'command';
-              h.command = command;
-              h._aiwg_managed = true;
-              h._aiwg_id = hookId;
-              result.warnings.push(
-                adopting
-                  ? `Adopted pre-existing untagged ${event} → ${hookId} entry instead of registering a duplicate`
-                  : `Refreshed stale ${event} → ${hookId} command path`,
-              );
-            }
-            updated = true;
+      // Find any existing AIWG-managed entry for this hookId and refresh
+      // its `command` to the current script path/extension. Required for
+      // users upgrading from pre-`.cjs` installs where the registered
+      // command still references `aiwg-{session,trace,permissions}.js` —
+      // those files no longer exist on disk after refresh, causing
+      // `MODULE_NOT_FOUND` at `node:internal/modules/cjs/loader` on every
+      // hook invocation. (Fixes regression report on Claude Code 2.1.157.)
+      // Match by `_aiwg_id` first, then by the script path. An entry invoking an
+      // AIWG-owned hook script without the managed tag is AIWG residue from an
+      // earlier install; appending a managed entry beside it registers the hook
+      // twice and runs it twice per event. Adopt it instead. (#2543)
+      let updated = false;
+      for (const group of groups) {
+        if (!Array.isArray(group.hooks)) continue;
+        for (const h of group.hooks) {
+          const sameId = h._aiwg_id === hookId;
+          const sameScript = typeof h.command === 'string' && h.command.includes(script);
+          if (!sameId && !sameScript) continue;
+          const adopting = !sameId && sameScript;
+          if (h.command !== command || h.type !== 'command' || h._aiwg_managed !== true || h._aiwg_id !== hookId) {
+            h.type = 'command';
+            h.command = command;
+            h._aiwg_managed = true;
+            h._aiwg_id = hookId;
+            result.warnings.push(
+              adopting
+                ? `Adopted pre-existing untagged ${event} → ${hookId} entry instead of registering a duplicate`
+                : `Refreshed stale ${event} → ${hookId} command path`,
+            );
           }
+          updated = true;
         }
-        if (updated) continue;
-
-        groups.push({
-          hooks: [
-            {
-              type: 'command',
-              command,
-              _aiwg_managed: true,
-              _aiwg_id: hookId,
-            },
-          ],
-        });
-        result.registeredEvents.push(`${event} → ${hookId}`);
       }
+      if (updated) continue;
+
+      groups.push({
+        hooks: [
+          {
+            type: 'command',
+            command,
+            _aiwg_managed: true,
+            _aiwg_id: hookId,
+          },
+        ],
+      });
+      result.registeredEvents.push(`${event} → ${hookId}`);
     }
   }
 
@@ -335,6 +339,19 @@ export async function installAiwgHooks(opts: InstallOptions): Promise<InstallRes
     await atomicWrite(result.settingsPath, JSON.stringify(settings, null, 2) + '\n');
   }
 
+  if (ownershipBefore) {
+    const sidecar = ownershipBefore.get(path.join(opts.projectPath, '.claude/.aiwg-manifest.json'));
+    let recordedOwners: string[] = [];
+    try { recordedOwners = JSON.parse(sidecar?.toString() || '{}').managed?.['settings.json']?.owners || []; }
+    catch { /* Standalone installs retain the addon owner when no receipt verifies users. */ }
+    const owners = opts.frameworkSlug ? [opts.frameworkSlug] : recordedOwners;
+    let snapshot = ownershipBefore;
+    for (const owner of owners.length ? owners : ['aiwg-hooks']) {
+      recordDeploymentOutputs(snapshot, ownershipRoots, { frameworkSlug: owner, claimUnchangedSettings: opts.claimUnchangedSettings,
+        writtenFiles: [...result.installedScripts, result.settingsPath] });
+      snapshot = captureDeploymentOutputs(ownershipRoots);
+    }
+  }
   return result;
 }
 

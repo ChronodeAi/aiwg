@@ -15,7 +15,7 @@ description: Regenerate CLAUDE.md for Claude Code with hook file architecture
 > aiwg show skill <name> --body
 > ```
 >
-> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `steward`) are directly invokable as slash commands. See [skill-discovery rule](../../rules/skill-discovery.md).
+> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `aiwg-steward-routing` on Claude Code) are directly invokable as slash commands. See [skill-discovery rule](../../rules/skill-discovery.md).
 >
 > **Exception**: The "Available Slash Commands (Claude Code)" template block below is *generated output* destined for end-user CLAUDE.md files, where Claude Code's slash-command syntax applies. Slash prefixes in that block are preserved intentionally.
 
@@ -413,7 +413,7 @@ You are the Core Orchestrator. When users request workflows:
 **Multi-vendor setup?**
 - GitHub Copilot: .github/copilot-instructions.md
 - Cursor: .cursorrules
-- Windsurf: .windsurfrules
+- Devin Desktop: .windsurfrules
 - Warp: WARP.md
 - Other platforms: AGENTS.md
 
@@ -518,7 +518,7 @@ The team's content is **untouched**. Links are added below.
 - Copilot YAML agent definitions
 - Cursor rule syntax and patterns
 - Factory droid configurations
-- Windsurf-specific instructions
+- Devin Desktop-specific instructions
 - Warp terminal-specific commands (unless WARP.md also present)
 - Codex skill definitions
 
@@ -577,7 +577,7 @@ The agent **MUST NOT** change:
 | `/aiwg-regenerate-claude` | CLAUDE.md (Claude Code) |
 | `/aiwg-regenerate-copilot` | copilot-instructions.md (GitHub Copilot) |
 | `/aiwg-regenerate-cursorrules` | .cursorrules (Cursor) |
-| `/aiwg-regenerate-windsurfrules` | .windsurfrules (Windsurf) |
+| `/aiwg-regenerate-windsurfrules` | .windsurfrules (Devin Desktop) |
 | `/aiwg-regenerate-warp` | WARP.md (Warp Terminal) |
 | `/aiwg-regenerate-factory` | .factory/README.md (Factory AI) |
 | `/aiwg-regenerate-agents` | AGENTS.md (Multi-vendor) |

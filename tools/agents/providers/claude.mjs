@@ -1,3 +1,5 @@
+import { removeSkillCopy } from './skill-copy-prune.mjs';
+import { CLAUDE_UNSHADOWABLE_COMMANDS, validateClaudeCommands, prepareClaudeSkills, claudeKernelNames, migrateClaudeReservedSkills } from './claude-skill-names.mjs';
 import { withModelWrapper } from './model-wrapper.mjs';
 import { postDeploy } from './claude-post-deploy.mjs';
 export { postDeploy };
@@ -226,18 +228,14 @@ export function transformCommand(srcPath, content, opts) {
 
 /**
  * Claude built-in command names that must never be used as bare skill slugs.
- * Mirrors the list in src/smiths/skillsmith/collision-detector.ts.
+ * The provider's data inventory also includes the steward collision (#4380).
  */
-const CLAUDE_BUILTINS = new Set([
-  'help', 'clear', 'compact', 'review', 'init', 'doctor',
-  'memory', 'settings', 'logout', 'login', 'mcp', 'migrate',
-]);
 
 /**
  * After deploying skills, remove stale bare-named skills that collide with
  * Claude built-ins, provided all three conditions hold:
  *   1. The skill directory is owned by the aiwg namespace (namespace: aiwg in SKILL.md)
- *   2. The skill name is in the CLAUDE_BUILTINS set
+ *   2. The skill name is in the original CLAUDE_UNSHADOWABLE_COMMANDS set
  *   3. A namespaced replacement (aiwg-{name}) already exists in the same directory
  *
  * This implements the "+1 release" auto-cleanup milestone from the skill namespace
@@ -252,7 +250,7 @@ function cleanupLegacyBuiltinCollisions(destDir, opts) {
   for (const entry of entries) {
     if (!entry.isDirectory()) continue;
     const name = entry.name;
-    if (!CLAUDE_BUILTINS.has(name)) continue;
+    if (!CLAUDE_UNSHADOWABLE_COMMANDS.has(name)) continue;
 
     const skillPath = path.join(destDir, name);
     const namespacedPath = path.join(destDir, `aiwg-${name}`);
@@ -267,7 +265,7 @@ function cleanupLegacyBuiltinCollisions(destDir, opts) {
     if (!/^namespace:\s*aiwg\s*$/m.test(content)) continue;
 
     try {
-      fs.rmSync(skillPath, { recursive: true, force: true });
+      if (!removeSkillCopy(skillPath, opts)) continue;
       if (opts.verbose) console.log(`removed legacy skill: ${name} (superseded by aiwg-${name})`);
     } catch { /* non-fatal */ }
   }
@@ -290,6 +288,7 @@ export function deployAgents(agentFiles, targetDir, opts) {
  * Deploy commands to .claude/commands/
  */
 export function deployCommands(commandFiles, targetDir, opts) {
+  validateClaudeCommands(commandFiles);
   const destDir = path.join(targetDir, paths.commands);
   ensureDir(destDir, opts.dryRun);
   return deployFiles(commandFiles, destDir, opts, transformCommand);
@@ -319,10 +318,8 @@ export function deploySkills(skillDirs, targetDir, opts) {
   // index-driven discovery. The deploySkillsWithKernelRouting helper
   // does the actual partition + cleanup.
   // does the same priority resolution centrally.
-  deploySkillsWithKernelRouting(skillDirs, standardDestDir, kernelDestDir, {
-    ...opts,
-    transformSkillMd: transformSkillModelPolicy,
-  });
+  deploySkillsWithKernelRouting(skillDirs, standardDestDir, kernelDestDir,
+    prepareClaudeSkills(skillDirs, standardDestDir, kernelDestDir, opts, transformSkillModelPolicy));
   // Remove legacy bare-named skills superseded by their aiwg- prefixed replacements
   cleanupLegacyBuiltinCollisions(standardDestDir, opts);
 }
@@ -511,6 +508,7 @@ async function deploySelected(opts) {
     dryRun
   } = opts;
 
+  migrateClaudeReservedSkills(path.join(target, kernelSkillsPath), opts);
   const verbose = opts.verbose || false;
 
   if (verbose) {
@@ -639,7 +637,7 @@ async function deploySelected(opts) {
     // (once per framework + once per addon batch). Per-call cleanup
     // would prune kernel skills owned by a sibling call.
     const kernelDestDir = path.join(target, kernelSkillsPath);
-    pruneStaleAiwgSkills(kernelDestDir, computeAllKernelNames(srcRoot), opts);
+    pruneStaleAiwgSkills(kernelDestDir, claudeKernelNames(computeAllKernelNames(srcRoot)), opts);
   }
 
   if (shouldDeployRules || rulesOnly) {
@@ -683,7 +681,8 @@ async function deploySelected(opts) {
   }
 
   // Post-deployment (pass counts for hook file token substitution)
-  await postDeploy(target, { ...opts, counts });
+  opts.replacedSkillCopies ||= new Set();
+  await postDeploy(target, { ...opts, counts, skillDirs, ruleFiles });
 
   if (verbose) {
     console.log('\n=== Claude deployment complete ===\n');

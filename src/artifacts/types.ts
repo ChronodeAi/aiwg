@@ -67,12 +67,16 @@ export interface MetadataEntry {
    * the rendered title strips the hyphen.
    */
   name?: string;
+  /** Default template's output kind; aliases use the existing triggers field. */
+  outputKind?: string;
 
   /** Rule activation and typed targets; absent declarations are unbound. */
   activation?: string;
   bound_to?: Partial<Record<'skills' | 'agents' | 'flows', string[]>>;
   ruleSummary?: string;
   ruleEnforcement?: string;
+  rulePrecedence?: string;
+  ruleOverridable?: boolean;
   rulePaths?: string[];
   /** Project paths governed by an action artifact, used for compound discovery. */
   governedPaths?: string[];
@@ -249,6 +253,8 @@ export const FRAMEWORK_INDEX_EXTENSIONS = [
  * The master artifact index stored at .aiwg/.index/metadata.json
  */
 export interface ArtifactIndex {
+  /** Optional offline experiment observations; never populated from inferred usage. */
+  experimentalGraph?: import('./discovery-graph.js').OfflineGraphInput;
   /** Index format version */
   version: string;
 
@@ -447,7 +453,7 @@ export const INDEX_VERSION = '1.0.0';
  * making the serialized index schema incompatible; a mismatch simply forces a
  * one-time content re-extraction during the next incremental build.
  */
-export const INDEX_EXTRACTOR_VERSION = '2026.10.24.1';
+export const INDEX_EXTRACTOR_VERSION = '2026.11.16.1';
 
 /**
  * Built-in graph type identifiers

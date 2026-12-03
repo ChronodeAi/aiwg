@@ -22,6 +22,14 @@ commandHint:
 
 **You are the Core Orchestrator** for SDLC phase gate validation.
 
+## Delegation
+
+Follow [Worker delegation](references/delegation.md) before every worker launch.
+
+## Output template
+
+Required for the gate audit record; retain phase-specific criteria: @$AIWG_ROOT/agentic/code/addons/testing-quality/templates/gate-audit-record.md. Fill every required section; explain non-applicable fields and unrun checks.
+
 ## Your Role
 
 **You orchestrate multi-agent workflows. You do NOT execute bash scripts.**
@@ -197,7 +205,7 @@ Task(
 
 # Parallel Specialized Reviewers
 Task(
-    subagent_type="business-analyst",
+    subagent_type="business-process-analyst",
     description="Validate business readiness for LOM",
     prompt="""
     Review business artifacts:
@@ -484,7 +492,7 @@ Task(
 )
 
 Task(
-    subagent_type="support-engineer",
+    subagent_type="support-lead",
     description="Validate support readiness",
     prompt="""
     Review support preparedness:

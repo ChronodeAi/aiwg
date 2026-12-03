@@ -73,12 +73,13 @@ const PROVIDER_LABELS: Record<string, string> = {
   cursor:    'Cursor            .cursor/',
   opencode:  'OpenCode          .opencode/',
   warp:      'Warp Terminal     .warp/',
-  windsurf:  'Windsurf          AGENTS.md',
+  devin:  'Devin Desktop          AGENTS.md',
   factory:   'Factory AI        .factory/',
   codex:     'OpenAI Codex      ~/.codex/',
   openclaw:  'OpenClaw          ~/.openclaw/',
   hermes:    'Hermes (MCP)      aiwg mcp',
   omp:       'Oh My Pi         .omp/ + .agents/skills/',
+  flue:      'Flue (experimental) .agents/skills/ + AGENTS.md + db.ts',
   pi:        'Pi Coding Agent   .pi/ + .agents/skills/',
 };
 

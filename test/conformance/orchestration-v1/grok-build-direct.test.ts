@@ -1,3 +1,5 @@
+import { workerPromptBrief } from '../../../tools/ralph-external/lib/worker-prompt.mjs';
+import { workerMarkerNames } from '../../fixtures/worker-attribution.js';
 import { copyWorkerAdapterRuntime } from '../../helpers/worker-adapter-runtime.mjs';
 /**
  * #2906 (B-OG-41) Grok Build CLI promotion: offline S1 profile work.
@@ -37,7 +39,7 @@ import { workerResolutionFixture } from '../../fixtures/worker-resolution.js';
 import { fixtureJson } from '../mission-v1/worker-contract-fixtures.js';
 
 const FAKE = path.resolve('test/fixtures/providers/grok-build/fake-grok-build.mjs');
-const VERSION = '1.0.50';
+const VERSION = '1.0.77';
 const MODEL = 'synthetic-grok/model';
 const MARKER = 'GROK-BRIEF-MARKER-7c2e9a';
 const MODULE = 'tools/ralph-external/lib/grok-build-adapter.mjs';
@@ -210,16 +212,16 @@ function messages(plan: any): string {
 describe('Grok Build version-bound profile (B-OG-41)', () => {
   it('GB01 pins the evidenced release, driver, argv template and health grammar; unknown controls stay unqualified', () => {
     const adapter = loadProviderModelCapabilities().providers['grok-build'].workerHealthAdapter!;
-    expect(GROK_BUILD_SUPPORTED_VERSIONS).toEqual([VERSION]);
-    expect(adapter).toMatchObject({ supportedVersions: VERSION, adapterVersion: '1', runtimeDriver: 'installed:grok-build',
+    expect(GROK_BUILD_SUPPORTED_VERSIONS).toEqual([VERSION, '1.0.92']);
+    expect(adapter).toMatchObject({ supportedVersions: '1.0.77 || 1.0.92', adapterVersion: '1', runtimeDriver: 'installed:grok-build',
       invocation: { kind: 'process', executable: 'grok', stdin: 'closed', versionArgv: ['--version'] },
       qualification: { status: 'unqualified' } });
     expect(adapter.invocation.argv).toEqual(['--prompt-file', '${brief}', '-m', '${model}', '--reasoning-effort', '${effort}',
       '--permission-mode', 'dontAsk', '--sandbox', '${sandbox}', '--cwd', '${workspace}', '--output-format', 'streaming-json',
-      '--no-subagents', '--no-plan', '--no-alt-screen', '--disable-web-search']);
+      '--no-subagents', '--disallowed-tools', 'workflow,scheduler_create,scheduler_list,scheduler_delete', '--no-plan', '--no-alt-screen', '--disable-web-search', '--allow', 'Bash(aiwg discover *)']);
     expect(adapter.invocation.argv.join(' ')).not.toMatch(/always-approve|bypassPermissions|allow-all|yolo/);
     const profile = adapter.invocationProfiles!['direct-shell'];
-    expect(profile.supportedVersions).toBe(VERSION);
+    expect(profile.supportedVersions).toBe('1.0.77 || 1.0.92');
     expect(profile.transport).toBe('shell');
     for (const [name, control] of Object.entries(profile.controls)) {
       expect(control.support, name).toBe('unqualified');
@@ -232,7 +234,7 @@ describe('Grok Build version-bound profile (B-OG-41)', () => {
     expect(profile.controls.sandbox.mapping).toMatch(/read-only|workspace/);
     expect(profile.health).toMatchObject({ handshake: 'process-only', outputFraming: 'jsonl',
       coverage: 'degraded', qualificationTarget: 'semantic', evidenceGrades: ['H'] });
-    expect(profile.health!.provenance!.find((row: any) => row.kind === 'help')).toMatchObject({ cliVersion: VERSION });
+    expect(profile.health!.provenance!.find((row: any) => row.kind === 'help')).toMatchObject({ cliVersion: '1.0.50' });
     expect(existsSync(profile.health!.fixtureRef)).toBe(true);
   });
 
@@ -247,8 +249,8 @@ describe('Grok Build version-bound profile (B-OG-41)', () => {
       { selected: { model: MODEL, effort: { value: 'medium' } }, cwd: '/w', briefPath: '/w/brief.md' },
       null, { sandbox: 'workspace-write', allowRules: ['Edit'] })).toEqual(['--prompt-file', '/w/brief.md',
       '-m', MODEL, '--reasoning-effort', 'medium', '--permission-mode', 'dontAsk', '--sandbox', 'workspace',
-      '--cwd', '/w', '--output-format', 'streaming-json', '--no-subagents', '--no-plan', '--no-alt-screen',
-      '--disable-web-search', '--allow', 'Edit']);
+      '--cwd', '/w', '--output-format', 'streaming-json', '--no-subagents', '--disallowed-tools', 'workflow,scheduler_create,scheduler_list,scheduler_delete', '--no-plan', '--no-alt-screen',
+      '--disable-web-search', '--allow', 'Bash(aiwg discover *)', '--allow', 'Edit']);
     expect(GROK_BUILD_DIRECT_STDIN).toBe('closed');
   });
 
@@ -305,15 +307,15 @@ describe('T-OG-15 Grok Build direct command contract', () => {
     expect(result.code, result.stderr).toBe(0);
     const record = JSON.parse(await readFile(recordPath, 'utf8'));
     expect(record).toMatchObject({ model: MODEL, effort: 'medium', cwd: workdir, outputFormat: 'streaming-json',
-      permissionMode: 'dontAsk', sandbox: 'workspace', noSubagents: true, noPlan: true, disableWebSearch: true, allowRules: ['Edit'] });
-    expect(record.brief).toBe(payload);
+      permissionMode: 'dontAsk', sandbox: 'workspace', noSubagents: true, noPlan: true, disableWebSearch: true, allowRules: ['Bash(aiwg discover *)', 'Edit'] });
+    expect(record.brief).toBe(workerPromptBrief(payload, invocation.finalPath!).toString());
     expect(record.brief).toContain(MARKER);
-    expect(record.argv).toEqual(invocation.argv.slice(2));
+    expect(record.argv).toEqual(invocation.argv.slice(2).map(token => token === invocation.briefPath ? `${invocation.finalPath}.worker-brief` : token));
     expect(JSON.stringify(record.argv)).not.toContain(MARKER);
-    expect(record.envNames.filter((name: string) => !['PWD', 'SHLVL', '_'].includes(name))).toEqual(['AIWG_FAKE_WORKER_CONFIG']);
+    expect(record.envNames.filter((name: string) => !['PWD', 'SHLVL', '_'].includes(name))).toEqual(['AIWG_FAKE_WORKER_CONFIG', ...workerMarkerNames]);
     expect(existsSync(path.join(root, 'injected'))).toBe(false);
     const final = installed.owner.parseDirectFinal(await readFile(invocation.stdoutPath, 'utf8'));
-    expect(final).toMatchObject({ stopReason: 'end_turn', text: expect.stringContaining(`synthetic reply (${payload.length} chars)`) });
+    expect(final).toMatchObject({ stopReason: 'end_turn', text: expect.stringContaining(`synthetic reply (${workerPromptBrief(payload, invocation.finalPath!).toString().length} chars)`) });
   });
 
   it.each([

@@ -1,4 +1,5 @@
 // Generate canonical workspace context and provider adapters after artifact deployment.
+import { writeFlueContext } from './flue-context.js';
 import { ensureCoreStartup } from '../../rules/core-startup.mjs';
 import { preserveBridgeOperatorText } from './bridge-ownership.js';
 import { promises as fs } from 'node:fs';
@@ -13,7 +14,7 @@ import type {
 } from './types.js';
 import { sanitizeDescription, sanitizeTags } from './sanitizer.js';
 import { checkPathAllowed } from './allowlist.js';
-import { generateAiwgMd } from './aiwg-md.js';
+import { generateAiwgMdForPipeline as generateAiwgMd } from './aiwg-md.js';
 import { injectSpilloverBlock } from './overflow.js';
 import { migrateAiwgOperatorNotes } from './finalization.js';
 import { shouldEmitAgentsMd, shouldEmitClaudeMdHook } from './provider-policy.js';
@@ -353,8 +354,8 @@ export async function generate(opts: ContextPipelineOptions): Promise<ContextPip
   // AGENTS.md emission is gated on the provider's link-mechanism: codex/copilot/
   // cursor/windsurf/hermes/warp/factory/opencode use AGENTS.md as their bridge
   // to AIWG.md. Claude uses CLAUDE.md hook instead (#1437); openclaw is
-  // home-dir-only and 'generic' has no provider-local footprint.
-  if (!opts.skip?.agentsMd && shouldEmitAgentsMd(opts.provider)) {
+  // home-dir-only; generic emits a portable, host-loaded AGENTS.md bridge.
+  if (opts.provider !== 'flue' && !opts.skip?.agentsMd && shouldEmitAgentsMd(opts.provider)) {
     const agentsMdPath = path.join(opts.projectPath, 'AGENTS.md');
     let canWrite = true;
 
@@ -467,5 +468,9 @@ export async function generate(opts: ContextPipelineOptions): Promise<ContextPip
     }
   }
 
+  if (opts.provider === 'flue' && !opts.skip?.agentsMd) {
+    result.agentsMdBytes = Buffer.byteLength(writeFlueContext(opts.projectPath));
+    result.agentsMdPath = path.join(opts.projectPath, 'AGENTS.md');
+  }
   return result;
 }

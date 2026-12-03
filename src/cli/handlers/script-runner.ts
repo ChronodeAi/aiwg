@@ -4,7 +4,7 @@
  * Utility for running framework scripts from handlers.
  * Script execution utility for CLI handlers.
  *
- * @implements @.aiwg/architecture/decisions/ADR-001-unified-extension-system.md
+ * @implements @docs/architecture/cli/adr-001-unified-extension-registry.md
  * @source @src/cli/router.ts
  * @issue #33
  */
@@ -17,10 +17,19 @@ import { Console } from 'node:console';
 import { Writable } from 'node:stream';
 import { writeSync } from 'node:fs';
 import { HandlerResult, ScriptRunner, ScriptRunnerOptions } from './types.js';
+import { providerDeploymentLockEnvironment } from '../../providers/deployment-lock.js';
 
 // Embedded deployers use process-wide console/environment APIs. Serialize the
 // complete invocation (including import), and restore them even after failure.
 let deploymentQueue: Promise<unknown> = Promise.resolve();
+
+function reportDeploymentWarnings(message: string, sink = console): void {
+  for (const line of message.split(/\r?\n/)) {
+    if (line.startsWith('Flue (experimental):')
+      || line.startsWith("Notice: Claude Code's built-in /steward (PR Steward) reads ")) sink.warn(line);
+    else if (/^Removing .+ \((?:critical )?rule retired because /.test(line)) process.stderr.write(`${line}\n`);
+  }
+}
 
 /**
  * Default script runner implementation
@@ -65,7 +74,7 @@ export class DefaultScriptRunner implements ScriptRunner {
       const stdio: StdioOptions = options.capture
         ? ['pipe', options.stdoutFd ?? 'pipe', 'pipe']
         : 'inherit';
-      const environment = { ...process.env, ...options.env };
+      const environment = { ...process.env, ...providerDeploymentLockEnvironment(), ...options.env };
       for (const name of options.omitEnv ?? []) delete environment[name];
       const child = spawn('node', [fullPath, ...args], {
         stdio,
@@ -132,6 +141,9 @@ export class DefaultScriptRunner implements ScriptRunner {
             message: stderr || `Script exited with code ${code ?? 1}: ${path.basename(fullPath)}`,
           });
         } else {
+          if (options.capture && code === 0 && scriptPath === 'tools/agents/deploy-agents.mjs') {
+            reportDeploymentWarnings(Buffer.concat(capturedStderr).toString());
+          }
           resolve({
             exitCode: code ?? 0,
           });
@@ -184,6 +196,7 @@ export class DefaultScriptRunner implements ScriptRunner {
       const exitCode = (await deployer.main(args, { capture: options.capture === true })) ?? 0;
       const message = Buffer.concat(diagnostics).toString().trim()
         || (exitCode ? `Deployment script exited with code ${exitCode}: ${path.basename(fullPath)}` : '');
+      if (exitCode === 0 && options.capture) reportDeploymentWarnings(message, previousConsole);
       return exitCode || message ? { exitCode, message } : { exitCode };
     } catch (error) {
       const message = Buffer.concat(diagnostics).toString().trim()

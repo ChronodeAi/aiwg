@@ -104,7 +104,7 @@ Agents and stewards setting up AIWG end-to-end should use the
 [**Get Started**](#quick-start) · [**Features**](#what-you-get) · [**Agents**](#agents) · [**Decision Support**](#decision-support--bounded-decisions-offloaded-to-jev) · [**Documentation**](#documentation) · [**Community**](#community--support) · [**Badges**](https://aiwg.io/badges)
 
 [![Discord](https://img.shields.io/badge/Discord-Join-5865F2?logo=discord&logoColor=white&style=flat-square)](https://discord.gg/BuAusFMxdA)
-[![Telegram](https://img.shields.io/badge/Telegram-Join-26A5E4?logo=telegram&logoColor=white&style=flat-square)](https://t.me/+oJg9w2lE6A5lOGFh)
+[![Telegram](https://img.shields.io/badge/Telegram-Foyer-26A5E4?logo=telegram&logoColor=white&style=flat-square)](https://t.me/joinaiwg)
 
 </div>
 
@@ -170,7 +170,7 @@ guide](docs/troubleshooting/index.md) for the full recovery paths.
 
 AIWG gives your AI assistant reusable project context and specialist workflows. Its deployment layer connects those
 instructions to your provider: `aiwg use` copies markdown and YAML source files into the paths each provider reads, so
-one source of truth works across 18 named provider integrations. A nineteenth `generic` adapter emits portable files
+one source of truth works across 19 named provider integrations. A twentieth `generic` adapter emits portable files
 for unrecognized or custom harnesses and is not counted as a named integration.
 
 Around that core, AIWG ships agent-facing utilities for work that benefits from additional structure: persistent
@@ -642,7 +642,7 @@ The orchestration pattern: **Primary Author → Parallel Reviewers → Synthesiz
 - **Artifact templates** — structured requirements, design decisions, campaign briefs, source notes, runbooks, and
   review reports.
 - **Multi-provider deployment** — Google Antigravity CLI, Claude Code, OpenAI Codex, GitHub Copilot, Cursor, DeepSeek
-  Harness, Factory AI, Grok Bot, Grok Build, Hermes, Muse Code, OpenCode, OpenClaw, OpenHuman, Pi Coding Agent, Oh My
+  Harness, Factory AI, Flue (experimental), Grok Bot, Grok Build, Hermes, Muse Code, OpenCode, OpenClaw, OpenHuman, Pi Coding Agent, Oh My
   Pi, Warp Terminal, and Devin Desktop.
 - **Domain frameworks** — software development, forensics, marketing, research, media curation, operations, knowledge
   base, and security engineering.
@@ -819,6 +819,8 @@ capabilities through manifests, docs, scripts, or nested skill packages.
 | **[Film Production](agentic/code/frameworks/film-production/)** | 6 agents, 15 skills, 9 templates, 9 rules, 8 flows | Carry reference-driven films and animated shorts from story proof through continuity, previs, generation review, edit, sound, and verified delivery with coverage, picture, and sound locks |
 | **[Research Complete](agentic/code/frameworks/research-complete/)** | 8 agents, 41 skills, 16 templates | Turn literature searches and PDFs into reviewable research artifacts: source records, grounded summaries, citation work, GRADE/FAIR-style quality checks, gap notes, and provenance |
 | **[Knowledge Base](agentic/code/frameworks/knowledge-base/)** | 3 skills, 5 templates | Build a linked AI-assisted wiki from loose sources, notes, entities, concepts, comparisons, and synthesis pages without forcing formal literature-review overhead |
+| **[CI/CD Complete](agentic/code/frameworks/cicd-complete/)** | 1 quickref, 2 schemas | Design your own CI/CD pipelines through assess, design, implement and operate phases; execution tooling planned (#4423–#4425) |
+| **[UX Complete](agentic/code/frameworks/ux-complete/)** | 1 orchestrator, 1 quickref, 1 flow | Provider-neutral UX studio tiers, stages 0–7 and human gates; capability implementations follow in #4532 |
 | **[Ops Complete](agentic/code/frameworks/ops-complete/)** | 12 agents, 1 skill, 17 templates, 6 rules | Convert operational procedures into executable runbooks, inventories, incident reports, troubleshooting trees, and extension-backed ops workflows |
 | **[Security Engineering](agentic/code/frameworks/security-engineering/)** | 2 agents, 27 skills, 7 templates, 13 rules | Make applied security decisions for crypto primitives, chains of trust, auth factors, degraded modes, runtime secrets, supply-chain trust, physical threats, and DFIR readiness |
 | **[Validation Complete](agentic/code/frameworks/validation-complete/)** | 1 skill | Add focused validation workflow support where a project needs reviewable checks without adopting a full lifecycle framework |
@@ -986,7 +988,7 @@ keeps durable categories and examples.
 
 | Category | Examples |
 |----------|---------|
-| **Capability discovery and setup** | `aiwg-utils-quickref`, `steward`, `aiwg-status`, `aiwg-doctor`, `use`, provider regeneration |
+| **Capability discovery and setup** | `aiwg-utils-quickref`, `aiwg-steward-routing` (Claude; `steward` on other providers), `aiwg-status`, `aiwg-doctor`, `use`, provider regeneration |
 | **SDLC and delivery** | `intake-wizard`, `sdlc-accelerate`, gate evaluation, delivery-track flows, deployment, guided implementation |
 | **Testing and quality** | `test-conformance`, `test-normalize`, `test-platform-research`, TDD, mutation, flaky-test review, factory generation |
 | **Security and forensics** | supply-chain hardening, auth-factor design, degraded-mode review, DFIR readiness, log analysis, IOC extraction |
@@ -997,6 +999,8 @@ keeps durable categories and examples.
 | **Memory and persistence** | line-memory operations, compound-memory review, semantic-memory capture/query, llm-wiki topology |
 | **Operations and automation** | runbook execution, ops verification, activity logs, hooks, daemon sessions, schedule support |
 | **Authoring and development** | skill creation, addon/framework scaffolding, validation, schema governance, doc synchronization |
+
+`aiwg-steward-routing` is unrelated to Claude Code's built-in `/steward` (PR Steward).
 
 ---
 
@@ -1428,7 +1432,7 @@ paths only inside generated provider files where that provider requires them.
 ## Configuration & Customization
 
 AIWG separates project context from provider packaging. The project keeps canonical context and generated artifacts
-under the workspace, then deploys provider-specific adapters for Claude, Codex, Cursor, Windsurf, Warp, OpenCode,
+under the workspace, then deploys provider-specific adapters for Claude, Codex, Cursor, Devin Desktop, Warp, OpenCode,
 OpenClaw, OpenHuman, Hermes, DeepSeek Harness, Copilot, Devin, Factory, Oh My Pi, Pi Coding Agent, Antigravity, and
 the generic fallback.
 
@@ -1654,10 +1658,10 @@ See [cross-platform overview](docs/integrations/cross-platform-overview.md) for 
 |---|---|---|---|---|
 | Claude Code | `aiwg use all --provider claude` | `CLAUDE.md` | Skills, commands, hooks, MCP config | Best fit for rich AIWG provider packaging. See [Claude quickstart](docs/integrations/claude-code-quickstart.md). |
 | Codex | `aiwg use all --provider codex` | `AGENTS.md` | Global prompts, project skills, MCP config | Uses AGENTS.md bootstrap plus `.agents/skills/`. See [Codex quickstart](docs/integrations/codex-quickstart.md). |
-| Cursor | `aiwg use all --provider cursor` | Rules and skills | `.cursor/rules/*.mdc`, `.cursor/skills/*/SKILL.md` | Cursor rules are native; some assets remain conventional. See [Cursor quickstart](docs/integrations/cursor-quickstart.md). |
+| Cursor | `aiwg use all --provider cursor` | Rules and skills | `.cursor/rules/*.mdc`, `.cursor/skills/*/SKILL.md`, `.cursor/hooks.json` | Cursor rules are native; the prompt-discovery hook runs where Cursor runs project hooks. Cursor can also be a direct worker alongside Codex and Muse. See [Cursor quickstart](docs/integrations/cursor-quickstart.md). |
 | OpenCode | `aiwg use all --provider opencode` | Agent/rule context | Provider-local agents, commands, rules | Good for lightweight terminal workflows. |
 | GitHub Copilot | `aiwg use all --provider copilot` | `.github` assets | Prompts, instructions, agents, MCP config | Uses `.github/prompts/*.prompt.md`, `.github/instructions/*.instructions.md`, and `.github/agents/*.agent.md`. |
-| Devin Desktop | `aiwg use all --provider devin` | `AGENTS.md` | Rules and workflows | Formerly Windsurf; `windsurf` remains the provider id and `devin` is its alias. See [quickstart](docs/integrations/windsurf-quickstart.md). |
+| Devin Desktop | `aiwg use all --provider devin` | `AGENTS.md` | Rules and workflows | `devin` is canonical; deprecated alias `windsurf` remains supported. See [quickstart](docs/integrations/windsurf-quickstart.md). |
 | DeepSeek Harness | `aiwg use all --provider dsh` | `AGENTS.md` | Provider-local skills and context | Experimental. See [DeepSeek Harness docs](docs/providers/deepseek-harness.md). |
 | Factory | `aiwg use all --provider factory` | Factory context | Agents and commands where supported | Provider behavior depends on the installed Factory environment. |
 | Hermes | `aiwg use all --provider hermes` | `AGENTS.md` | Skills, with context aggregated into `AGENTS.md` | See [Hermes quickstart](docs/integrations/hermes-quickstart.md). |
@@ -1670,6 +1674,7 @@ See [cross-platform overview](docs/integrations/cross-platform-overview.md) for 
 | Oh My Pi | `aiwg use all --provider omp` | `.omp/AGENTS.md` | Agents, prompts, rules, skills | Dedicated OMP quickstart: [Oh My Pi quickstart](docs/providers/omp.md). |
 | Pi Coding Agent | `aiwg use all --provider pi` | `AGENTS.md` | Agent Skills, prompt templates, trust-gated extension bridge | Experimental; see [Pi quickstart](docs/integrations/pi-quickstart.md). |
 | Antigravity | `aiwg use all --provider antigravity` | `AGENTS.md` and `.agents/` | Agents, skills, indexed commands, MCP config when enabled | See [Antigravity provider docs](docs/providers/antigravity.md). |
+| Flue | `aiwg use sdlc --provider flue` | Inline `AGENTS.md` | Kernel `.agents/skills/`, SQLite `db.ts` | Experimental app target. [Reference](docs/providers/flue.md). |
 | Generic Markdown | `aiwg use all --provider generic` | `AIWG.md` / `WORKSPACE.md` | Markdown instructions | Use when a provider reads repo docs but has no dedicated integration. |
 
 For CI jobs, [build verification](docs/integrations/build-verify.md) checks
@@ -2203,6 +2208,8 @@ attestation, or substitute for domain-specific review.
 - **[Research Complete](agentic/code/frameworks/research-complete/README.md)** — Research pipeline, source notes,
   citation, and archive workflows
 - **[Knowledge Base](agentic/code/frameworks/knowledge-base/README.md)** — Source ingest, wiki pages, and corpus health
+- **[CI/CD Complete](agentic/code/frameworks/cicd-complete/README.md)** — End-user CI/CD lifecycle and governed pipeline/environment schemas.
+- **[UX Complete](agentic/code/frameworks/ux-complete/README.md)** — Tiered UX studio process, capability routing and human gates.
 - **[Ops Complete](agentic/code/frameworks/ops-complete/README.md)** — Runbooks, infrastructure reviews, and
   operational workflows
 
@@ -2256,7 +2263,7 @@ rule that determined each result. Follow the
 
 - **Website:** [aiwg.io](https://aiwg.io)
 - **Discord:** [Join Server](https://discord.gg/BuAusFMxdA)
-- **Telegram:** [Join Group](https://t.me/+oJg9w2lE6A5lOGFh)
+- **Telegram:** [AIWG Telegram foyer](https://t.me/joinaiwg): verify there, then get an invite to the group
 - **Issues:** [GitHub Issues](https://github.com/jmagly/aiwg/issues)
 - **Discussions:** [GitHub Discussions](https://github.com/jmagly/aiwg/discussions)
 - **Security:** Report vulnerabilities per [SECURITY.md](SECURITY.md); do not file public issues for private

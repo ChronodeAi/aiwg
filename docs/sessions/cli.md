@@ -71,6 +71,7 @@ the adapter's stored boolean metadata, within the same provider and workspace.
 aiwg sessions sources [--expected-providers <comma-separated-ids>] [--json]
 aiwg sessions discover --workspace <path>
                        [--expected-providers <comma-separated-ids>]
+                       [--claude-project-dir <directory>]...
                        [--codex-root <authorized-path>]... [--muse-root <authorized-path>]
                        [--omp-root <authorized-path>] [--dsh-root <authorized-path>]
                        [--grok-root <authorized-path>] [--grok-active-sessions <path>]
@@ -79,6 +80,7 @@ aiwg sessions discover --workspace <path>
 aiwg sessions import-discovered --workspace <path>
                                 [--manifest <path>] [--confirm|--yes]
                                 [--expected-providers <comma-separated-ids>]
+                                [--claude-project-dir <directory>]...
                                 [--resume] [--lock-wait-ms <n>]
                                 [--dry-run] [--json]
 aiwg sessions import <file> --source-id <id> [--workspace <id>] [--dry-run] [--json]
@@ -177,6 +179,28 @@ set. Without explicit roots or provider-home authorization, Codex remains
 roots are scanned. Maintenance refreshes scan only the roots saved in the
 manifest, including previously authorized role roots; new role roots and changes
 to `$CODEX_HOME` require a new authorized discovery.
+
+For a strict Claude boundary, repeat `--claude-project-dir <directory>` for each
+selected project directory. These paths replace Claude provider-home discovery:
+AIWG never enumerates sibling project directories and skips child symlinks and
+junctions. Selected roots must be real directories without link traversal.
+Nested session JSONL files within those roots remain discoverable. Relative paths
+resolve from the current directory. The exact roots are saved in the manifest;
+`import-discovered` and its preview use that saved selection. If the flag is
+repeated on import, its directory set must match the saved roots, otherwise
+rediscover first. Provider-home authorization does not widen this Claude boundary.
+
+Codex discovery reads both `.jsonl` and `.jsonl.zst` rollouts, including nested
+session directories. Node's built-in Zstandard decoder streams decompressed
+records in memory, with the usual record/source byte limits and no plaintext
+file on disk. Damaged streams leave coverage incomplete. Re-staging identical
+Codex content under the same source ID resumes without inserting duplicate events;
+replaced files with changed content still require explicit recovery.
+
+Discovery totals distinguish `unsupported`, `unreadable`, and `excluded` sources.
+Import preview and receipts retain those dispositions, and report `imported`
+(including duplicates and previously committed sources) separately. Unsupported
+or unreadable sources leave acquisition coverage partial, even with zero imports.
 
 Canonical root aliases are scanned once. Matching Codex rollouts are deduplicated
 by their `session_meta` ID (falling back to the filename UUID, then content digest).
@@ -771,7 +795,7 @@ as supported; everything else is unverified, not assumed to work.
 | Interrupted shard write leaves no partial shard or receipt; a re-run succeeds | Verified (fail closed) | `test/unit/cli/handlers/sessions-export-negatives.test.ts` (injected temp-write failure against the atomic temp+rename in `src/cli/handlers/sessions.ts`) |
 | Plan with an unsupported profile version refused before any output (`UNKNOWN_SCHEMA_MAJOR`) | Verified (fail closed) | `test/unit/cli/handlers/sessions-export-negatives.test.ts` |
 | Remaining provider sources (Copilot, Cursor, Hermes, etc.) -> `export plan/build` | Unverified but expected to work | The mapping in `src/sessions/fortemi-export-mapping.ts` reads only the normalized `Session`/`SessionEvent` catalog, not provider-specific fields -- Claude and Codex both pass through it unmodified, but no dedicated test exercises the remaining providers through the export pipeline yet |
-| A real external Fortemi consumer application importing the built shard | Verified (CI job `producer-consumer-receipt`) | `.gitea/workflows/fortemi-shard-conformance.yml` imports the synthetic Claude fixture into a temporary catalog and builds a full-v1 shard. It then checks the pinned Fortemi consumer's import, note and provenance APIs, and semantic re-export. First passing run: Gitea Actions run 92878 (2026-10-28). The job reruns on every main push that touches the session-export paths. |
+| A real external Fortemi consumer application importing the built shard | Verified (CI job `producer-consumer-receipt`) | `.gitea/workflows/fortemi-shard-conformance.yml` imports the synthetic Claude fixture into a temporary catalog and builds a full-v1 shard. It then checks the pinned Fortemi consumer's import, note and provenance APIs, and semantic re-export. First passing run: Gitea Actions run 92878 (2026-10-28). The job reruns on every main push that touches the session-export paths. The semantic re-export check allows one class of difference: when the source shard carries no embedding data, Fortemi returns the embedding infrastructure its database seeds (at most one default embedding configuration with `is_default: true`, at most one system set with slug `default` linked to it, and that set's memberships for notes the shard already holds), with no embeddings. Any other added, removed or changed record fails, and every failing file is reported (#4217). |
 | Remote or provider-reference-only attachment bytes | Not available | Never fetched; providers such as Claude web exports expose metadata/extracted text rather than original bytes |
 | Edited or branched Claude web-export conversations | Unverified | No fixture represents this; see `docs/providers/claude-code-sessions.md` known limitations |
 | `export unpack` re-importing recovered records back into a session catalog | Not implemented | `unpack` writes the recovered record graph to `index.json`; it does not reconstruct catalog rows |

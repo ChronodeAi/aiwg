@@ -1,3 +1,4 @@
+import { recordManagedCopy } from '../helpers/managed-copy-fixture.js';
 /**
  * Integration tests for `aiwg use all` disallow-list behaviour
  *
@@ -320,12 +321,15 @@ describe.skipIf(!GIT_AVAILABLE)('aiwg use all — deployment coverage', { timeou
         'aiwg-issue.md',
         'aiwg-pr.md',
         'use.md',
-        'steward.md',
+        // #4380: Claude Code has a built-in /steward, so the steward skill
+        // deploys and mirrors as aiwg-steward-routing on Claude.
+        'aiwg-steward-routing.md',
       ];
 
       for (const file of kernelBootstrapCommands) {
         expect(existsSync(path.join(commandsDir, file)), `${file} should be copied in as a Claude bootstrap command`).toBe(true);
       }
+      expect(existsSync(path.join(commandsDir, 'steward.md')), 'no /steward command may shadow the Claude Code built-in').toBe(false);
     });
 
   });
@@ -347,6 +351,7 @@ describe.skipIf(!GIT_AVAILABLE)('aiwg use all — deployment coverage', { timeou
         const agentsDir = path.join(projectDir, '.codex', 'agents');
         await fs.mkdir(agentsDir, { recursive: true });
         await fs.writeFile(path.join(agentsDir, 'stale-aiwg.toml'), '# aiwg:managed v0 test\nname = "stale"\n');
+        recordManagedCopy(path.join(agentsDir, 'stale-aiwg.toml'));
         await fs.writeFile(path.join(agentsDir, 'operator.toml'), 'name = "operator"\n');
         const result = runAiwgWithEnv(
           ['use', 'all', '--provider', 'codex', '--target', projectDir],
@@ -368,7 +373,7 @@ describe.skipIf(!GIT_AVAILABLE)('aiwg use all — deployment coverage', { timeou
         const codexAgents = existsSync(codexAgentsDir)
           ? (await fs.readdir(codexAgentsDir)).filter(name => name.endsWith('.toml'))
           : [];
-        expect(codexAgents).toEqual(['operator.toml']);
+        expect(codexAgents.sort()).toEqual(['operator.toml', 'stale-aiwg.toml']);
 
         const gitignore = await fs.readFile(path.join(projectDir, '.gitignore'), 'utf-8');
         expect(gitignore).toContain('.codex/');
@@ -379,7 +384,7 @@ describe.skipIf(!GIT_AVAILABLE)('aiwg use all — deployment coverage', { timeou
       }
     }, DEPLOY_TEST_TIMEOUT_MS);
 
-    it('deploys Pi prompts and kernel skills for the default bulk install', async () => {
+    it('indexes Pi prompts by default and copies them only on request', async () => {
       const homeDir = mkdtempSync(path.join(os.tmpdir(), 'aiwg-use-all-pi-home-'));
       try {
         const result = runAiwgWithEnv(
@@ -389,10 +394,13 @@ describe.skipIf(!GIT_AVAILABLE)('aiwg use all — deployment coverage', { timeou
         );
         expect(result.exitCode, `aiwg use all --provider pi failed:\nstdout: ${result.stdout}\nstderr: ${result.stderr}`).toBe(0);
         expect(existsSync(path.join(projectDir, '.agents', 'skills', 'aiwg-regenerate', 'SKILL.md'))).toBe(true);
-        expect(existsSync(path.join(projectDir, '.pi', 'prompts', 'address-issues.md'))).toBe(true);
+        expect(existsSync(path.join(projectDir, '.pi', 'prompts', 'address-issues.md'))).toBe(false);
         expect(existsSync(path.join(projectDir, 'AGENTS.md'))).toBe(true);
         expect(existsSync(path.join(projectDir, '.pi', 'settings.json'))).toBe(false);
-        expect(result.stdout).toMatch(/Deployed to Pi Coding Agent \(pi\)[\s\S]*\bCommands [1-9]\d*\b[\s\S]*\bSkills [1-9]\d*\b/);
+        expect(result.stdout).toMatch(/Deployed to Pi Coding Agent \(pi\)[\s\S]*\bCommands 0\b[\s\S]*\bSkills [1-9]\d*\b/);
+        const copied = runAiwgWithEnv(['use', 'all', '--provider', 'pi', '--target', projectDir, '--copy-all'], projectDir, { HOME: homeDir, USERPROFILE: homeDir });
+        expect(copied.exitCode, copied.stdout + copied.stderr).toBe(0);
+        expect(existsSync(path.join(projectDir, '.pi', 'prompts', 'address-issues.md'))).toBe(true);
       } finally {
         rmSync(homeDir, { recursive: true, force: true });
       }
@@ -413,7 +421,7 @@ describe.skipIf(!GIT_AVAILABLE)('aiwg use all — deployment coverage', { timeou
         expect(rootMirrorSkills.slice(-rootAddonSkills.length).sort()).toEqual(rootAddonSkills);
 
         const result = runAiwgWithEnv(
-          ['use', 'sdlc', '--provider', 'pi', '--target', projectDir, '--scope', 'user'],
+          ['use', 'sdlc', '--copy-all', '--provider', 'pi', '--target', projectDir, '--scope', 'user'],
           projectDir,
           { HOME: homeDir, USERPROFILE: homeDir, PI_CODING_AGENT_DIR: agentDir },
         );
@@ -447,6 +455,7 @@ describe.skipIf(!GIT_AVAILABLE)('aiwg use all — deployment coverage', { timeou
         const agentsDir = path.join(projectDir, '.claude', 'agents');
         await fs.mkdir(agentsDir, { recursive: true });
         await fs.writeFile(path.join(agentsDir, 'stale-aiwg.md'), '<!-- aiwg:managed v0 test -->\n# stale\n');
+        recordManagedCopy(path.join(agentsDir, 'stale-aiwg.md'));
         await fs.writeFile(path.join(agentsDir, 'operator.md'), '# operator\n');
         const result = runAiwgWithEnv(
           ['use', 'all', '--provider', 'claude', '--target', projectDir],
@@ -459,7 +468,7 @@ describe.skipIf(!GIT_AVAILABLE)('aiwg use all — deployment coverage', { timeou
         const agents = existsSync(agentsDir)
           ? (await fs.readdir(agentsDir)).filter(name => name.endsWith('.md'))
           : [];
-        expect(agents).toEqual(['operator.md']);
+        expect(agents.sort()).toEqual(['operator.md', 'stale-aiwg.md']);
       } finally {
         rmSync(homeDir, { recursive: true, force: true });
       }
@@ -484,7 +493,7 @@ describe.skipIf(!GIT_AVAILABLE)('aiwg use all — deployment coverage', { timeou
       const homeDir = mkdtempSync(path.join(os.tmpdir(), 'aiwg-testing-quality-codex-home-'));
       try {
         const result = runAiwgWithEnv(
-          ['use', 'testing-quality', '--provider', 'codex', '--target', projectDir],
+          ['use', 'testing-quality', '--copy-all', '--provider', 'codex', '--target', projectDir],
           projectDir,
           { HOME: homeDir, USERPROFILE: homeDir },
         );

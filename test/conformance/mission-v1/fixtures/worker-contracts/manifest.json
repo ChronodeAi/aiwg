@@ -15,14 +15,14 @@
       "source": "05-configuration-spec.md ### 4.1 Existing",
       "owner": "vscode-extension/schemas/aiwg.config.v1.json",
       "target": "properties.parallelism",
-      "sha256": "593c6b644dbe742c982a00c10c9fd445a912b9851f2423bb53e4fc8e0338d92d"
+      "sha256": "825e5cd4ef9594c933916bb8852cfd539355b0db2446b03c1c0fa2d96f2fbc3e"
     },
     {
       "file": "worker-selection.fragment.json",
       "source": "05-configuration-spec.md ### 4.2 Existing",
       "owner": "schemas/models/model-config-compatibility.v1.schema.json",
       "target": "properties.defaults.properties.workerSelection",
-      "sha256": "48c547835c50d0974a174fabb8f66636740eb97149840020cb5e1b5c73356ba1"
+      "sha256": "1f9f2d8339de6d52b9e6b278706185e618f28106a0c6605ad3b07503a633fbc1"
     },
     {
       "file": "worker-adapter.fragment.json",
@@ -43,7 +43,7 @@
       "source": "05-configuration-spec.md ### 4.4 Existing",
       "owner": "schemas/models/model-catalog.v1.schema.json",
       "target": "$defs.workerObservation",
-      "sha256": "ca01c0888722709e29a836247578c9bad4d277e3905bb6c36c3c86621469e283"
+      "sha256": "7361b40a842daa31d5edb7e74a1ef4db5608a47ea8818ecfe29f312c1f05b82b"
     },
     {
       "file": "mission-definitions.patch.json",

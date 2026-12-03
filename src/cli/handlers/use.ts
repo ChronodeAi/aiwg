@@ -1,13 +1,17 @@
+import { mirrorAntigravityAddon } from '../services/antigravity-user-scope.js';
 import { ContextWriteJournal } from '../../smiths/context-pipeline/context-file-safety.js';
 import type { ContextPipelineOptions, ContextPipelineResult } from '../../smiths/context-pipeline/types.js';
 import { trackTemporaryDirectory } from '../../utils/temporary-directory.js';
+import { codexHookTrustNextStep, readCodexHookTrust } from '../../smiths/hook-bridge/codex-trust.js';
+import { factoryHookTrustNextStep, readFactoryHookTrust } from '../../smiths/hook-bridge/factory-trust.js';
+import { hermesHookAcceptanceNextStep, readHermesHookAcceptance } from '../../smiths/hook-bridge/hermes-trust.js';
 /**
  * Use Command Handler
  *
  * Deploys AIWG frameworks (SDLC, Marketing, Writing) to the current project.
  * After deployment, registers deployed extensions in the extension registry.
  *
- * @implements @.aiwg/architecture/decisions/ADR-001-unified-extension-system.md
+ * @implements @docs/architecture/cli/adr-001-unified-extension-registry.md
  * @implements #56, #57
  * @source @src/cli/router.ts
  * @issue #33
@@ -25,6 +29,7 @@ import YAML from 'yaml';
 import { CommandHandler, HandlerContext, HandlerResult } from './types.js';
 import { createScriptRunner } from './script-runner.js';
 import { finalizePreparedProvider, prepareProviderDeployments } from '../services/provider-prepare-coordinator.js';
+import { deployEachProvider, resultForProvider } from './use-provider-results.js';
 import { getFrameworkRoot, getVersionInfo } from '../../channel/manager.mjs';
 import { getRegistry } from '../../extensions/registry.js';
 import { registerDeployedExtensions } from '../../extensions/deployment-registration.js';
@@ -41,6 +46,13 @@ import { getLogger } from '../log.js';
 import { installCockpit } from './cockpit.js';
 import { initHandler } from './init.js';
 import { selectAddonProfile } from './use-addon-profile.js';
+import { deploymentEditWarnings } from '../../providers/deployment-preservation.mjs';
+import { permitsBundleDeployment } from '../../config/installed-selection.js';
+import { REGISTRY_ID_TO_USE_NAME } from '../../config/framework-aliases.js';
+import { executeCopySelection, discoveryDeploymentArgs, reportDiscovery } from './use-copy-selection.js';
+import { bundleDeploymentScope, recordBundleDeployment, bundleProviderCopyArgs, projectLocalDeploymentContext, projectLocalCopyMode } from './bundle-deployment-mode.js';
+import { getAllAddons, getAllExtensions, omitsExtensions } from './use-additive-bundles.js';
+export { getAllAddons, getAllExtensions, USE_ALL_DISALLOW, USE_ALL_EXTENSIONS_DISALLOW } from './use-additive-bundles.js';
 import {
   checkCollisions,
   formatCollisionReport,
@@ -48,9 +60,11 @@ import {
 } from '../../smiths/skillsmith/collision-detector.js';
 import {
   discoverProjectLocalBundles,
+  formatProjectLocalTargetErrors,
   type ProjectLocalBundle,
 } from '../../extensions/project-local-discovery.js';
 import { PROJECT_LOCAL_TYPE_TO_DIR } from '../../extensions/project-local-paths.js';
+import { formatManifestValidationError } from '../../extensions/manifest.js';
 import { buildUpstreamRegistry } from '../../extensions/upstream-registry.js';
 import {
   resolveShadows,
@@ -100,7 +114,7 @@ let machineReadableUseDepth = 0;
 // rule-delivery transaction. Other built-ins retain their serial deploy path.
 const PREPARABLE_BUILTIN_PROVIDERS = new Set(['claude', 'codex', 'cursor', 'hermes', 'pi', 'warp']);
 // Context-pipeline: emits WORKSPACE.md + AIWG.md + provider adapters last.
-// for non-Claude providers per ADR-1 (.aiwg/architecture/adr-agents-md-aggregation.md).
+// for non-Claude providers per ADR-1 (docs/configuration/workspace-context.md).
 // Distinct from agentsmith (which creates subagent personas).
 import {
   generate as generateContextFiles,
@@ -108,6 +122,7 @@ import {
 } from '../../smiths/context-pipeline/index.js';
 import type { Platform } from '../../agents/types.js';
 import { verifyModelWrapperDeployment } from '../../models/wrapper-deployment.js';
+import { countRecordedFrameworkArtifacts, receiptIncludesOwner } from './use-owned-counts.js';
 import { countDeployedBundleFiles, countDeployedBundleRules } from './use-bundle-counts.js';
 import { reconcileDeployedSkillAssets } from './use-skill-assets.js';
 import {
@@ -133,7 +148,7 @@ import { createResourceCredentialProvider, prepareResourceCredentials } from '..
 /**
  * Valid framework identifiers
  */
-const VALID_FRAMEWORKS = ['sdlc', 'marketing', 'media-curator', 'film-production', 'research', 'forensics', 'dfir', 'security-engineering', 'ops', 'validation', 'knowledge-base', 'writing', 'general', 'all'] as const;
+const VALID_FRAMEWORKS = ['sdlc', 'marketing', 'media-curator', 'film-production', 'research', 'forensics', 'dfir', 'security-engineering', 'cicd-complete', 'cicd', 'ux-complete', 'ux', 'ops', 'validation', 'knowledge-base', 'writing', 'general', 'all'] as const;
 type Framework = typeof VALID_FRAMEWORKS[number];
 
 function providerReceiptWebReleaseOptions(): Omit<WebReleaseOptions, 'selector' | 'offline'> {
@@ -213,6 +228,10 @@ const MODE_MAP: Record<Framework, string> = {
   forensics: 'forensics',
   dfir: 'dfir',
   'security-engineering': 'security-engineering',
+  'cicd-complete': 'cicd-complete',
+  cicd: 'cicd-complete',
+  'ux-complete': 'ux-complete',
+  ux: 'ux-complete',
   ops: 'ops-complete',      // ops-complete manifest id is 'ops-complete' (modeAlias: ops)
   validation: 'validation-complete',
   'knowledge-base': 'knowledge-base',
@@ -339,6 +358,10 @@ const FRAMEWORK_DIR_MAP: Partial<Record<string, string>> = {
   forensics: 'forensics-complete',
   dfir: 'forensics-complete',
   'security-engineering': 'security-engineering',
+  'cicd-complete': 'cicd-complete',
+  cicd: 'cicd-complete',
+  'ux-complete': 'ux-complete',
+  ux: 'ux-complete',
   ops: 'ops-complete',
   validation: 'validation-complete',
   'knowledge-base': 'knowledge-base',
@@ -350,33 +373,6 @@ const FRAMEWORK_DIR_MAP: Partial<Record<string, string>> = {
 /** Resolve actual framework directory name for a given user-facing name. */
 export function resolveFrameworkDir(framework: string): string | undefined {
   return FRAMEWORK_DIR_MAP[framework];
-}
-
-/**
- * Addons excluded from `aiwg use all`.
- * aiwg-dev is contributor-only tooling — not for end users.
- */
-export const USE_ALL_DISALLOW = new Set(['aiwg-dev']);
-
-/**
- * Whether an addon's manifest keeps it out of bulk deploys (#2641).
- *
- * `devOnly` marks contributor tooling; `explicitInstall` marks an addon that is
- * deployed only when named, such as `aiwg use decision-engine`. Both match
- * `discoverAddons()` in tools/agents/providers/base.mjs, which applies the same
- * rule to framework-mode deploys.
- *
- * `autoInstall: false` is deliberately NOT an exclusion signal: most addons
- * declare it (and the extension manifest schema defaults to it), so honoring
- * it would drop most addons from `all` for existing users.
- */
-async function isExplicitOnlyAddon(addonDir: string): Promise<boolean> {
-  try {
-    const manifest = JSON.parse(await fs.readFile(path.join(addonDir, 'manifest.json'), 'utf8'));
-    return manifest?.devOnly === true || manifest?.explicitInstall === true;
-  } catch {
-    return false;
-  }
 }
 
 /** Full-framework setup requires the corpus omitted by the lightweight CLI. */
@@ -406,56 +402,6 @@ async function bundledSetupPrerequisiteMessage(frameworkRoot: string): Promise<s
     '  npm install -g aiwg',
     '@aiwg/cli can still query signed web resources and deploy external project-local bundles.',
   ].join('\n');
-}
-
-/**
- * Discover all addon names from the filesystem, minus the disallow list and
- * addons whose manifest restricts them to explicit installs.
- */
-export async function getAllAddons(frameworkRoot: string): Promise<string[]> {
-  const addonsDir = path.join(frameworkRoot, 'agentic/code/addons');
-  const entries = await fs.readdir(addonsDir, { withFileTypes: true });
-  const candidates = entries.filter(e => e.isDirectory() && !USE_ALL_DISALLOW.has(e.name));
-  const excluded = await Promise.all(candidates.map(e => isExplicitOnlyAddon(path.join(addonsDir, e.name))));
-  return candidates.filter((_, index) => !excluded[index]).map(e => e.name);
-}
-
-/**
- * Extensions excluded from `aiwg use all` deployment.
- * `api-adapter` is an OpenAPI spec, not a deployable artifact bundle.
- */
-export const USE_ALL_EXTENSIONS_DISALLOW = new Set(['api-adapter']);
-
-/**
- * Discover all extension names from `agentic/code/extensions/*` (#1221).
- *
- * Extensions are addon-shaped bundles with their own `manifest.json`,
- * `skills/`, `rules/`, and `templates/` directories. Only directories
- * containing a `manifest.json` are considered deployable; bare directories
- * (e.g. `api-adapter` which only ships an OpenAPI spec) are skipped.
- */
-export async function getAllExtensions(frameworkRoot: string): Promise<string[]> {
-  const extensionsDir = path.join(frameworkRoot, 'agentic/code/extensions');
-  let entries: import('fs').Dirent[];
-  try {
-    entries = await fs.readdir(extensionsDir, { withFileTypes: true });
-  } catch {
-    return [];
-  }
-  const result: string[] = [];
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    if (USE_ALL_EXTENSIONS_DISALLOW.has(entry.name)) continue;
-    const manifestPath = path.join(extensionsDir, entry.name, 'manifest.json');
-    try {
-      await fs.access(manifestPath);
-      result.push(entry.name);
-    } catch {
-      // Directory without a manifest is not deployable as an extension.
-      continue;
-    }
-  }
-  return result;
 }
 
 /**
@@ -512,7 +458,7 @@ export function mainDeploymentIncludesAddons(
   selectedMode: string,
   providerDeployArgs: string[],
 ): boolean {
-  return (((provider === 'claude' || provider === 'pi' || provider === 'omp')
+  return (((provider === 'claude' || provider === 'pi' || provider === 'omp' || provider === 'devin')
     && ['general', 'sdlc', 'both', 'all'].includes(selectedMode))
     || (provider === 'codex' && selectedMode === 'all'))
     && !providerDeployArgs.some(arg => arg === '--source' || arg.startsWith('--source='))
@@ -708,6 +654,7 @@ function getProviderKernelSkillsPath(provider: string): string {
 
 const PROVIDER_GENERATED_GITIGNORE_PATTERNS: Record<string, string[]> = {
   codex: ['.codex/', '.agents/'],
+  devin: ['.devin/', '.windsurf/', '.agents/'],
 };
 
 /**
@@ -724,7 +671,7 @@ export async function ensureProviderGeneratedDirsIgnored(
   provider: string,
   opts: { dryRun: boolean; verbose: boolean },
 ): Promise<void> {
-  if (opts.dryRun) return;
+  if (opts.dryRun || provider === 'flue') return; // Flue records its ignore edit inside the provider transaction.
 
   const patterns = gitignorePatternsForDeploy(provider);
   if (patterns.length === 0) return;
@@ -770,9 +717,11 @@ const MIRRORED_KERNEL_COMMAND_SKILLS = new Set([
   'aiwg-mission',
   'use',
   'steward',
+  // Claude deploys the steward skill as aiwg-steward-routing (#4380).
+  'aiwg-steward-routing',
 ]);
 
-function shouldMirrorStandardCommandSkill(skillName: string): boolean {
+export function shouldMirrorStandardCommandSkill(skillName: string): boolean {
   return skillName.startsWith('flow-') || MIRRORED_STANDARD_COMMAND_SKILLS.has(skillName);
 }
 
@@ -792,6 +741,7 @@ async function validateDeployedModelWrappers(options: {
   filtered: boolean;
   verbose: boolean;
 }): Promise<HandlerResult | null> {
+  if (useDeployment?.indexOnly) return null;
   const paths = getProviderPaths(options.provider);
   const agentsPath = paths.agents ? resolveProviderPath(options.target, paths.agents) : null;
   const { collectProviderInventory } = await import('../../providers/provider-inventory.js');
@@ -878,6 +828,9 @@ async function mirrorStandardCommandSkills(opts: {
       verbose: opts.verbose,
       deployVersion: deploymentVersion(opts.frameworkRoot),
       nameFilter: shouldMirrorStandardCommandSkill,
+      // OMP agents run in the project without AIWG_ROOT; their prompts read
+      // named templates, flow criteria, schemas and rules from project copies.
+      frameworkAssetRoot: opts.provider === 'omp' ? opts.frameworkRoot : undefined,
     });
     count += result.translated.length;
   }
@@ -967,6 +920,10 @@ const NEXT_STEPS: Record<string, string[]> = {
   'media-curator': agenticNextSteps('Open platform:    Open your chosen AI tool and ask for a media collection next action.'),
   'research': agenticNextSteps('Open platform:    Open your chosen AI tool and ask for a research workflow next action.'),
   'security-engineering': agenticNextSteps('Open platform:    Open your chosen AI tool and ask for a security-engineering decision path.'),
+  'cicd-complete': agenticNextSteps('Open platform:    Ask your AI tool to design your CI/CD pipeline.'),
+  cicd: agenticNextSteps('Open platform:    Ask your AI tool to design your CI/CD pipeline.'),
+  'ux-complete': agenticNextSteps('Open platform:    Ask your AI tool to design this screen.'),
+  ux: agenticNextSteps('Open platform:    Ask your AI tool to design this screen.'),
   'all': agenticNextSteps('Open platform:    Open Claude Code, Codex, Cursor, Warp, or your chosen AI tool.'),
 
   'hermes/sdlc': agenticNextSteps('Start Hermes:      Open a Hermes chat attached to this project.'),
@@ -978,7 +935,7 @@ const NEXT_STEPS: Record<string, string[]> = {
   'warp/sdlc': agenticNextSteps('Open Warp:         Start a Warp session in this project root.'),
   'copilot/sdlc': agenticNextSteps('Open VS Code:      Open this workspace and use Copilot Chat.'),
   'codex/sdlc': agenticNextSteps('Open Codex:        Restart Codex in this project root.'),
-  'windsurf/sdlc': agenticNextSteps('Open Devin Desktop: Open this project in Devin Desktop and ask Devin for AIWG status.'),
+  'devin/sdlc': agenticNextSteps('Open Devin Desktop: Open this project in Devin Desktop and ask Devin for AIWG status.'),
   'openclaw/sdlc': agenticNextSteps('Start OpenClaw:    Open OpenClaw with this project workspace.'),
   'openclaw/marketing': agenticNextSteps('Start OpenClaw:    Open OpenClaw with this project workspace.'),
   'openclaw/all': agenticNextSteps('Start OpenClaw:    Open OpenClaw with this project workspace.'),
@@ -1041,9 +998,9 @@ const SESSION_RELOAD_NOTICE: Record<string, {
     action: 'Open a fresh Warp tab — WARP.md is re-read on tab start.',
     rationale: 'Warp aggregates context from WARP.md when a new tab spawns; existing tabs keep the prior version.',
   },
-  windsurf: {
+  devin: {
     action: 'Restart Devin Desktop or reload the workspace so the aggregated AGENTS.md is re-parsed.',
-    rationale: 'Devin Desktop reads the Windsurf-compatible AGENTS.md once per workspace session.',
+    rationale: 'Devin Desktop reads AGENTS.md once per workspace session.',
   },
   factory: {
     action: 'Restart your Factory droid runtime to pick up new entries in .factory/droids/.',
@@ -1359,7 +1316,8 @@ async function countDeployedBundleSkills(
     let found = false;
     for (const dir of uniqueCandidateDirs) {
       for (const name of names) {
-        if (!(await fileExists(path.join(dir, name, 'SKILL.md')))) continue;
+        if (!(await fileExists(path.join(dir, name, 'SKILL.md')))
+          || !await receiptIncludesOwner(path.join(dir, name, 'SKILL.md'), new Set([path.basename(bundlePath)]))) continue;
         count++;
         found = true;
         break;
@@ -1419,6 +1377,7 @@ function firstFailureLine(message: string | undefined): string {
 
 async function deployOneProjectLocalBundle(opts: {
   bundle: ProjectLocalBundle;
+  bundleOnly?: boolean;
   ctx: HandlerContext;
   frameworkRoot: string;
   provider: string;
@@ -1461,24 +1420,14 @@ async function deployOneProjectLocalBundle(opts: {
       '--deploy-commands', '--deploy-skills', '--deploy-rules',
       '--provider', provider,
       '--target', target,
-      // Project-local skills MUST land in the per-project skills tier
-      // (#1228 follow-up). Default deploy mode after #1217 is no-copy +
-      // index-driven discovery, but that model assumes upstream skills at
-      // $AIWG_ROOT — project-local bundles live under the project's .aiwg/
-      // tree and aren't reachable via `aiwg discover` of the framework
-      // graph. Without --copy-all, the bundle's rules deploy but its skills
-      // never reach <provider>/.aiwg/skills/, leaving them invisible to
-      // both the platform and the index.
-      '--copy-all',
-      // That copy-all is the deployer's doing, not the operator's, so the
-      // provider's startup listing cap still applies; overflow lands on the
-      // standard tier instead of over the cap (#2561).
-      '--listing-budget',
+      // Honor the local bundle's declared mode independently of its parent pass.
+      ...bundleProviderCopyArgs(ctx.args), '--listing-budget',
       // Provenance for the managed marker (#2502). Without this the deployer
       // stamps `bundled`/`unknown`, and `aiwg refresh`'s stale-artifact prune —
       // whose desired set is the packaged framework corpus — deletes every
       // project-local agent in the same run that re-deployed it.
       '--deploy-source', 'project-local',
+      ...(opts.bundleOnly ? ['--bundle-only'] : []),
       '--deploy-version', projectLocalDeployVersion(bundle),
       ...modelArgs,
     ];
@@ -1575,15 +1524,15 @@ async function deployProjectLocalBundles(opts: {
 
   const discovery = await discoverProjectLocalBundles(projectDir);
 
-  if (discovery.errors.length > 0 && !quiet) {
-    ui.warn(`Project-local discovery surfaced ${discovery.errors.length} validation error(s) — run 'aiwg list --project-local' for details`);
+  for (const error of discovery.errors) {
+    ui.warn(`${error.path}: ${formatManifestValidationError(error)} — run 'aiwg list --project-local' for details`);
   }
 
   const targetBundles = onlyBundleId
     ? discovery.bundles.filter(b => b.id === onlyBundleId)
-    : discovery.bundles.filter(b => b.type !== 'provider');
+    : discovery.bundles.filter(b => b.type !== 'provider' && permitsBundleDeployment(projectDir, b.id, provider));
 
-  if (targetBundles.length === 0) {
+  if (targetBundles.length === 0 && discovery.bundles.length === 0) {
     if (!onlyBundleId) {
       const { hasProjectQuickref, deployProjectQuickref } = await import('../../extensions/project-quickref.js');
       try {
@@ -1656,7 +1605,8 @@ async function deployProjectLocalBundles(opts: {
     }
 
     const result = await deployOneProjectLocalBundle({
-      bundle, ctx, frameworkRoot, provider, target, dryRun, verbose, quiet, force, modelArgs,
+      bundleOnly: Boolean(onlyBundleId),
+      bundle, ctx: await projectLocalDeploymentContext(ctx, projectDir, bundle.id, provider, Boolean(onlyBundleId)), frameworkRoot, provider, target, dryRun, verbose, quiet, force, modelArgs,
     });
 
     if (result.exitCode !== 0) {
@@ -1711,10 +1661,12 @@ async function deployProjectLocalBundles(opts: {
           localPath: bundle.localPath,
           localType: bundle.type,
           manifestVersion: bundle.manifest.manifestVersion,
+          copy: projectLocalCopyMode(config, bundle.id, provider, ctx.args, Boolean(onlyBundleId)),
           artifactHashes,
           deployedArtifactHashes,
         });
         await writeAiwgConfig(projectDir, updated);
+        await recordBundleDeployment(projectDir, bundle.id, provider, updated.installed[bundle.id].deployedTo[provider].copy ? ['--copy-all'] : [], frameworkRoot, config);
       } catch (err) {
         // Non-fatal: deploy already succeeded
         ui.warn(`Project-local registry update failed for '${bundle.id}': ${err instanceof Error ? err.message : String(err)}`);
@@ -1725,7 +1677,7 @@ async function deployProjectLocalBundles(opts: {
   // Automatic reconciliation (also used by refresh/upgrade) must restore the
   // project search cache for existing bundles, just as a named local install
   // does. Named installs refresh once after all selected providers finish.
-  if (deployed > 0 && !dryRun && !onlyBundleId) {
+  if (discovery.bundles.length > 0 && !dryRun && !onlyBundleId) {
     try {
       await rebuildExternalBundleIndex(projectDir, 'project', verbose);
     } catch (error) {
@@ -1801,7 +1753,7 @@ for (const flag of [...MODEL_DEPLOY_VALUE_FLAGS, '--reasoning', '--coding', '--e
   USE_FLAGS_WITH_VALUES.add(flag);
 }
 const USE_BOOLEAN_FLAGS = new Set([
-  '--force', '--copy-all', '--copy-standard-skills', '--dry-run', '--verbose', '-v', '--quiet', '-q',
+  '--package', '--force', '--copy', '--copy-all', '--copy-standard-skills', '--dry-run', '--verbose', '-v', '--quiet', '-q',
   '--json', '--no-project-local', '--no-context-files', '--no-workspace-md',
   '--no-aiwg-md', '--no-agents-md', '--force-context-files', '--global', '--user',
   '--no-utils', '--ci-hooks-enabled', '--skip-conflicts', '--no-harness-agents',
@@ -1809,7 +1761,7 @@ const USE_BOOLEAN_FLAGS = new Set([
   '--allow-over-budget', '--no-hooks', '--no-attribution', '--enable-cross-provider-hooks',
   '--skip-commands-migration', '--listing-budget', '--mcp', '--as-agents-md',
   '--create-agents-md', '--commands-only', '--skills-only', '--rules-only',
-  '--save', '--save-user', '--help', '-h',
+  '--declare', '--save', '--save-user', '--help', '-h',
 ]);
 
 export function validateUseOptions(args: string[], preparedCapabilities = new Set<string>()): string | undefined {
@@ -1821,6 +1773,9 @@ export function validateUseOptions(args: string[], preparedCapabilities = new Se
     }
     if (USE_FLAGS_WITH_VALUES.has(arg)) {
       if (!args[i + 1] || args[i + 1].startsWith('-')) return `Missing value for option '${arg}'. See aiwg use --help.`;
+      if ((arg === '--provider' || arg === '--platform') && args[i + 1].includes(',')) {
+        return `Option '${arg}' accepts one provider. Use --providers for a comma-separated list. See aiwg use --help.`;
+      }
       i++;
     } else if (arg.startsWith('-') && !USE_BOOLEAN_FLAGS.has(arg)) {
       return `Unknown option '${arg}'. See aiwg use --help.`;
@@ -1849,9 +1804,12 @@ async function generateDeploymentContextFiles(options: ContextPipelineOptions): 
   return result;
 }
 
-let useDeployment: { resourceCredentials?: Awaited<ReturnType<typeof prepareResourceCredentials>>; version: string; skipAttribution?: boolean; skipContextFiles: boolean; contextFiles: ContextPipelineResult[] } | undefined;
+let useDeployment: { indexOnly?: boolean; ruleSelectionMode?: string; resourceCredentials?: Awaited<ReturnType<typeof prepareResourceCredentials>>; version: string; skipAttribution?: boolean; skipContextFiles: boolean; contextFiles: ContextPipelineResult[] } | undefined;
 function useDeploymentArgs(args: string[]): string[] {
-  const forwarded = [...args];
+  const forwarded = discoveryDeploymentArgs(args, useDeployment?.indexOnly === true);
+  const modeIndex = args.indexOf('--mode');
+  if (useDeployment && modeIndex >= 0) useDeployment.ruleSelectionMode ??= args[modeIndex + 1];
+  if (useDeployment?.ruleSelectionMode && !forwarded.includes('--rule-selection-mode')) forwarded.push('--rule-selection-mode', useDeployment.ruleSelectionMode);
   if (useDeployment && !forwarded.includes('--deploy-version')) forwarded.push('--deploy-version', useDeployment.version);
   if (useDeployment?.skipContextFiles && !forwarded.includes('--no-context-files')) forwarded.push('--no-context-files');
   if (useDeployment?.skipAttribution && !forwarded.includes('--no-attribution')) forwarded.push('--no-attribution');
@@ -2301,7 +2259,7 @@ function removeGlobalBootstrapFlags(args: string[]): string[] {
   const valueFlags = new Set(['--provider', '--platform', '--providers', '--scope', '--target', '--prefix']);
   const booleanFlags = new Set([
     '--global', '--user', '--ci-hooks-enabled', '--no-project-local',
-    '--no-context-files', '--no-hooks', '--no-workspace-signals',
+    '--no-context-files', '--no-workspace-signals',
   ]);
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i];
@@ -2558,6 +2516,7 @@ async function deployOmpUserSource(opts: {
   const adapter = await import(pathToFileURL(path.join(opts.frameworkRoot, 'tools/agents/providers/omp.mjs')).href);
   await adapter.deploy({ srcRoot: opts.source, target: opts.target, provider: 'omp', scope: 'user',
     mode: opts.mode ?? 'general', deployCommands: true, deploySkills: true, deployRules: true,
+    skillsOnly: !opts.copyAll, kernelOnly: !opts.copyAll, discoveryOnly: !opts.copyAll, copyMode: true,
     copyStandardSkills: opts.copyAll, quiet: true, contextFiles: !useDeployment?.skipContextFiles, deployVersion: deploymentVersion(opts.frameworkRoot) });
   const sourceBundles = new Set([opts.source]);
   const { resourceDirs } = resolveOmpPaths({ cwd: opts.target });
@@ -2715,6 +2674,7 @@ Options:
   --force                   Re-write every artifact, replacing files AIWG does
                             not currently manage. Use this to reclaim a
                             directory left behind by an older AIWG install.
+  --copy [bundle]           Opt in to provider copies for this bundle (or one bundle with all)
   --copy-all                Mirror standard-tier skills into the project; for
                             all, restore the full agent, command and rule surface
   --dry-run                 Preview the deployment without writing files
@@ -2730,6 +2690,7 @@ Additional options:
   --providers <a,b>         Providers for global bootstrap
   --prefix <dir>            Alias for --target
   --global, --user          Install to user scope
+  --package                Flue: import skills from @aiwg/flue; persist across update/refresh
   --copy-standard-skills    Alias for --copy-all (also restores the full surface)
   --profile <name>          Select workspace profile (implicit target: all)
   --workspace-signals       Show the workspace signal plan
@@ -2741,6 +2702,7 @@ Additional options:
   --filter <glob>, --filter-role <role>
                             Filter deployed agents
   --save, --save-user        Persist model selection
+  --declare                 Declare a bundle for --provider without deploying (project scope)
   --no-utils                Skip additive addon and extension passes
   --no-workspace-md, --no-aiwg-md, --no-agents-md
                             Suppress individual context files
@@ -2784,6 +2746,9 @@ export class UseHandler implements CommandHandler {
   }
 
   async execute(ctx: HandlerContext): Promise<HandlerResult> {
+    const selectedCopy = await executeCopySelection(ctx, next => this.execute(next));
+    if (selectedCopy) return selectedCopy;
+    if (ctx.args.includes('--declare')) return (await import('./bundle-declaration.js')).declareBundle(ctx);
     let resourceCredentials = useDeployment?.resourceCredentials;
     try {
       if (!resourceCredentials) {
@@ -2797,7 +2762,9 @@ export class UseHandler implements CommandHandler {
     if (invalidOption) return { exitCode: 2, message: invalidOption };
     const previousDeployment = useDeployment;
     useDeployment = {
+      indexOnly: !ctx.args.includes('--copy-all') && !ctx.args.includes('--copy-standard-skills'),
       resourceCredentials,
+      ruleSelectionMode: previousDeployment?.ruleSelectionMode,
       version: previousDeployment?.version ?? resolveDeployVersion(ctx.frameworkRoot || await getFrameworkRoot()),
       skipAttribution: previousDeployment?.skipAttribution || ctx.args.includes('--no-attribution'),
       skipContextFiles: previousDeployment?.skipContextFiles || ctx.args.includes('--no-context-files'),
@@ -2823,7 +2790,7 @@ export class UseHandler implements CommandHandler {
           result.message = [result.message, ...rollback.conflicts.map(conflict => `Context rollback conflict: ${conflict.path}: ${conflict.reason}`)].filter(Boolean).join('\n');
         }
       }
-      return result;
+      return reportDiscovery(ctx, result, useDeployment.indexOnly === true);
     } finally {
       journal?.dispose();
       useDeployment = previousDeployment;
@@ -2833,10 +2800,12 @@ export class UseHandler implements CommandHandler {
   private async executeDeployment(ctx: HandlerContext): Promise<HandlerResult> {
     // Normalize the physical framework directory just as addon folder aliases
     // are normalized, before orchestration/registry bookkeeping sees the name.
-    const aliasIndex = ctx.args.indexOf('sdlc-complete');
-    if (firstUsePositional(ctx.args) === 'sdlc-complete' && aliasIndex >= 0) {
+    const target = firstUsePositional(ctx.args);
+    const useName = target && Object.hasOwn(REGISTRY_ID_TO_USE_NAME, target) ? REGISTRY_ID_TO_USE_NAME[target] : undefined;
+    const aliasIndex = target ? ctx.args.indexOf(target) : -1;
+    if (useName && aliasIndex >= 0) {
       const args = [...ctx.args];
-      args[aliasIndex] = 'sdlc';
+      args[aliasIndex] = useName;
       ctx = { ...ctx, args };
     }
     const requestedBundle = firstUsePositional(ctx.args)
@@ -2929,6 +2898,9 @@ export class UseHandler implements CommandHandler {
       }
     }
 
+    if (coreResult.exitCode === 0 && !dryRun) for (const provider of providers) {
+      for (const warning of deploymentEditWarnings(projectDir, provider)) originalConsole.warn(warning);
+    }
     let result: UseDeploymentResult;
     if (dryRun && coreResult.exitCode === 0) {
       result = buildDryRunUseResult({
@@ -2964,10 +2936,11 @@ export class UseHandler implements CommandHandler {
       }
       const providerResults = [];
       for (const provider of providers) {
+        const providerResult = resultForProvider(coreResult, provider);
         const effectiveScope: DeploymentScope = provider === 'openclaw' || provider === 'openhuman'
           ? 'user'
           : requestedScope;
-        if (coreResult.exitCode === 0 && !dryRun) {
+        if (providerResult.exitCode === 0 && !dryRun) {
           try {
             const receiptOptions = {
               projectRoot: projectDir,
@@ -2998,8 +2971,8 @@ export class UseHandler implements CommandHandler {
           requestedBundles: [requestedBundle],
           contextOptOut,
           invocationStartedAt: dryRun ? undefined : startedAt,
-          deploymentExitCode: coreResult.exitCode,
-          deploymentMessage: coreResult.message,
+          deploymentExitCode: providerResult.exitCode,
+          deploymentMessage: providerResult.message,
           // A normal first deployment has no authenticated verifier handoff
           // yet, so receipt absence belongs in doctor/status rather than
           // degrading an otherwise successful `aiwg use` result.
@@ -3026,6 +2999,21 @@ export class UseHandler implements CommandHandler {
       }
     }
 
+    const codexTrustStep = !dryRun && result.exitCode === 0 && requestedScope === 'project' && providers.includes('codex')
+      ? codexHookTrustNextStep(await readCodexHookTrust(projectDir)) : '';
+    if (codexTrustStep) result.findings.push({
+      id: 'codex-prompt-discovery-trust', provider: 'codex', severity: 'info', message: codexTrustStep,
+    });
+    const factoryTrustStep = !dryRun && result.exitCode === 0 && requestedScope === 'project' && providers.includes('factory')
+      ? factoryHookTrustNextStep(await readFactoryHookTrust(projectDir)) : '';
+    if (factoryTrustStep) result.findings.push({
+      id: 'factory-hook-trust', provider: 'factory', severity: 'info', message: factoryTrustStep,
+    });
+    const hermesAcceptanceStep = !dryRun && result.exitCode === 0 && providers.includes('hermes')
+      ? hermesHookAcceptanceNextStep(await readHermesHookAcceptance()) : '';
+    if (hermesAcceptanceStep) result.findings.push({
+      id: 'hermes-prompt-discovery-acceptance', provider: 'hermes', severity: 'info', message: hermesAcceptanceStep,
+    });
     if (json) {
       return { exitCode: result.exitCode, message: JSON.stringify(result, null, 2), rawOutput: true };
     }
@@ -3050,7 +3038,7 @@ export class UseHandler implements CommandHandler {
     });
     return {
       exitCode: result.exitCode,
-      message: [coreResult.message, rendered, ...(previewActions ? [...previewActions].sort() : [])].filter(Boolean).join('\n'),
+      message: [coreResult.message, rendered, ...(previewActions ? [...previewActions].sort() : []), codexTrustStep, factoryTrustStep, hermesAcceptanceStep].filter(Boolean).join('\n'),
     };
   }
 
@@ -3160,7 +3148,6 @@ export class UseHandler implements CommandHandler {
             '--target', stageRoot,
             ...(externalBundle ? [] : ['--no-project-local']),
             '--no-context-files',
-            '--no-hooks',
             '--no-workspace-signals',
           ];
           const result = await this.execute({ ...ctx, cwd: stageRoot, args: innerArgs });
@@ -3213,10 +3200,13 @@ export class UseHandler implements CommandHandler {
       : null;
     const projectDir = getProjectDir(ctx, remainingArgs);
     let config = await readAiwgConfig(projectDir);
-    if (detectScope(remainingArgs) === 'project' && remainingArgs.includes('--scope')) {
+    // Validate the entire selection before auto-init can persist provider IDs (#3958).
+    {
       for (const requested of configuredGlobalProviders(remainingArgs, config)) {
         const resolved = await resolveProjectLocalProviderAdapter(projectDir, requested);
-        if (normalizeProviderDefinitionId(resolved.provider) === 'hermes') {
+        const provider = normalizeProviderDefinitionId(resolved.provider);
+        if (!provider) return { exitCode: 1, message: unsupportedProviderMessage(requested) ?? `Unknown provider: ${requested}` };
+        if (detectScope(remainingArgs) === 'project' && remainingArgs.includes('--scope') && provider === 'hermes') {
           return { exitCode: 1, message: "Hermes does not support --scope project: it discovers skills only under HERMES_HOME/skills (default ~/.hermes/skills). Use --scope user or an isolated HERMES_HOME profile shared with Hermes." };
         }
       }
@@ -3281,7 +3271,7 @@ export class UseHandler implements CommandHandler {
           : '';
         return {
           exitCode: 1,
-          message: `Error: Framework, addon, or extension name required\nFrameworks: sdlc, marketing, media-curator, film-production, research, forensics, dfir, security-engineering, ops, validation, knowledge-base, all\nAddons: rlm, ring, daemon, aiwg-dev (full list: \`aiwg list\`)\nExtensions: sys, net, it, sec, stream, dev (full list: \`aiwg list\`)\n'all' deploys the kernel surface (kernel skills, kernel and core rules, behaviors).${advisory}`,
+          message: `Error: Framework, addon, or extension name required\nFrameworks: sdlc, marketing, media-curator, film-production, research, forensics, dfir, security-engineering, cicd-complete (cicd), ux-complete (ux), ops, validation, knowledge-base, all\nAddons: rlm, ring, daemon, aiwg-dev (full list: \`aiwg list\`)\nExtensions: sys, net, it, sec, stream, dev (full list: \`ls $AIWG_ROOT/agentic/code/extensions\`)\n'all' deploys the kernel surface (kernel skills, kernel and core rules, behaviors).${advisory}`,
         };
       }
       const installedNames = Object.keys(config.installed);
@@ -3539,7 +3529,7 @@ export class UseHandler implements CommandHandler {
           }
         }
 
-        if (totalDeployed > 0 && totalFailed === 0 && !dryRunSingle) {
+        if (totalDeployed > 0 && !dryRunSingle) {
           try {
             await rebuildExternalBundleIndex(projectDir, 'project', verboseSingle);
             if (scopeSingle === 'user') {
@@ -3573,7 +3563,7 @@ export class UseHandler implements CommandHandler {
       }
       return {
         exitCode: 1,
-        message: `Error: Unknown target '${framework}'\nFrameworks: ${VALID_FRAMEWORKS.join(', ')}\n\n'all' deploys the kernel surface (kernel skills, kernel and core rules, behaviors).\nFor a single addon, run 'aiwg list' to see available addons.\nFor extensions (sys, net, it, sec, stream, dev), see $AIWG_ROOT/agentic/code/extensions/.\nFor project-local artifacts, run 'aiwg list --project-local'.\nRun 'aiwg help' for usage information.`,
+        message: formatProjectLocalTargetErrors(projectDir, framework, discovery) ?? `Error: Unknown target '${framework}'\nFrameworks: ${VALID_FRAMEWORKS.join(', ')}\n\n'all' deploys the kernel surface (kernel skills, kernel and core rules, behaviors).\nFor a single addon, run 'aiwg list' to see available addons.\nFor extensions (sys, net, it, sec, stream, dev), see $AIWG_ROOT/agentic/code/extensions/.\nFor project-local artifacts, run 'aiwg list --project-local'.\nRun 'aiwg help' for usage information.`,
       };
     }
 
@@ -3608,14 +3598,11 @@ export class UseHandler implements CommandHandler {
         }
 
         const runner = createUseScriptRunner(frameworkRoot);
-        const addonBaseArgs = ['--deploy-commands', '--deploy-skills', '--deploy-rules'];
+        const addonBaseArgs = ['--deploy-commands', '--deploy-skills', '--deploy-rules', '--bundle-only'];
         if (remainingArgs.includes('--allow-over-budget')) addonBaseArgs.push('--allow-over-budget');
         if (addonScope === 'user') addonBaseArgs.push('--scope', 'user');
-        // An explicitly selected upstream addon must be self-contained in the
-        // project. Unlike a full framework deploy, its standard skills cannot be
-        // left index-only: the user asked to install this specific bundle and
-        // its supporting scripts must travel with the skill directory.
-        addonBaseArgs.push('--copy-all');
+        addonBaseArgs.push(...bundleProviderCopyArgs(remainingArgs));
+        if (provider === 'flue' && remainingArgs.includes('--package')) addonBaseArgs.push('--package');
         addonBaseArgs.push(...modelDeployArgs);
         if (provider) addonBaseArgs.push('--provider', provider);
         if (target) addonBaseArgs.push('--target', target);
@@ -3627,7 +3614,7 @@ export class UseHandler implements CommandHandler {
         if (dryRunAddon) addonBaseArgs.push('--dry-run');
         if (remainingArgs.includes('--force')) addonBaseArgs.push('--force');
 
-        const activationOrder = isAddon
+        const activationOrder = isAddon && provider !== 'flue'
           ? await resolveRequiredAddonActivationOrder(frameworkRoot, framework)
           : [framework];
         const requiredAddons = activationOrder.slice(0, -1);
@@ -3699,7 +3686,7 @@ export class UseHandler implements CommandHandler {
         }
 
         if (!dryRunAddon && provider === 'omp' && (detectScope(remainingArgs) === 'user' || remainingArgs.includes('--user'))) {
-          try { await deployOmpUserSource({ frameworkRoot, source: addonSource, target, bundle: framework, copyAll: true }); }
+          try { await deployOmpUserSource({ frameworkRoot, source: addonSource, target, bundle: framework, copyAll: useDeployment?.indexOnly !== true }); }
           catch (error) { return { exitCode: 1, message: `OMP user deployment failed: ${error instanceof Error ? error.message : String(error)}` }; }
         }
 
@@ -3739,6 +3726,7 @@ export class UseHandler implements CommandHandler {
           };
         }
 
+        if (!dryRunAddon && provider === 'antigravity' && addonScope === 'user') await mirrorAntigravityAddon({ source: addonSource, target, bundle: framework });
         if (!dryRunAddon && (provider === 'openclaw' || (provider === 'grokbot' && addonScope === 'user'))) {
           try {
             await recordNativeAddonDeploy(addonSource, target, provider, framework);
@@ -3765,8 +3753,11 @@ export class UseHandler implements CommandHandler {
               source: 'bundled',
               manifestHash: await hashManifest(manifestPath),
               asPrimary: Boolean(explicitAddonProvider),
+              package: provider === 'flue' ? remainingArgs.includes('--package') : undefined,
+              copy: remainingArgs.includes('--copy-all') || remainingArgs.includes('--copy-standard-skills'),
             });
             await writeAiwgConfig(projectDir, updated);
+            await recordBundleDeployment(projectDir, framework, provider, remainingArgs, frameworkRoot, config);
             config = updated;
           } catch (error) {
             ui.warn(`Addon registry update failed for '${framework}': ${error instanceof Error ? error.message : String(error)}`);
@@ -3904,11 +3895,12 @@ export class UseHandler implements CommandHandler {
         const unsupported = unsupportedProviderMessage(requested);
         if (unsupported) return { exitCode: 1, message: unsupported };
         const resolved = resolveBuiltInProviderForUse(local.provider);
+        // Pi's discovery projection reads the preceding provider's recorded selection.
+        if (useDeployment?.indexOnly && resolved.provider === 'pi') { canPrepareConcurrently = false; break; }
         if (!PREPARABLE_BUILTIN_PROVIDERS.has(resolved.provider)) { canPrepareConcurrently = false; break; }
         const args = useDeploymentArgs(withProviderOverride([...deployFilteredArgs], resolved.provider));
         if (framework === 'all') {
-          const kernelOnly = !['pi', 'omp'].includes(resolved.provider)
-            && !remainingArgs.includes('--copy-all') && !remainingArgs.includes('--copy-standard-skills');
+          const kernelOnly = bundleDeploymentScope(framework, resolved.provider, remainingArgs).kernelOnly;
           if (kernelOnly) args.push('--kernel-only');
           const batchExtensions = resolved.provider === 'omp' && mainDeploymentIncludesAddons(resolved.provider, mode, args);
           if (batchExtensions) {
@@ -3916,7 +3908,7 @@ export class UseHandler implements CommandHandler {
               args.push('--additional-source', extensionPath(frameworkRoot, extension));
             }
           }
-          if ((companions.extensions.length > 0 && !kernelOnly && !batchExtensions)
+          if ((companions.extensions.length > 0 && !omitsExtensions(framework, resolved.provider, kernelOnly) && !batchExtensions)
             || (!mainDeploymentIncludesAddons(resolved.provider, mode, args) && companions.addons.length > 0)) {
             args.push('--defer-rule-projection');
           }
@@ -3935,29 +3927,23 @@ export class UseHandler implements CommandHandler {
         let session: Awaited<ReturnType<typeof prepareProviderDeployments>> | undefined;
         try {
           session = await prepareProviderDeployments(frameworkRoot, preparedJobs);
-          for (const [order, requested] of providers.entries()) {
-            await session.commit(order);
+          return await session.run(() => deployEachProvider(providers, async (requested, order) => {
+            await session!.commit(order);
             const capability = randomUUID();
             this.preparedProviderContinuations.add(capability);
             try {
-              const result = await this.execute({ ...ctx, args: [framework, '--provider', requested, preparedFlag, capability, ...remainingArgs] });
-              if (result.exitCode !== 0) return result;
+              return await this.execute({ ...ctx, args: [framework, '--provider', requested, preparedFlag, capability, ...remainingArgs] });
             } finally {
               this.preparedProviderContinuations.delete(capability);
             }
-          }
-          return { exitCode: 0 };
+          }));
         } catch (error) {
           return { exitCode: 1, message: `Concurrent provider preparation failed: ${error instanceof Error ? error.message : String(error)}` };
         } finally {
           await session?.dispose();
         }
       }
-      for (const p of providers) {
-        const result = await this.execute({ ...ctx, args: [framework, '--provider', p, ...remainingArgs] });
-        if (result.exitCode !== 0) return result;
-      }
-      return { exitCode: 0 };
+      return deployEachProvider(providers, p => this.execute({ ...ctx, args: [framework, '--provider', p, ...remainingArgs] }));
     }
 
     const requestedProvider = providers[0];
@@ -3972,19 +3958,16 @@ export class UseHandler implements CommandHandler {
       return { exitCode: 1, message: unsupportedMessage };
     }
     if (requestedProvider.trim().toLowerCase() === 'windsurf') {
-      ui.warn("Provider id 'windsurf' is deprecated; use '--provider devin' for Devin Desktop. Existing .windsurf/ output paths remain supported.");
+      ui.warn("Provider id 'windsurf' is deprecated; use '--provider devin' for Devin Desktop. Deploying native .devin/ paths; managed .windsurf/ output will be migrated.");
     }
     const provider = builtInProviderResolution.provider;
     const providerDeployArgs = builtInProviderResolution.requestedProvider
       ? withProviderOverride(deployFilteredArgs, provider)
       : deployFilteredArgs;
-    const bulkKernelOnly = framework === 'all'
-      && !['pi', 'omp'].includes(provider)
-      && !remainingArgs.includes('--copy-all')
-      && !remainingArgs.includes('--copy-standard-skills');
+    const bulkKernelOnly = bundleDeploymentScope(framework, provider, remainingArgs).kernelOnly;
     if (bulkKernelOnly) providerDeployArgs.push('--kernel-only');
-    const allAddons = companions.addons;
-    const allExtensions = bulkKernelOnly ? [] : companions.extensions;
+    const allAddons = provider === 'flue' ? [] : companions.addons;
+    const allExtensions = provider === 'flue' || omitsExtensions(framework, provider, bulkKernelOnly) ? [] : companions.extensions;
     const mainIncludesAddons = mainDeploymentIncludesAddons(provider, mode, providerDeployArgs);
     // OMP extension sources share the root transaction and binding scan.
     const batchedOmpExtensions = provider === 'omp' && mainIncludesAddons ? allExtensions : [];
@@ -4198,7 +4181,7 @@ export class UseHandler implements CommandHandler {
     // Deploy project-local bundles (#1035). Auto-runs after upstream addons unless
     // --no-project-local. Idempotent — overwrites prior deploys. Skipped under
     // --dry-run-disabled scenarios for safety; --dry-run is honored and logged.
-    if (!skipProjectLocal) {
+    if (!skipProjectLocal && provider !== 'flue') {
       const plResult = await deployProjectLocalBundles({
         ctx,
         frameworkRoot,
@@ -4225,7 +4208,7 @@ export class UseHandler implements CommandHandler {
     // Pi model selection/headless routing is delivered by #2151. Until that
     // adapter exists, do not require model-wrapper artifacts that Pi cannot
     // load; resource deployment remains independently valid.
-    if (!dryRun && !skipUtils && !bulkKernelOnly && !['pi', 'omp'].includes(provider)) {
+    if (!dryRun && !skipUtils && !bulkKernelOnly && !['pi', 'omp', 'flue'].includes(provider)) {
       const wrapperValidation = await validateDeployedModelWrappers({
         provider,
         target,
@@ -4304,7 +4287,8 @@ export class UseHandler implements CommandHandler {
             dryRun,
             verbose,
             deployVersion: deploymentVersion(frameworkRoot),
-            nameFilter: shouldMirrorKernelCommandSkill,
+            nameFilter: name => shouldMirrorKernelCommandSkill(name) && !(provider === 'claude' && name === 'steward'),
+            frameworkAssetRoot: provider === 'omp' ? frameworkRoot : undefined,
           });
           if (verbose && kernel.translated.length > 0) {
             ui.success(`Mirrored ${kernel.translated.length} kernel skills → commands (${provider})`);
@@ -4375,7 +4359,7 @@ export class UseHandler implements CommandHandler {
         if (!prebuilt && await fs.access(path.join(aiwgRootForIndex, 'prebuilt', 'framework-relations', 'manifest.json')).then(() => true).catch(() => false)) {
           const { selectPrebuiltRelations } = await import('../../artifacts/relations.js');
           const reason = selectPrebuiltRelations(aiwgRootForIndex).reason ?? 'packaged search index is missing, stale, or does not match the source';
-          ui.dim(`  Packaged index unavailable: ${reason}.`);
+          ui.dim(verbose ? `  Packaged index unavailable: ${reason}.` : '  Packaged index unavailable; rebuilding capability index.');
         }
         ui.dim('  Indexing operational assets for agent-side lookup.');
 
@@ -4410,7 +4394,8 @@ export class UseHandler implements CommandHandler {
     // registry record written below (#621) reflects the real deploy even on
     // a verbose run — the prior `if (quiet)` guard left the record
     // `{agents: 0, commands: 0, skills: 0, rules: 0}` on `-v` runs.
-    const counts = await countDeployedArtifacts(target, paths, provider);
+    const counts = dryRun ? await countDeployedArtifacts(target, paths, provider)
+      : await countRecordedFrameworkArtifacts(target, provider, framework, frameworkRoot, remainingArgs);
 
     // Deploy CI workflow files when --ci-hooks-enabled is set (#661)
     if (ciHooksEnabled) {
@@ -4535,10 +4520,10 @@ export class UseHandler implements CommandHandler {
     // PUW-018 (#1119) cross-provider hook bridge — opt-in via
     // --enable-cross-provider-hooks. When enabled and at least one canonical
     // hook source exists at agentic/code/addons/aiwg-hooks/canonical/*.yaml,
-    // translate to provider-native artifacts (Codex TOML, Copilot JSON,
+    // translate to provider-native artifacts (Codex project JSON, Copilot JSON,
     // Factory shell, Hermes Python plugin). Per ADR-3 §7 autoInstall policy
     // this is opt-in.
-    if (remainingArgs.includes('--enable-cross-provider-hooks') && !dryRun) {
+    if (remainingArgs.includes('--enable-cross-provider-hooks') && !remainingArgs.includes('--no-hooks') && !dryRun) {
       try {
         const { loadHookSources, bridgeAll } = await import('../../smiths/hook-bridge/index.js');
         const { sources, errors } = await loadHookSources(frameworkRoot);
@@ -4587,18 +4572,17 @@ export class UseHandler implements CommandHandler {
           : null;
         if (!frameworkManifestPath) throw new Error('no manifest for general/writing mode');
         const mHash = await hashManifest(frameworkManifestPath);
-        const updatedConfig = updateInstalled(config, framework, provider, {
-          agents: counts.agents,
-          commands: counts.commands,
-          skills: counts.skills,
-          rules: counts.rules,
-        }, {
+        const updatedConfig = updateInstalled(config, framework, provider, counts, {
           version: versionInfo.version,
           source: 'bundled',
           manifestHash: mHash,
           asPrimary: Boolean(explicitProvider),
+          package: provider === 'flue' ? remainingArgs.includes('--package') : undefined,
+          copy: remainingArgs.includes('--copy-all') || remainingArgs.includes('--copy-standard-skills'),
+          ...bundleDeploymentScope(framework, provider, remainingArgs),
         });
         await writeAiwgConfig(projectDir, updatedConfig);
+        await recordBundleDeployment(projectDir, framework, provider, remainingArgs, frameworkRoot, config);
       } catch {
         // Non-fatal: config tracking failure must not block deployment
       }

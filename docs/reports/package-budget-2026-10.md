@@ -73,3 +73,103 @@ Regression tests exercise actual CLI exit statuses at and above each boundary,
 measurement failures, and the packaging workflow wiring. Future intentional
 increases should update the script defaults and record their measurements and
 tradeoffs in the change description or commit message.
+
+## November 2026 update: file budget
+
+After 2026.11.0 the package reached 8,001 files against the 8,000 file budget,
+and the post-merge packaging lane failed. The extra file is the published
+October 2026 blog post. Blog posts are part of the shipped discovery corpus: the
+prebuilt relationship index digests `docs/`, so excluding them from the package
+would make every installed index stale.
+
+Raise the file budget from 8,000 to 8,800, about 10% headroom over the measured
+count, the same margin the October decision chose. The packed and unpacked limits
+stay unchanged.
+
+Measured on `main` at 6eb4670df in the CI packaging lane after the full release
+build:
+
+| Metric | Measured | Budget |
+| --- | ---: | ---: |
+| Packed | 19,218.3 KiB | 23,000 KiB |
+| Unpacked | 79.50 MiB | 80.08 MiB (82,000 KiB) |
+| Files | 8,001 | 8,800 |
+
+The unpacked size now has under 1% headroom. The next corpus growth will reach
+that limit, which needs its own measured review rather than another file-count
+raise.
+
+## Amendment — 2026-11-06 (template and flow links in the prebuilt index, #3929/#3930)
+
+#3929 made the index record the templates that skills, agents and flows use, and gave flows their dependencies, so templates surface with the components that need them. The operator directed (2026-11-06, #3930) that this template-to-asset mapping ship in the precomputed index package. The packaged Fortemi export grows accordingly.
+
+Measured on main 0b6134941 against 23d22a0de (`npm pack --dry-run --json`):
+
+| Metric | Before | After | Old limit | New limit |
+|---|---|---|---|---|
+| `prebuilt/fortemi-core/framework/aiwg-fortemi-index-v2.json` | 14,840,750 B | 15,396,290 B (+542 KiB) | 15,000,000 B | 16,000,000 B |
+| Unpacked package | ≈ 81,750 KiB | 82,278 KiB | 82,000 KiB | 83,500 KiB |
+| Packed package | — | 19,359 KiB | 23,000 KiB | unchanged |
+
+All other source growth in the range is about 17 KiB of rule and template text. The new limits leave room for #3930, which adds templates to the framework-relations package. Any further growth still needs review.
+
+## Amendment — 2026-11-11 (2026.11.6 Wave 1 features)
+
+Main CI run 103559 (main c3e1020bf) failed the package lifecycle budget: unpacked 81.58 MiB against 81.54 MiB (83,500 KiB). The growth since the 2026-11-06 amendment is intentional shipped content: the 2026.11.5 fixes and the 2026.11.6 Wave 1 features, among them the `plugin-search` skill and guide (#4084), project-local flow registration (#4089), Grok Build agent deployment and capture fixtures (#4100, #4101), the Factory, Copilot and BYOK provider guidance (#4066, #4072, #4092), and the matching index entries.
+
+Measured on main c3e1020bf (`node tools/cli/check-install-size.mjs --verbose`):
+
+| Metric | Value | Old limit | New limit |
+|---|---|---|---|
+| Unpacked package | 81.58 MiB (≈83,540 KiB) | 83,500 KiB | 85,000 KiB |
+| Packed package | 19,618 KiB | 23,000 KiB | unchanged |
+| Files | 8,165 | 8,800 | unchanged |
+
+The new limit leaves about 1.4 MiB of headroom, similar to the previous amendment. Any further growth still needs review.
+
+
+## Amendment — 2026-11-26 (2026.11.10: cicd-complete and feature flags)
+
+Main CI `ci:fortemi-index` failed the prebuilt export limit after the cicd-complete framework landed (#4441, #4442, #4458; 59 index items, about 387 KB, normal per-item size, no duplicates). The release still adds the cicd user guide (#4486) and the feature-flags epic (#4431: sdlc-complete changes plus a new `launchdarkly` addon). The operator chose to raise the limits rather than block those merges on index compaction, which is tracked separately.
+
+Measured with the corpus-digest fix in the same change (`ci:fortemi-index` passes end to end, 4,273 items):
+
+| Metric | Value | Old limit | New limit |
+|---|---|---|---|
+| `prebuilt/fortemi-core/framework/aiwg-fortemi-index-v2.json` | 16,139,501 B (main a2f4f4080 + fix; the later docs-only guide adds little) | 16,000,000 B | 18,000,000 B |
+| Unpacked package | 83.73 MiB (≈85,740 KiB) | 86,000 KiB | 88,000 KiB |
+| Packed package | 20,068 KiB | 23,000 KiB | unchanged |
+| Files | 8,519 | 8,800 | unchanged |
+
+Headroom after this change is about 1.86 MB for the index and about 2.2 MiB unpacked. It is shared by the feature-flags epic and anything else in 2026.11.10. Per-item bytes are dominated by `search`, `relationships` and `skos_concepts` (about 60% of the export), so compaction should target those fields. Any further growth still needs review.
+
+## Amendment, 2026-11-28: file budget after the 2026.11.10 frameworks
+
+Main CI run 120186 (main ab19e6ae8) failed the Package lifecycle budget check: **8,802 files against the 8,800 file budget**. Packed and unpacked sizes were within their limits. The growth since the 8,800 decision is new opt-in capability, mostly shipped twice (bundle source plus its generated plugin copy):
+
+| Bundle (packed files, measured on ab19e6ae8) | Files |
+|---|---|
+| cicd-complete framework, plugin copy and CI provider extensions, including the enterprise constraint families (#4421, #4524–#4528) | 195 |
+| launchdarkly addon and plugin copy (#4431) | 120 |
+| ux-complete framework and plugin copy (#4530–#4532) | 78 |
+
+Excluding these would remove shipped, user-selectable frameworks or their plugin copies, so the file budget rises instead.
+
+| Metric | Value (ab19e6ae8) | Old limit | New limit |
+|---|---|---|---|
+| Files | 8,802 (CI) / 8,808 (local pack) | 8,800 | **9,700** |
+| Unpacked package | 85.08–85.20 MiB | 88,000 KiB (85.94 MiB) | unchanged |
+| Packed package | 20,346 KiB | 23,000 KiB | unchanged |
+
+The new file limit is about 10% over the measured count, the same headroom rule as the earlier amendments. It covers the rest of the ux-complete epic (#4533–#4537) and the cicd agent work (#4529). **Unpacked size now has under 1 MiB of headroom**, so the next bundle growth will reach it; that limit needs its own measured review then, not a pre-emptive raise.
+
+## Amendment, 2026-12-02: limits lowered with the compact prebuilt index (#4487)
+
+The prebuilt Fortemi export now interns repeated strings (package-only v3 shape; the old v2 shape still loads). On a frozen 4,442-item corpus it shrank from 16,701,554 B to 11,203,630 B (32.9%), with identical top-3 results on the release matrix. Measured on the #4487 branch at base e7f6231ee:
+
+| Metric | Value | Old limit | New limit |
+|---|---|---|---|
+| Prebuilt index export | 11,203,640 B | 18,000,000 B | 12,000,000 B |
+| Packed package | 19,155.2 KiB | 23,000 KiB | 21,000 KiB |
+| Unpacked package | 79.26 MiB | 88,000 KiB | 85,000 KiB |
+| Files | 8,934 | 9,700 | unchanged |

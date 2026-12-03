@@ -1,8 +1,9 @@
 // Linux host measurements shared by dispatch preflight and resource reports.
-import { readFileSync, readdirSync, statfsSync } from 'node:fs';
+import { accessSync, constants as fsConstants, lstatSync, readFileSync, readdirSync, statfsSync } from 'node:fs';
 import os from 'node:os';
+import { dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { WORKER_INVOCATION_MARKER } from './worker-invocation-marker.mjs';
+import { readWorkerAttribution, workerWorkspace } from './worker-attribution.mjs';
 const BYTES_PER_GB = 1024 ** 3;
 
 /**
@@ -57,7 +58,7 @@ function listWorkerUnits({ spawn = spawnSync } = {}) {
   try {
     const result = spawn('systemctl', ['--user', 'list-units', '--type=service',
       '--state=running,activating', '--no-legend', '--plain', 'aiwg-worker-*'],
-    { encoding: 'utf8', timeout: 1000 });
+    { encoding: 'utf8', timeout: 1000, stdio: ['ignore', 'pipe', 'pipe'] });
     if (result.error || result.status !== 0) return undefined;
     return [...new Set(String(result.stdout ?? '').split('\n')
       .map(line => /^(aiwg-worker-[^\s]+\.service)\s/.exec(line.trim())?.[1]).filter(Boolean))];
@@ -73,6 +74,7 @@ function countWorkerProcesses({
   readDir = readdirSync,
   readText = path => readFileSync(path, 'utf8'),
   uid = process.getuid?.(),
+  workspace,
   groupNames = [],
   listWorkerUnits: readUnitList,
   countWorkerUnits: readUnitCount,
@@ -86,8 +88,10 @@ function countWorkerProcesses({
     if (Number.isInteger(counted) && counted >= 0) units = counted;
   } catch { /* Owned-process scanning remains available. */ }
   const source = units === undefined ? 'owned-process-fallback' : 'systemd-units-and-marked-processes';
-  // Reuse existing identities; UUID-only IDs carry no group evidence.
+  const currentWorkspace = workerWorkspace(workspace);
+  // Keep legacy unambiguous group names; explicit markers add workspace ownership.
   const identify = value => new Set(groupNames.filter(name => value === name || value.startsWith(`${name}-`)));
+  const unitEvidence = new Map([...(unitNames ?? [])].map(unit => [unit, new Set()]));
   const unitGroups = new Map([...(unitNames ?? [])].map(unit =>
     [unit, identify(unit.slice('aiwg-worker-'.length, -'.service'.length))]));
   let entries, procUnavailable = false;
@@ -97,9 +101,7 @@ function countWorkerProcesses({
     entries = []; procUnavailable = true;
   }
   const hostCliProcesses = { codex: 0, muse: 0 };
-  const invocations = new Set(), unitInvocations = new Set();
-  const invocationGroups = new Map();
-  const merge = (target, evidence) => { for (const name of evidence) target.add(name); };
+  const invocations = new Map();
   for (const entry of entries) {
     if (!/^\d+$/.test(entry)) continue;
     try {
@@ -112,27 +114,42 @@ function countWorkerProcesses({
       const comm = optional('comm').trim();
       if (comm === 'codex') hostCliProcesses.codex += 1;
       if (comm === 'muse-bin' || comm === 'muse') hostCliProcesses.muse += 1;
-      const marker = optional('environ').split('\0').find(field => field.startsWith(`${WORKER_INVOCATION_MARKER}=`));
-      const invocation = marker?.slice(WORKER_INVOCATION_MARKER.length + 1);
-      if (!invocation) continue;
-      invocations.add(invocation);
-      if (!invocationGroups.has(invocation)) invocationGroups.set(invocation, identify(invocation));
+      const evidence = readWorkerAttribution(optional('environ'));
+      if (!evidence.invocation) continue;
+      if (!invocations.has(evidence.invocation)) invocations.set(evidence.invocation,
+        { evidence: new Set(), groups: identify(evidence.invocation), units: new Set() });
+      const record = invocations.get(evidence.invocation);
+      if (evidence.workspace && evidence.group) record.evidence.add(JSON.stringify([evidence.workspace, evidence.group]));
       const cgroupUnits = optional('cgroup').match(/aiwg-worker-[^/\s]+\.service(?=\/|\s|$)/g) ?? [];
-      if (cgroupUnits.some(unit => unitNames ? unitNames.has(unit) : units > 0)) unitInvocations.add(invocation);
-      for (const unit of cgroupUnits.filter(unit => unitGroups.has(unit))) {
-        merge(unitGroups.get(unit), invocationGroups.get(invocation));
-      }
+      for (const unit of cgroupUnits.filter(unit => unitNames ? unitNames.has(unit) : units > 0)) record.units.add(unit);
     } catch { /* Processes may exit during the scan. */ }
   }
-  const byGroup = {};
-  for (const evidence of [...unitGroups.values(), ...[...invocationGroups]
-    .filter(([id]) => !unitInvocations.has(id)).map(([, evidence]) => evidence)]) {
-    if (evidence.size === 1) {
-      const [name] = evidence;
-      byGroup[name] = (byGroup[name] ?? 0) + 1;
+  for (const record of invocations.values()) {
+    for (const unit of record.units) {
+      if (unitEvidence.has(unit)) for (const evidence of record.evidence) unitEvidence.get(unit).add(evidence);
+      if (unitGroups.has(unit)) for (const name of record.groups) unitGroups.get(unit).add(name);
     }
   }
-  return { ...(groupNames.length ? { byGroup } : {}), total: (units ?? 0) + [...invocations].filter(id => !unitInvocations.has(id)).length,
+  const attributions = [];
+  const byGroup = {};
+  let unknown = 0;
+  const add = (kind, id, evidence, legacyGroups = new Set(), count = 1) => {
+    const identity = evidence.size === 1 ? JSON.parse([...evidence][0])
+      : !evidence.size && legacyGroups.size === 1 ? [null, [...legacyGroups][0]] : undefined;
+    const record = { kind, id, count, attribution: identity ? 'attributed' : evidence.size ? 'conflicting' : 'unknown',
+      ...(identity ? { ...(identity[0] ? { workspace: identity[0] } : {}), group: identity[1] } : {}) };
+    attributions.push(record);
+    if (!identity || (identity[0] && !currentWorkspace)) unknown += count;
+    if (identity && (!identity[0] || identity[0] === currentWorkspace)) {
+      byGroup[identity[1]] = (byGroup[identity[1]] ?? 0) + count;
+    }
+  };
+  for (const [unit, evidence] of unitEvidence) add('unit', unit, evidence, unitGroups.get(unit));
+  if (units > 0 && !unitNames) add('unit-count', '(unit identities unavailable)', new Set(), new Set(), units);
+  for (const [id, record] of invocations) if (!record.units.size) add('invocation', id, record.evidence, record.groups);
+  return { byGroup, attributions, workspace: currentWorkspace,
+    unknown,
+    total: (units ?? 0) + [...invocations.values()].filter(record => !record.units.size).length,
     ...(procUnavailable ? {} : { hostCliProcesses }), units, source };
 }
 
@@ -155,6 +172,31 @@ function defaultCountWorkers(options) {
 function toFreeDiskGb(disk) {
   const gb = (Number(disk?.bavail) * Number(disk?.bsize)) / BYTES_PER_GB;
   return Number.isFinite(gb) && gb >= 0 ? gb : undefined;
+}
+
+/**
+ * Pick the path to sample for a worker directory that may not exist yet,
+ * such as a final-output folder the launch creates (#3856). Mirrors the
+ * launcher's own rule (session-launcher.mjs workerDispatchPath): walk up only
+ * past missing entries to the nearest readable, searchable directory, and
+ * never settle on `/`. Anything else returns the original path so sampling
+ * still fails closed. Nothing is created.
+ */
+function nearestDispatchPathSync(filename, fsOps = {}) {
+  const lstat = fsOps.lstat ?? lstatSync;
+  const access = fsOps.access ?? accessSync;
+  let candidate = filename;
+  while (dirname(candidate) !== candidate) {
+    try {
+      if (!lstat(candidate).isDirectory()) return filename;
+      access(candidate, fsConstants.R_OK | fsConstants.X_OK);
+      return candidate;
+    } catch (error) {
+      if (error?.code !== 'ENOENT') return filename;
+      candidate = dirname(candidate);
+    }
+  }
+  return filename;
 }
 
 /**
@@ -194,6 +236,8 @@ function sampleFreeDiskGb(readers) {
 }
 
 function readLiveHostResources(readers = {}) {
+  // Capture the start of collection, so slow readers cannot make old values newer.
+  const collectedAt = new Date((readers.now ?? Date.now)()).toISOString();
   const readText = readers.readText ?? (path => readFileSync(path, 'utf8'));
   const coreCount = readers.coreCount ?? (() => os.cpus().length);
   const countWorkers = readers.countWorkers ?? (() => countWorkerProcesses(readers));
@@ -203,7 +247,7 @@ function readLiveHostResources(readers = {}) {
   // (threaded through `checkWorkerDispatch({ paths })`); without them free
   // disk is unknown and the gate fails closed.
   if (process.platform !== 'linux' && readers.readText === undefined) {
-    return { supported: false, reason: `live dispatch signals require Linux /proc (this host: ${process.platform})` };
+    return { collectedAt, supported: false, reason: `live dispatch signals require Linux /proc (this host: ${process.platform})` };
   }
   const readOptional = (path) => {
     try {
@@ -222,6 +266,7 @@ function readLiveHostResources(readers = {}) {
     workers = undefined;
   }
   return {
+    collectedAt,
     supported: true,
     availMemGb: parseMemAvailableGb(readOptional('/proc/meminfo') ?? ''),
     load1: load?.load1,
@@ -232,7 +277,8 @@ function readLiveHostResources(readers = {}) {
     memPsiAvg300: psi?.avg300,
     workers: typeof workers === 'object' ? workers?.total : workers,
     ...(typeof workers === 'object' ? { hostCliProcesses: workers?.hostCliProcesses, workerUnits: workers?.units,
-      workerCountingSource: workers?.source, workerGroups: workers?.byGroup } : {}),
+      workerCountingSource: workers?.source, workerGroups: workers?.byGroup, workerAttributions: workers?.attributions,
+      workerWorkspace: workers?.workspace, workerUnknown: workers?.unknown } : {}),
     freeDiskGb: sampleFreeDiskGb(readers),
   };
 }
@@ -252,24 +298,24 @@ function evaluateDispatchGate(live, thresholds) {
     };
   }
   const breach = (signal, actual, threshold, reason) => failures.push({ signal, actual, threshold, reason });
-  if (live.availMemGb === undefined) breach('avail-mem', undefined, thresholds.min_avail_mem_gb, 'MemAvailable not detectable on this host');
+  if (!Number.isFinite(live.availMemGb)) breach('avail-mem', undefined, thresholds.min_avail_mem_gb, 'MemAvailable not detectable on this host');
   else if (live.availMemGb < thresholds.min_avail_mem_gb) {
     breach('avail-mem', live.availMemGb, thresholds.min_avail_mem_gb, `available ${live.availMemGb.toFixed(1)}GB < ${thresholds.min_avail_mem_gb}GB`);
   }
-  if (live.loadRatio === undefined) breach('load', undefined, thresholds.max_load_ratio, 'load average not detectable on this host');
+  if (!Number.isFinite(live.loadRatio)) breach('load', undefined, thresholds.max_load_ratio, 'load average not detectable on this host');
   else if (live.loadRatio > thresholds.max_load_ratio) {
     breach('load', live.loadRatio, thresholds.max_load_ratio, `load ratio ${live.loadRatio.toFixed(2)} > ${thresholds.max_load_ratio}`);
   }
-  if (live.memPsiAvg10 === undefined) breach('mem-psi-avg10', undefined, thresholds.max_mem_psi_avg10, '/proc/pressure/memory not detectable on this host');
+  if (!Number.isFinite(live.memPsiAvg10)) breach('mem-psi-avg10', undefined, thresholds.max_mem_psi_avg10, '/proc/pressure/memory not detectable on this host');
   else if (live.memPsiAvg10 > thresholds.max_mem_psi_avg10) {
     breach('mem-psi-avg10', live.memPsiAvg10, thresholds.max_mem_psi_avg10, `memory PSI avg10 ${live.memPsiAvg10} > ${thresholds.max_mem_psi_avg10}`);
   }
-  if (live.memPsiAvg60 === undefined) breach('mem-psi-avg60', undefined, thresholds.max_mem_psi_avg60, '/proc/pressure/memory not detectable on this host');
+  if (!Number.isFinite(live.memPsiAvg60)) breach('mem-psi-avg60', undefined, thresholds.max_mem_psi_avg60, '/proc/pressure/memory not detectable on this host');
   else if (live.memPsiAvg60 > thresholds.max_mem_psi_avg60) {
     breach('mem-psi-avg60', live.memPsiAvg60, thresholds.max_mem_psi_avg60, `memory PSI avg60 ${live.memPsiAvg60} > ${thresholds.max_mem_psi_avg60}`);
   }
   if (thresholds.max_workers !== undefined) {
-    if (live.workers === undefined) breach('workers', undefined, thresholds.max_workers, 'worker count not detectable on this host');
+    if (!Number.isFinite(live.workers)) breach('workers', undefined, thresholds.max_workers, 'worker count not detectable on this host');
     else if (live.workers >= thresholds.max_workers) {
       breach('workers', live.workers, thresholds.max_workers, `${live.workers} running workers >= ${thresholds.max_workers}`);
     }
@@ -290,4 +336,4 @@ function evaluateDispatchGate(live, thresholds) {
 }
 
 
-export { parseMemAvailableGb, parseMemoryPsi, parseLoadAverages, listWorkerUnits, countWorkerUnits, countWorkerProcesses, defaultCountWorkers, readLiveHostResources, evaluateDispatchGate };
+export { parseMemAvailableGb, parseMemoryPsi, parseLoadAverages, listWorkerUnits, countWorkerUnits, countWorkerProcesses, defaultCountWorkers, readLiveHostResources, evaluateDispatchGate, nearestDispatchPathSync };

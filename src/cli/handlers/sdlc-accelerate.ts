@@ -9,11 +9,13 @@
  * provider's unrestricted-mode flag, and --params for arbitrary provider-specific
  * args. IDE-integrated providers (copilot, cursor, etc.) receive guidance instead.
  *
- * @implements @.aiwg/architecture/decisions/ADR-001-unified-extension-system.md
+ * @implements @docs/architecture/cli/adr-001-unified-extension-registry.md
  * @issue #485
  */
 
 import { spawn } from 'child_process';
+import { existsSync } from 'fs';
+import path from 'path';
 import type { CommandHandler, HandlerContext, HandlerResult } from './types.js';
 import {
   parseAgentSpawnFlags,
@@ -40,6 +42,12 @@ export class SdlcAccelerateHandler implements CommandHandler {
 
     const provider = opts.provider ?? 'claude';
     const config = getProviderConfig(provider);
+
+    // A dry run prints the plan here: launching the agent would let it start
+    // a session and write its own state (for claude, ~/.claude.json).
+    if (remaining.includes('--dry-run')) {
+      return { exitCode: 0, message: this.getDryRunPlan(remaining, ctx.cwd, config.name, this.buildPrompt(remaining.filter(arg => arg !== '--dry-run'))) };
+    }
 
     // IDE-integrated providers can't be spawned — print guidance instead
     if (!isSpawnableProvider(provider)) {
@@ -74,6 +82,34 @@ export class SdlcAccelerateHandler implements CommandHandler {
     return positional
       ? `/sdlc-accelerate ${positional}${flags ? ' ' + flags : ''}`
       : `/sdlc-accelerate${flags ? ' ' + flags : ''}`;
+  }
+
+  private getDryRunPlan(remaining: string[], cwd: string, providerName: string, prompt: string): string {
+    const codebaseIndex = remaining.indexOf('--from-codebase');
+    const codebase = codebaseIndex >= 0 ? remaining[codebaseIndex + 1] : undefined;
+    const skipIndex = remaining.indexOf('--skip-to');
+    const skipTo = skipIndex >= 0 ? remaining[skipIndex + 1] : undefined;
+    const hasWorkspace = existsSync(path.join(cwd, '.aiwg'));
+    const entry = remaining.includes('--resume')
+      ? `resume (${hasWorkspace ? 'continue from the next incomplete phase in .aiwg/reports/accelerate-state.json' : 'no .aiwg/ here, so there is nothing to resume'})`
+      : skipTo ? `skip to ${skipTo} (prerequisites are checked first)`
+        : codebase ? `existing codebase at ${codebase} (/intake-from-codebase --path ${codebase})`
+          : '/intake-wizard with the project description';
+    return [
+      'SDLC Accelerate pipeline (dry run: nothing was launched or written)',
+      '',
+      `Entry: ${entry}`,
+      '',
+      'Phase 1  Intake: /intake-wizard or /intake-from-codebase, then flow-concept-to-inception',
+      'Phase 2  LOM gate: /flow-gate-check inception (PASS / CONDITIONAL / FAIL)',
+      'Phase 3  Elaboration: flow-inception-to-elaboration, then /flow-gate-check elaboration (ABM gate)',
+      'Phase 4  Construction prep: flow-elaboration-to-construction',
+      'Phase 5  Construction Ready Brief: .aiwg/reports/construction-ready-brief.md',
+      '',
+      'State file: .aiwg/reports/accelerate-state.json',
+      `To run it, drop --dry-run; AIWG then starts ${providerName} with:`,
+      `  ${prompt}`,
+    ].join('\n');
   }
 
   private spawnAgent(binary: string, args: string[], prompt: string): Promise<HandlerResult> {
@@ -134,14 +170,14 @@ PIPELINE OPTIONS:
   --interactive           Full interactive mode at every step
   --guidance "text"       Project-level guidance for all phases
   --auto                  Auto-proceed on CONDITIONAL gates
-  --dry-run               Show pipeline plan without executing
+  --dry-run               Print the pipeline plan and exit; starts no agent
   --skip-to <phase>       Jump to phase: inception, elaboration, construction
   --resume                Resume from detected current phase
 
 AGENT OPTIONS:
   --provider <name>       Agent system to use (default: claude)
                           Spawnable: ${spawnable}
-                          IDE-integrated (guidance only): copilot, cursor, factory, warp, windsurf
+                          IDE-integrated (guidance only): copilot, cursor, factory, warp, devin
   --dangerous             Enable unrestricted mode (skips permission prompts).
                           Maps to the provider's native flag — e.g. claude gets
                           --dangerously-skip-permissions, codex gets

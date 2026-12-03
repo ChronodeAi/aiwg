@@ -76,6 +76,7 @@ explicit no-project-artifact contract.
 
 | Provider | User-scope path | Status |
 |----------|-----------------|--------|
+| Antigravity CLI | `~/.gemini/config/skills/` (skills only) | Documented by installed built-in customization guide; 1.2.12/1.3.3 observed, authenticated loading unverified. See [provider notes](../providers/antigravity.md) |
 | Claude Code | `~/.claude/{agents,commands,skills,rules}/` | **Verified** ([docs](https://code.claude.com/docs/en/skills)) |
 | OpenClaw | `~/.openclaw/{agents,commands,skills,rules,behaviors}/` | Always user-scope (no `--scope project`) |
 | OpenHuman | `~/.openhuman/skills/` for kernel skills; `~/.openhuman/.aiwg/rules/` for rule bodies; optional native agents in `~/.openhuman/agents/`; project `AGENTS.md` bridge | **Verified** against OpenHuman induction ADR; home-dir payload plus project context bridge |
@@ -87,7 +88,7 @@ explicit no-project-artifact contract.
 | Factory AI | `~/.factory/{droids,skills,commands}/` | **Verified** ([docs.factory.ai/cli/configuration/skills](https://docs.factory.ai/cli/configuration/skills)) for skills; droids/commands paths follow project-scope convention |
 | Copilot | `~/.config/github-copilot/{agents,prompts,instructions}/` (harmless mirror; not auto-scanned) | **Non-applicable** — VS Code Copilot's user-scope customization is `settings.json` + Settings Sync, not filesystem discovery. See [#1160](https://git.integrolabs.net/roctinam/aiwg/issues/1160) |
 | Warp | `~/.warp/{agents,commands,rules}/` (harmless mirror; not auto-scanned) | **Non-applicable** — Warp's user-scope mechanism is Warp Drive (cloud-synced), not filesystem discovery. WARP.md aggregation is the project-scope path. See [#1162](https://git.integrolabs.net/roctinam/aiwg/issues/1162) |
-| Windsurf | `~/.windsurf/{agents,skills,workflows,rules}/` (harmless mirror; not auto-scanned) | **Non-applicable** — Windsurf's user-scope mechanism is Cascade Memories (in-app, agent-managed) + global rules in the settings UI, not filesystem discovery. See [#1163](https://git.integrolabs.net/roctinam/aiwg/issues/1163) |
+| Devin Desktop | `~/.windsurf/{agents,skills,workflows,rules}/` (harmless mirror; not auto-scanned) | **Non-applicable** — Devin Desktop's user-scope mechanism is Cascade Memories (in-app, agent-managed) + global rules in the settings UI, not filesystem discovery. See [#1163](https://git.integrolabs.net/roctinam/aiwg/issues/1163) |
 | Muse Code | `$XDG_CONFIG_HOME/muse/skills` (default `~/.config/muse/skills`); never `~/.muse`, never `~/.agents/skills` | **Verified** ([Muse Code docs](https://dev.meta.ai/docs/muse-code/)) — resolves at deploy time, fail-closed on bad `XDG_CONFIG_HOME` ([ADR](../architecture/adr-muse-provider-target.md)) |
 
 `aiwg use ... --scope user --provider <unknown>` errors fast rather

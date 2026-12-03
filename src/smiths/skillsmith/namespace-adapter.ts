@@ -2,12 +2,12 @@
  * Namespace-aware Skill Deployment Adapter
  *
  * Implements per-platform namespace deployment strategy per ADR:
- * .aiwg/architecture/adr-skill-namespace-strategy.md
+ * docs/migration/skill-namespace-migration.md
  *
  * Platform groups:
  *   Group A (deep-recursion): Claude Code, Cursor, Codex, OpenCode, OpenClaw
  *     → Deploy both canonical subdir layout AND prefixed slug fallback.
- *   Group B (one-level):      Factory AI, Warp, Windsurf
+ *   Group B (one-level):      Factory AI, Warp, Devin Desktop
  *     → Deploy only the prefixed slug; no subdir (would break one-level discovery).
  *   Group C (unknown):        GitHub Copilot
  *     → Deploy only the prefixed slug (safe default until recursion depth confirmed).

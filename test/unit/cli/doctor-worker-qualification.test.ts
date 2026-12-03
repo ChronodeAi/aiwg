@@ -339,6 +339,12 @@ else console.log(JSON.stringify({models:[]}));
     const configPath = path.join(f.project, '.aiwg/aiwg.config');
     const config = JSON.parse(await readFile(configPath, 'utf8'));
     if (mixed) config.parallelism.groups.enforcing = structuredClone(config.parallelism.groups.workers);
+    if (mixed) {
+      const modelsPath = path.join(f.project, 'models.json');
+      const models = JSON.parse(await readFile(modelsPath, 'utf8'));
+      models.defaults.workerSelection.roleGuidance.coding.groups.push('enforcing');
+      await writeFile(modelsPath, JSON.stringify(models));
+    }
     config.parallelism.groups.workers.execution.sandbox = 'external';
     await writeFile(configPath, JSON.stringify(config));
     if (cli === 'codex' && !mixed) {
@@ -351,6 +357,7 @@ else console.log(JSON.stringify({models:[]}));
     expect(qualified.code, qualified.stdout + qualified.stderr).toBe(0);
     const report = JSON.parse(qualified.stdout);
     expect(report.qualification.results[0].status).toBe('qualified');
+    expect(report.workerPolicyDiagnostics).toEqual([]);
     if (cli === 'codex') expect(report.qualification.results[0].codexSandboxChecks).toEqual([
       expect.objectContaining({ cli, group: 'workers', status: 'skipped' }),
       ...(mixed ? [expect.objectContaining({ cli, group: 'enforcing', status: 'passed' })] : []),
@@ -470,7 +477,7 @@ if (process.argv[2] === 'seed') {
       launchIsolated: () => { spawned = true; throw new Error('Unexpected worker spawn'); } });
     throw new Error('Expected invalid run directory refusal');
   } catch (error) {
-    if (error.message !== 'Worker run directory must be fresh, empty, private and owned') throw error;
+    if (!error.message.startsWith('Worker run directory must be fresh, empty, private and owned. Pass a run_dir path that does not exist yet')) throw error;
   }
   console.log(JSON.stringify({ loaded, spawned }));
 }
@@ -901,8 +908,8 @@ try {
     const f = await fixture(false, false, true, 'codex', { privateInstallation: true });
     const driver = path.join(f.installed, 'tools/ralph-external/lib/codex-adapter.mjs');
     const source = await readFile(driver, 'utf8');
-    expect(source).toContain("'-s', sandbox === 'external' ? 'danger-full-access' : sandbox,");
-    await writeFile(driver, source.replace("'-s', sandbox === 'external' ? 'danger-full-access' : sandbox,", ''));
+    expect(source).toContain("...codexSandboxArgs(invocation.codexSandbox, sandbox, false, invocation.cliVersion),");
+    await writeFile(driver, source.replace("...codexSandboxArgs(invocation.codexSandbox, sandbox, false, invocation.cliVersion),", ''));
     const qualified = await f.run(['doctor', '--probe-workers', '--qualify', '--yes', '--json']);
     expect(qualified.code, qualified.stdout + qualified.stderr).toBe(1);
     const report = JSON.parse(qualified.stdout);

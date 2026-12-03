@@ -726,6 +726,21 @@
       ]
     },
     {
+      "id": "DEC-WORKER-06",
+      "path": "test/fixtures/decision/openbao-http.ts",
+      "origin": "repository-authored",
+      "author": "roctinam",
+      "date": "2026-11-07",
+      "permission": "MIT (repository LICENSE)",
+      "sanitization": "synthetic; no personal inputs",
+      "schemaVersion": "source-module",
+      "digest": "sha256:ca1b78bf3adff919e42399cff63cf6f87ea91180b0f53d24de6a3b9a031bdbfa",
+      "expectedOutcome": "loopback-only fake OpenBao HTTP server (memory-only tokens) used by Jev credential reference tests (#3871)",
+      "links": [
+        "JEV-16"
+      ]
+    },
+    {
       "id": "DEC-CONFORMANCE-01",
       "path": "test/fixtures/decision/conformance.json",
       "origin": "repository-authored",
@@ -2783,6 +2798,80 @@
         "JEV-16",
         "#3747",
         "docs/decision/d29-signed-access-disposition.md"
+      ]
+    },
+    {
+      "id": "DEC-DSEVENTEEN-01",
+      "path": "test/fixtures/decision/ensemble/d17-gate-parity.v1.json",
+      "origin": "repository-authored",
+      "author": "Repository maintainers",
+      "date": "2026-10-30",
+      "permission": "MIT (repository LICENSE)",
+      "sanitization": "synthetic; no personal inputs",
+      "schemaVersion": "unversioned-json",
+      "digest": "sha256:da4c41a45773eeaa700bb5ce87ddc4f01160fe5acbdbc0bde684609ee3c32233",
+      "expectedOutcome": "Reproduce each pre-binding D17 statistics digest, serialized bytes, findings and diagnostic HOLD verdict.",
+      "links": [
+        "JEV-16",
+        "#2835",
+        "docs/decision/d17-gate-binding-disposition.md"
+      ]
+    },
+    {
+      "id": "DEC-DISCOVERYSTUDY-01",
+      "path": "test/fixtures/decision/discovery-study-manifest.json",
+      "origin": "repository-authored",
+      "author": "Repository maintainers",
+      "date": "2026-11-25",
+      "permission": "MIT (repository LICENSE)",
+      "sanitization": "synthetic; no personal inputs",
+      "schemaVersion": "unversioned-json",
+      "digest": "sha256:280c2e3de60ee45a557671a6db8028c4c664450bf97d4c52191f321ebc07e8e1",
+      "expectedOutcome": "Preregistered selective-routing study manifest validates against DiscoveryStudyManifest.v1 before holdout access.",
+      "links": [
+        "JEV-16",
+        "#2621",
+        "docs/decision/discovery-shadow-study.md"
+      ]
+    },
+    {
+      "id": "DEC-PHASEGATES-01",
+      "path": "test/fixtures/decision/phase3-golden.json",
+      "origin": "repository-authored",
+      "author": "Joseph Magly",
+      "date": "2026-12-02",
+      "permission": "MIT (repository LICENSE)",
+      "sanitization": "synthetic; no personal inputs",
+      "schemaVersion": "unversioned-json",
+      "digest": "sha256:555a47556ee8adb5034336492a2de84ab791afa23f6b835c4987543b6087e55b",
+      "expectedOutcome": "exact pre-refactor qualification/release decision and digest projections",
+      "links": [
+        "JEV-16",
+        "#2836",
+        "#2837"
+      ],
+      "assumptions": [
+        "Captured offline from f0e2101138ee7be9527de48dd45813e6a93a748b; synthetic fixtures do not assert live qualification."
+      ]
+    },
+    {
+      "id": "DEC-PHASEGATES-02",
+      "path": "test/fixtures/decision/phase3-budget-golden.json",
+      "origin": "repository-authored",
+      "author": "Joseph Magly",
+      "date": "2026-12-02",
+      "permission": "MIT (repository LICENSE)",
+      "sanitization": "synthetic; no personal inputs",
+      "schemaVersion": "unversioned-json",
+      "digest": "sha256:fbc6780ee73f9e943bef6e4c0d05fe10df5a59314ee0cc8f465ea655b814b865",
+      "expectedOutcome": "exact pre-refactor reservation, settlement and cap/clock stop traces",
+      "links": [
+        "JEV-16",
+        "#2836",
+        "#2837"
+      ],
+      "assumptions": [
+        "Captured offline from f0e2101138ee7be9527de48dd45813e6a93a748b; synthetic fixtures do not assert live qualification."
       ]
     }
   ]

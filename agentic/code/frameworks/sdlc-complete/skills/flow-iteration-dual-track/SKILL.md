@@ -12,6 +12,10 @@ commandHint:
   modelRole: coding
   modelTier: standard
 ---
+Apply `feature-flag-fit` here; record outcome/reason in intake or ADR. On recommend,
+invoke `feature-flag-plan` for a scoped accept/decline and cards; offer defaults to
+no, skip stays silent, and prior declines suppress repeat suggestions. [AIWG guidance]
+
 
 > **Declarative Flow (#1539):** This flow's orchestration is now also expressed as a
 > declarative YAML Flow at `flows/flow-iteration-dual-track.playbook.yaml` (source of truth for the step
@@ -310,7 +314,7 @@ Based on your answers, I'll adjust:
 2. **Synthesize Delivery Kickoff**:
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Finalize Delivery track kickoff",
        prompt="""
        Read all Delivery planning artifacts:
@@ -343,6 +347,8 @@ Based on your answers, I'll adjust:
 
 **Purpose**: Begin planning next iteration's work
 
+When the install registry lists `ux` or `ux-complete`, the Product Designer offers `flow-ux-studio` for UI items (`aiwg show skill flow-ux-studio --body`) and records that offer in design-plan.md. When those keys are absent, schedule SDLC design sessions only and do not load UX studio skills.
+
 **Your Actions**:
 
 1. **Launch Discovery Planning** (parallel agents):
@@ -359,6 +365,9 @@ Based on your answers, I'll adjust:
        - Workflow definitions
        - Information architecture
        - Interaction patterns
+
+       When the install registry lists ux or ux-complete, offer flow-ux-studio
+       for UI work (aiwg show skill flow-ux-studio --body). When those keys are absent, schedule SDLC design sessions only and do not load UX studio skills.
 
        Schedule design sessions.
 
@@ -404,7 +413,7 @@ Based on your answers, I'll adjust:
 2. **Synthesize Discovery Plan**:
    ```
    Task(
-       subagent_type="iteration-coordinator",
+       subagent_type="project-manager",
        description="Create Discovery track plan",
        prompt="""
        Read all Discovery planning artifacts:
@@ -568,7 +577,7 @@ Based on your answers, I'll adjust:
 2. **Create Handoff Package**:
    ```
    Task(
-       subagent_type="iteration-coordinator",
+       subagent_type="project-manager",
        description="Package Discovery items for handoff",
        prompt="""
        Create handoff package for iteration {N+1}:
@@ -591,7 +600,7 @@ Based on your answers, I'll adjust:
 3. **Conduct Handoff Meeting** (simulated):
    ```
    Task(
-       subagent_type="scrum-master",
+       subagent_type="project-manager",
        description="Document handoff meeting outcomes",
        prompt="""
        Simulate Discovery→Delivery handoff meeting:
@@ -687,7 +696,7 @@ Based on your answers, I'll adjust:
 3. **Conduct Retrospective**:
    ```
    Task(
-       subagent_type="retrospective-analyzer",
+       subagent_type="metrics-analyst",
        description="Facilitate iteration retrospective",
        prompt="""
        Analyze iteration {N} for improvements:
@@ -949,9 +958,9 @@ This orchestration succeeds when:
 ## References
 
 **Templates**:
-- Iteration Plan: `templates/planning/iteration-plan-template.md`
+- Iteration Plan: `agentic/code/frameworks/sdlc-complete/templates/management/iteration-plan-template.md`
 - Test Plan: `templates/test/iteration-test-plan-template.md`
-- Retrospective: `templates/quality/retrospective-template.md`
+- Retrospective: `agentic/code/frameworks/sdlc-complete/templates/management/sprint-retrospective-template.md`
 - Metrics: `metrics/delivery-metrics-catalog.md`
 
 **Workflows**:

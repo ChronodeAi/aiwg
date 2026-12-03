@@ -19,6 +19,7 @@ export const PROVIDER_IDS: readonly Platform[] = [
   'cursor',
   'deepseek-harness',
   'factory',
+  'flue',
   'grokbot',
   'grok-build',
   'hermes',
@@ -29,7 +30,7 @@ export const PROVIDER_IDS: readonly Platform[] = [
   'pi',
   'omp',
   'warp',
-  'windsurf',
+  'devin',
   'generic',
 ];
 
@@ -76,6 +77,11 @@ function assertNoDuplicateAliases(definitions: ProviderDefinition[]): void {
       seen.set(normalized, definition.id);
     }
   }
+}
+
+/** Deployment paths do not require loading the optional capability corpus. */
+export function listProviderDeploymentLayouts(): Array<Pick<BuiltInSeed, 'paths' | 'smithPaths'>> {
+  return BUILT_IN_SEEDS.map(({ paths, smithPaths }) => ({ paths, smithPaths }));
 }
 
 export function listProviderDefinitions(): ProviderDefinition[] {

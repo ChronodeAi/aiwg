@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 
-import { componentsFromCargoLock, componentsFromLock, evaluateSocketArtifacts, fetchArtifacts, SOCKET_PURL_BATCH_SIZE } from '../../../tools/release/socket-post-publish-audit.mjs'
+import { componentsFromCargoLock, componentsFromLock, evaluateSocketArtifacts, fetchArtifacts, reportMarkdown, SOCKET_PURL_BATCH_SIZE } from '../../../tools/release/socket-post-publish-audit.mjs'
 
 const liveArtifacts = readFileSync(new URL('../../fixtures/release/socket-live-npm.ndjson', import.meta.url), 'utf8')
   .trim().split('\n').map(line => JSON.parse(line))
@@ -54,6 +54,37 @@ describe('Socket post-publish audit', () => {
     expect(result.findings.transitive[0].type).toBe('malware')
   })
 
+  it('matches scoped npm packages that Socket reports with a separate namespace', () => {
+    const scoped = { purl: 'pkg:npm/%40modelcontextprotocol/client@2.0.0', depth: 'transitive' }
+    const accepted = { ...baseline, reviewedCapabilityAlerts: [...baseline.reviewedCapabilityAlerts, {
+      package: '@modelcontextprotocol/client', depth: 'transitive', type: 'cve', classification: 'accepted-risk',
+      rationale: 'not reachable from AIWG', owner: 'maintainers', reviewedOn: '2026-08-01', expiresOn: '2026-12-01', reviewedVersion: '2.0.0'
+    }] }
+    const artifacts = [...rootsWith(), { inputPurl: scoped.purl, namespace: '@modelcontextprotocol', name: 'client', version: '2.0.0', alerts: [{ type: 'cve', severity: 'high', props: { cveId: 'CVE-2026-104850', ghsaId: 'GHSA-6qxp-vccf-f47h', url: 'https://github.com/advisories/GHSA-6qxp-vccf-f47h' } }] }]
+    const result = evaluateSocketArtifacts({ artifacts, baseline: accepted, components: [...roots, scoped], now: new Date('2026-08-14T00:00:00Z') })
+    expect(result.findings.transitive[0].package).toBe('@modelcontextprotocol/client')
+    expect(result.findings.blocking).toEqual([])
+    expect(result.status).toBe('pass')
+  })
+
+  it('treats an empty firstPatchedVersionIdentifier as no fix available, so a reviewed CVE without a fix passes', () => {
+    const glob = { purl: 'pkg:npm/picomatch@4.0.7', depth: 'transitive' }
+    const alert = { type: 'cve', severity: 'high', props: { cveId: 'CVE-2026-112366', ghsaId: 'GHSA-fc5q-39xc-vjpf',
+      url: 'https://github.com/advisories/GHSA-fc5q-39xc-vjpf', firstPatchedVersionIdentifier: '' } }
+    const artifacts = [...rootsWith(), { inputPurl: glob.purl, name: 'picomatch', version: '4.0.7', alerts: [alert] }]
+    const unreviewed = evaluateSocketArtifacts({ artifacts, baseline, components: [...roots, glob], now: new Date('2026-11-18T00:00:00Z') })
+    expect(unreviewed.findings.blocking[0].evidenceErrors).toEqual([])
+    expect(unreviewed.findings.blocking[0].evidence.firstPatchedVersion).toBeNull()
+    expect(unreviewed.status).toBe('fail')
+    const accepted = { ...baseline, reviewedCapabilityAlerts: [...baseline.reviewedCapabilityAlerts, {
+      package: 'picomatch', depth: 'transitive', type: 'cve', classification: 'accepted-risk',
+      rationale: 'build-tool glob patterns only; no upstream fix', owner: 'maintainers', reviewedOn: '2026-11-18', expiresOn: '2026-12-18', reviewedVersion: '4.0.7'
+    }] }
+    const result = evaluateSocketArtifacts({ artifacts, baseline: accepted, components: [...roots, glob], now: new Date('2026-11-18T00:00:00Z') })
+    expect(result.findings.blocking).toEqual([])
+    expect(result.status).toBe('pass')
+  })
+
   it('fails on material category regression', () => {
     const result = evaluateSocketArtifacts({ artifacts: rootsWith([], { ...scores, supplyChain: 0.46 }), baseline, components: roots, now: new Date('2026-08-14T00:00:00Z') })
     expect(result.status).toBe('fail')
@@ -65,6 +96,31 @@ describe('Socket post-publish audit', () => {
     const result = evaluateSocketArtifacts({ artifacts, baseline, components: roots, now: new Date('2026-08-14T00:00:00Z') })
     expect(result.status).toBe('unavailable')
     expect(result.findings.unavailable.length).toBeGreaterThan(1)
+  })
+
+  it('counts not-queried results within unavailable without changing status rules', () => {
+    const result = evaluateSocketArtifacts({ artifacts: [], baseline, components: roots, notQueriedPurls: [roots[1].purl] })
+    expect(result.status).toBe('unavailable')
+    expect(result.summary).toMatchObject({ componentsRequested: 2, componentsReturned: 0, unavailable: 2, notQueried: 1 })
+    expect(result.findings.unavailable).toEqual([
+      { purl: roots[0].purl, reason: 'missing-response' },
+      { purl: roots[1].purl, reason: 'not-queried', note: 'Fetching stopped after a failing batch to save quota.' }
+    ])
+    expect(JSON.parse(JSON.stringify(result)).summary.notQueried).toBe(1)
+    const markdown = reportMarkdown(result, '2026.11.5')
+    expect(markdown).toContain('| Unavailable/incomplete results | 2 |')
+    expect(markdown).toContain('| Not queried | 1 |')
+    expect(markdown).toContain('Fetching stopped after a failing batch to save quota.')
+  })
+
+  it('counts only requested PURLs with no returned artifact as not-queried', () => {
+    const result = evaluateSocketArtifacts({
+      artifacts: rootsWith(), baseline, components: [...roots, roots[1]],
+      notQueriedPurls: [roots[0].purl, 'pkg:cargo/outside-inventory@1.0.0']
+    })
+    expect(result.status).toBe('pass')
+    expect(result.summary).toMatchObject({ componentsRequested: 2, componentsReturned: 2, unavailable: 0, notQueried: 0 })
+    expect(reportMarkdown(result, '2026.11.5')).toContain('| Not queried | 0 |')
   })
 
   it('requires expired capability reviews to be renewed', () => {
@@ -79,7 +135,10 @@ describe('Socket post-publish audit', () => {
       'node_modules/@aiwg/cli': { name: '@aiwg/cli', version: '2026.8.8' },
       'node_modules/chalk': { version: '4.1.2' }
     } }, '2026.8.8')
-    expect(components.filter(item => item.depth === 'direct')).toHaveLength(2)
+    expect(components.filter(item => item.depth === 'direct').map(item => item.purl)).toEqual([
+      'pkg:npm/aiwg@2026.8.8', 'pkg:npm/%40aiwg/cli@2026.8.8',
+      'pkg:npm/%40aiwg/cockpit@2026.8.8', 'pkg:npm/%40aiwg/flue@2026.8.8'
+    ])
     expect(components.find(item => item.purl.includes('chalk'))?.depth).toBe('transitive')
   })
 
@@ -189,7 +248,7 @@ describe('Socket post-publish audit', () => {
     const secondary = componentsFromLock(lock, '2026.8.8', { releaseRoot: false })
     expect(secondary.map(component => component.purl)).toEqual(['pkg:npm/chalk@4.1.2'])
     expect(componentsFromLock(lock, '2026.8.8').filter(component => component.depth === 'direct')).toEqual(
-      roots.map(root => expect.objectContaining(root))
+      [...roots, { purl: 'pkg:npm/%40aiwg/cockpit@2026.8.8', depth: 'direct' }, { purl: 'pkg:npm/%40aiwg/flue@2026.8.8', depth: 'direct' }].map(root => expect.objectContaining(root))
     )
   })
 

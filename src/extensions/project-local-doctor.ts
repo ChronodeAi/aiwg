@@ -2,18 +2,19 @@
  * Project-Local Doctor Section
  *
  * Builds the "Project-local artifacts" section for `aiwg doctor` output
- * per the spec at @.aiwg/architecture/design-doctor-log-promote.md (#1049).
+ * per the spec at @docs/customization/project-local-lifecycle.md (#1049).
  *
  * Pure function over (projectDir, frameworkRoot) — returns a string. The
  * doctor handler in src/cli/handlers/utilities.ts is responsible for
  * printing it. Section is fully suppressed when no project-local dirs
  * are present.
  *
- * @design @.aiwg/architecture/design-doctor-log-promote.md
+ * @design @docs/customization/project-local-lifecycle.md
  * @implements #1037
  */
 
 import { join } from 'path';
+import { cliExtensionSourceWarnings } from '../cli/cli-extension-paths.js';
 import { readFile, readdir } from 'fs/promises';
 import { discoverProjectLocalBundles } from './project-local-discovery.js';
 import { parseRuleFrontmatter, formatRuleFrontmatterError } from '../rules/activation.mjs';
@@ -21,7 +22,7 @@ import { buildUpstreamRegistry } from './upstream-registry.js';
 import { resolveShadows } from './shadow-resolver.js';
 import { checkBundleManifestIgnored } from './project-local-gitignore.js';
 import { sha256OfFileRawAndNormalized } from './managed-marker.js';
-import type { ProjectLocalType } from './manifest.js';
+import { formatManifestValidationError, type ProjectLocalType } from './manifest.js';
 import type { AiwgConfig } from '../config/aiwg-config.js';
 import { projectAiwgPath } from '../config/project-artifacts.js';
 import { projectRelativePathIfInside } from './project-local-paths.js';
@@ -130,6 +131,7 @@ export async function buildProjectLocalDoctorSection(
   const { projectDir, frameworkRoot, config, quiet = false } = opts;
 
   const discovery = await discoverProjectLocalBundles(projectDir);
+  const cliWarnings = await cliExtensionSourceWarnings(projectDir);
   const quickrefAudit = await auditProjectQuickref(projectDir, config?.providers ?? []);
   const quickrefErrors = [...quickrefAudit.errors];
   if (quickrefAudit.exists) {
@@ -146,11 +148,13 @@ export async function buildProjectLocalDoctorSection(
   }
 
   // No project-local content → no section at all
-  if (discovery.isEmpty && discovery.errors.length === 0 && !quickrefAudit.exists && quickrefErrors.length === 0) {
+  if (discovery.isEmpty && discovery.errors.length === 0 && !quickrefAudit.exists && quickrefErrors.length === 0 && cliWarnings.length === 0) {
     return { output: '', validationErrors: 0, denylistViolations: 0, driftCount: 0, undeployedCount: 0, hasFailures: false };
   }
 
   const lines: string[] = ['', '── Project-local artifacts ────────────────────────────────────'];
+
+  for (const warning of cliWarnings) lines.push(`  ⚠ ${warning}`);
 
   // Counts
   if (!quiet) {
@@ -199,7 +203,7 @@ export async function buildProjectLocalDoctorSection(
   } else {
     lines.push(`  Validation: ✗ ${validationErrors} error${validationErrors === 1 ? '' : 's'}`);
     for (const e of discovery.errors.slice(0, 10)) {
-      lines.push(`    ✗ ${e.path}: ${e.field} — ${e.actual}`);
+      lines.push(`    ✗ ${e.path}: ${formatManifestValidationError(e)}`);
     }
     const quickrefShown = quickrefErrors.slice(0, Math.max(0, 10 - discovery.errors.length));
     for (const error of quickrefShown) {
@@ -369,7 +373,7 @@ export async function buildProjectLocalDoctorSection(
           const cells = provList.map(p => {
             const c = entry.deployedTo[p];
             if (!c) return '-'.padEnd(8);
-            const total = c.agents + c.commands + c.skills + c.rules;
+            const total = (c.agents ?? 0) + (c.commands ?? 0) + (c.skills ?? 0) + (c.rules ?? 0);
             return `✓ ${total}`.padEnd(8);
           }).join('');
           lines.push(`    ${name.padEnd(20)}${cells}`);

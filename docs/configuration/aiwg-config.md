@@ -57,7 +57,7 @@ Writes are atomic: the loader writes to a randomly-suffixed temp sibling, then
 
 Valid `providers` values: `antigravity` (alias `agy`), `claude`, `codex`,
 `copilot`, `cursor`, `deepseek-harness`, `factory`, `grokbot`, `hermes`, `muse`, `opencode`, `openclaw`, `openhuman`,
-`omp`, `pi`, `warp`, and `windsurf`.
+`omp`, `pi`, `warp`, and `devin`.
 
 ## Sessions
 
@@ -832,6 +832,10 @@ mirror on GitHub (tags pushed on release).
   `aiwg activity-log`
 - **Setup manifests** (separate language for installer addon): see
   [`setup-manifest.md`](./setup-manifest.md)
+
+## Rule precedence
+
+Optional `rules.precedence` sets per-rule tiers and named project-context exceptions; non-overridable rules refuse all overrides. See the [rule precedence reference](rule-precedence.md) for the schema, defaults, CLI examples and source visibility.
 
 ## Operator rule pins
 

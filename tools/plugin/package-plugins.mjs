@@ -19,6 +19,7 @@ import os from 'os';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { importImpl } from '../_resolve-impl.mjs';
 import { rewritePublishedMarkdown, reportPluginLinks } from './plugin-links.mjs';
+import { syncIssueTemplateCopies } from './issue-template-copies.mjs';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -41,6 +42,8 @@ const PLUGIN_CONFIGS = {
       skills: 'agentic/code/frameworks/sdlc-complete/skills'
     },
     extraCopy: [
+      { from: 'agentic/code/frameworks/sdlc-complete/templates/issue-comments', to: 'templates/issue-comments' },
+      ...['milestone-worker-brief.md', 'verification-oracle-checklist.md'].map(name => ({ from: `agentic/code/frameworks/sdlc-complete/templates/management/${name}`, to: `templates/management/${name}` })),
       ...['threat-assessment.mjs', 'threat-assessment'].map(name => ({ from: `tools/security/${name}`, to: `tools/security/${name}` })),
       { from: 'agentic/code/frameworks/sdlc-complete/flows/flow-architecture-evolution.playbook.yaml', to: 'flows/flow-architecture-evolution.playbook.yaml' },
       { from: 'agentic/code/frameworks/sdlc-complete/flows/flow-release.playbook.yaml', to: 'flows/flow-release.playbook.yaml' }
@@ -142,15 +145,23 @@ Marketing automation framework with 37 specialized agents.
     },
     extraCopy: [
       { from: 'agentic/code/addons/voice-framework/voices', to: 'voices' },
+      { from: 'agentic/code/addons/writing-quality/patterns/common-ai-tells.md', to: 'docs/structural-editing.md' },
+      { from: 'agentic/code/addons/writing-quality/skills/ai-pattern-detection/references/current-patterns.json', to: 'docs/current-patterns.json' },
       { from: 'agentic/code/addons/voice-framework/docs/writing-workflows.md', to: 'docs/writing-workflows.md' },
       { from: 'agentic/code/addons/voice-framework/docs/voice-output-impact.md', to: 'docs/voice-output-impact.md' },
       { from: 'agentic/code/addons/voice-framework/docs/natural-voice/ADR-001-evidence-and-ownership.md', to: 'docs/natural-voice/ADR-001-evidence-and-ownership.md' },
       { from: 'agentic/code/addons/voice-framework/docs/natural-voice/evidence-ledger.v1.json', to: 'docs/natural-voice/evidence-ledger.v1.json' },
       { from: 'agentic/code/addons/voice-framework/flows/voice-critique-correction.flow.yaml', to: 'flows/voice-critique-correction.flow.yaml' }
     ],
+    rewrites: [
+      ...['voice-apply', 'voice-create'].map(name => ({ file: `skills/${name}/SKILL.md`, from: '../../../writing-quality/patterns/common-ai-tells.md', to: '../../docs/structural-editing.md' })),
+      { file: 'docs/structural-editing.md', from: '../skills/ai-pattern-detection/references/current-patterns.json', to: 'current-patterns.json' }
+    ],
     readme: `# AIWG Voice Framework
 
 Voice profile system for consistent, authentic writing.
+
+Use the [shared structural editing rules](docs/structural-editing.md) for tiered examples, campaign review and substance checks. These are editing guidelines, not authorship detection.
 
 ## Built-in Profiles
 
@@ -195,13 +206,19 @@ Voice profile system for consistent, authentic writing.
       agents: 'agentic/code/addons/writing-quality/agents',
       skills: 'agentic/code/addons/writing-quality/skills'
     },
+    extraCopy: [
+      { from: 'agentic/code/addons/writing-quality/patterns', to: 'patterns' },
+      { from: 'agentic/code/addons/writing-quality/validation', to: 'validation' }
+    ],
     readme: `# AIWG Writing Quality
 
-Writing quality validation and AI pattern detection.
+Writing quality validation and contextual editing guidance.
+
+Use the [shared structural editing rules](patterns/common-ai-tells.md) and [review checklist](validation/banned-patterns.md) for tiered examples, campaign review and substance checks. These are editing guidelines, not authorship detection.
 
 ## Features
 
-- **AI Pattern Detection**: Identify AI-generated writing patterns
+- **Structural Review**: Review formulaic writing patterns in context
 - **Authenticity Enhancement**: Suggestions for more authentic voice
 - **Writing Validation**: Check against AIWG principles
 
@@ -238,9 +255,24 @@ Writing quality validation and AI pattern detection.
     },
     extraCopy: [
       { from: 'agentic/code/addons/aiwg-utils/rules/skill-discovery.md', to: 'rules/skill-discovery.md' },
+      { from: 'agentic/code/addons/aiwg-utils/schemas/mast-failure-modes.v1.schema.json', to: 'schemas/mast-failure-modes.v1.schema.json' },
+      { from: 'agentic/code/addons/aiwg-utils/data/mast-failure-modes.v1.json', to: 'data/mast-failure-modes.v1.json' },
+      { from: 'agentic/code/addons/aiwg-utils/docs/mast-failure-modes.md', to: 'docs/mast-failure-modes.md' },
+      { from: 'agentic/code/addons/aiwg-utils/docs/mission-recovery.md', to: 'docs/mission-recovery.md' },
+      ...['flow-step-contracts', 'choosing-orchestration'].map(name =>
+        ({ from: `agentic/code/addons/aiwg-utils/docs/${name}.md`, to: `docs/${name}.md` })),
       { from: 'agentic/code/addons/aiwg-utils/rules/skill-discovery-guidance.md', to: 'rules/skill-discovery-guidance.md' },
       { from: 'agentic/code/addons/aiwg-utils/rules/cli-secondary.md', to: 'rules/cli-secondary.md' },
-      { from: 'agentic/code/addons/aiwg-utils/templates/subagent-brief.md', to: 'templates/subagent-brief.md' }
+      ...['artifact-output-policy', 'artifact-output-policy-guidance'].map(name =>
+        ({ from: `agentic/code/addons/aiwg-utils/rules/${name}.md`, to: `rules/${name}.md` })),
+      ...['subagent-scoping', 'escalation-discipline', 'parallel-then-synthesize', 'context-bloat', 'god-session', 'RULES-INDEX'].map(name =>
+        ({ from: `agentic/code/addons/aiwg-utils/rules/${name}.md`, to: `rules/${name}.md` })),
+      { from: 'agentic/code/addons/aiwg-utils/templates/context', to: 'templates/context' },
+      { from: 'agentic/code/addons/aiwg-utils/templates/subagent-brief.md', to: 'templates/subagent-brief.md' },
+      ...['checkpoint-handoff', 'commit-message', 'agent-handoff', 'stakeholder-status-report', 'security-finding', 'code-review-findings'].map(name =>
+        ({ from: `agentic/code/addons/aiwg-utils/templates/${name}.md`, to: `templates/${name}.md` })),
+      { from: 'agentic/code/addons/aiwg-utils/templates/issues', to: 'templates/issues' },
+      { from: 'agentic/code/addons/aiwg-utils/templates/pull-requests', to: 'templates/pull-requests' }
     ],
     readme: `# AIWG Utilities
 
@@ -294,6 +326,8 @@ Core AIWG utilities for context regeneration and workspace management.
       skills: 'agentic/code/frameworks/sdlc-complete/skills'
     },
     extraCopy: [
+      { from: 'agentic/code/frameworks/sdlc-complete/templates/issue-comments', to: 'templates/issue-comments' },
+      ...['milestone-worker-brief.md', 'verification-oracle-checklist.md'].map(name => ({ from: `agentic/code/frameworks/sdlc-complete/templates/management/${name}`, to: `templates/management/${name}` })),
       { from: 'agentic/code/frameworks/sdlc-complete/flows/flow-architecture-evolution.playbook.yaml', to: 'flows/flow-architecture-evolution.playbook.yaml' },
       { from: 'agentic/code/frameworks/sdlc-complete/flows/flow-release.playbook.yaml', to: 'flows/flow-release.playbook.yaml' }
     ],
@@ -329,6 +363,8 @@ Then install in Codex via the \`/plugins\` command or the repo marketplace.
       agents: 'agentic/code/frameworks/forensics-complete/agents',
       skills: 'agentic/code/frameworks/forensics-complete/skills'
     },
+    extraCopy: ['evidence-integrity', 'non-destructive'].map(name =>
+      ({ from: `agentic/code/frameworks/forensics-complete/rules/${name}.md`, to: `rules/${name}.md` })),
     readme: `# AIWG Forensics Complete
 
 Digital forensics and incident response framework with 14 specialized agents.
@@ -373,7 +409,8 @@ Digital forensics and incident response framework with 14 specialized agents.
       skills: 'agentic/code/frameworks/security-engineering/skills'
     },
     extraCopy: [
-      { from: 'agentic/code/frameworks/security-engineering/rules/ci-action-pinning.md', to: 'rules/ci-action-pinning.md' }
+      { from: 'agentic/code/frameworks/security-engineering/rules/ci-action-pinning.md', to: 'rules/ci-action-pinning.md' },
+      { from: 'agentic/code/frameworks/security-engineering/rules/published-port-binding.md', to: 'rules/published-port-binding.md' }
     ],
     readme: `# AIWG Security Engineering
 
@@ -524,6 +561,12 @@ Media archive management framework with 7 specialized agents.
       agents: 'agentic/code/frameworks/ops-complete/agents',
       skills: 'agentic/code/frameworks/ops-complete/skills'
     },
+    extraCopy: [
+      'tools/runbook-script.mjs', 'templates/runbook.md', 'docs/runbook-scripts.md',
+      'flows/agent-runner-host-plan.playbook.yaml', 'capabilities/agent-runner-plan-draft.yaml',
+      'templates/agent-runner-host-plan.md', 'docs/agent-runner-host-plan.md',
+    ].map(file =>
+      ({ from: `agentic/code/frameworks/ops-complete/${file}`, to: file })),
     readme: `# AIWG Ops Complete
 
 Operational infrastructure framework with 12 specialized agents for sysops, devops, and itops workflows.
@@ -646,6 +689,8 @@ Traces are written to \`.aiwg/traces/\` in JSONL format.
 // installs marketplace plugins into an isolated cache, so skills must not rely
 // on ../ paths back into the AIWG monorepo for templates, schemas, or scripts.
 const MANIFEST_PLUGIN_SOURCES = [
+  ['cicd-complete', 'agentic/code/frameworks/cicd-complete'],
+  ['ux-complete', 'agentic/code/frameworks/ux-complete'],
   ['validation-complete', 'agentic/code/frameworks/validation-complete'],
   ['agent-loop', 'agentic/code/addons/agent-loop'],
   ['agent-persistence', 'agentic/code/addons/agent-persistence'],
@@ -661,6 +706,7 @@ const MANIFEST_PLUGIN_SOURCES = [
   ['doc-intelligence', 'agentic/code/addons/doc-intelligence'],
   ['droid-bridge', 'agentic/code/addons/droid-bridge'],
   ['guided-implementation', 'agentic/code/addons/guided-implementation'],
+  ['launchdarkly', 'agentic/code/addons/launchdarkly'],
   ['line-memory', 'agentic/code/addons/line-memory'],
   ['llm-wiki', 'agentic/code/addons/llm-wiki'],
   ['nlp-prod', 'agentic/code/addons/nlp-prod'],
@@ -688,6 +734,9 @@ for (const [id, sourceRoot] of MANIFEST_PLUGIN_SOURCES) {
     keywords: manifest.keywords || manifest.tags || [],
     category: manifest.category || 'productivity',
     sourceRoot,
+    ...(id === 'line-memory' ? {
+      extraCopy: [{ from: 'src/utils/owner-lock.mjs', to: 'commands/owner-lock.mjs' }],
+    } : {}),
     declaredSkills: manifest.skills ?? [],
     // Plugin payloads run outside the checkout. Rewrite references back to
     // their packaged root, including the pre-rename Ralph path retained by
@@ -820,7 +869,7 @@ function copyDir(src, dest, dryRun = false, filter = null) {
   return copied;
 }
 
-function rewritePackagedSelfReferences(pluginDir, roots = []) {
+export function rewritePackagedSelfReferences(pluginDir, roots = []) {
   if (roots.length === 0) return;
   const pending = [pluginDir];
   while (pending.length > 0) {
@@ -833,6 +882,9 @@ function rewritePackagedSelfReferences(pluginDir, roots = []) {
         const original = fs.readFileSync(target, 'utf8');
         let rewritten = original;
         for (const root of roots) {
+          // Consume the installation root before matching the bare source path.
+          rewritten = rewritten.replaceAll(`$AIWG_ROOT/${root}/`, '${CLAUDE_PLUGIN_ROOT}/')
+            .replaceAll(`\${AIWG_ROOT}/${root}/`, '${CLAUDE_PLUGIN_ROOT}/');
           rewritten = rewritten.replaceAll(`${root}/`, '${CLAUDE_PLUGIN_ROOT}/');
         }
         if (rewritten !== original) fs.writeFileSync(target, rewritten, 'utf8');
@@ -1192,9 +1244,9 @@ function writeCodexMarketplaceManifest(options) {
 // rewrites and skill pruning. Only default Claude-owned paths are checked:
 // provider-native metadata and separately maintained templates are preserved.
 export function checkPackagedPlugins({ pluginsDir = PLUGINS_DIR,
-  marketplacePath = path.join(ROOT_DIR, '.claude-plugin/marketplace.json') } = {}) {
+  marketplacePath = path.join(ROOT_DIR, '.claude-plugin/marketplace.json'), trackerRoot = ROOT_DIR } = {}) {
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'aiwg-plugin-check-'));
-  const differences = [];
+  const differences = syncIssueTemplateCopies(trackerRoot, { check: true });
   function files(root) {
     if (!fs.existsSync(root)) return [];
     if (!fs.statSync(root).isDirectory()) return [''];
@@ -1338,6 +1390,7 @@ async function main() {
   }
 
   // Package for each (provider, plugin) combination
+  if (options.all) syncIssueTemplateCopies(ROOT_DIR, options);
   for (const provider of providersToRun) {
     for (const [name, config] of pluginsToPackage) {
       // Provider-specific bundles are not part of another provider's catalog.

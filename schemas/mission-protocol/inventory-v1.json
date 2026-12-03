@@ -33,7 +33,39 @@
       "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
     },
     {
+      "path": "agentic/code/addons/aiwg-utils/docs/choosing-orchestration.md",
+      "owner": "agentic/code/addons/aiwg-utils",
+      "role": "documentation-example",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "done"
+      ],
+      "serialization": "markdown",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "agentic/code/addons/aiwg-utils/docs/mission-recovery.md",
+      "owner": "agentic/code/addons/aiwg-utils",
+      "role": "documentation-example",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "markdown",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
       "path": "agentic/code/addons/aiwg-utils/skills/aiwg-language-map/SKILL.md",
+      "owner": "agentic/code/addons/aiwg-utils",
+      "role": "documentation-example",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "markdown",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "agentic/code/addons/aiwg-utils/skills/aiwg-mission/SKILL.md",
       "owner": "agentic/code/addons/aiwg-utils",
       "role": "documentation-example",
       "currentVersion": "unversioned",
@@ -200,6 +232,30 @@
       "canonicalSource": "agentic/code/addons/agent-loop/skills/mission-control/manifest.json"
     },
     {
+      "path": "agentic/code/plugins/utils/docs/choosing-orchestration.md",
+      "owner": "agentic/code/plugins/utils",
+      "role": "documentation-example",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "done"
+      ],
+      "serialization": "markdown",
+      "migrationAction": "retain",
+      "migrationReason": "Generated provider copy remains byte-derived from its canonical source and is not edited independently.",
+      "canonicalSource": "agentic/code/addons/aiwg-utils/docs/choosing-orchestration.md"
+    },
+    {
+      "path": "agentic/code/plugins/utils/docs/mission-recovery.md",
+      "owner": "agentic/code/plugins/utils",
+      "role": "documentation-example",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "markdown",
+      "migrationAction": "retain",
+      "migrationReason": "Generated provider copy remains byte-derived from its canonical source and is not edited independently.",
+      "canonicalSource": "agentic/code/addons/aiwg-utils/docs/mission-recovery.md"
+    },
+    {
       "path": "agentic/code/plugins/utils/skills/aiwg-language-map/SKILL.md",
       "owner": "agentic/code/plugins/utils",
       "role": "documentation-example",
@@ -209,6 +265,17 @@
       "migrationAction": "retain",
       "migrationReason": "Generated provider copy remains byte-derived from its canonical source and is not edited independently.",
       "canonicalSource": "agentic/code/addons/aiwg-utils/skills/aiwg-language-map/SKILL.md"
+    },
+    {
+      "path": "agentic/code/plugins/utils/skills/aiwg-mission/SKILL.md",
+      "owner": "agentic/code/plugins/utils",
+      "role": "documentation-example",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "markdown",
+      "migrationAction": "retain",
+      "migrationReason": "Generated provider copy remains byte-derived from its canonical source and is not edited independently.",
+      "canonicalSource": "agentic/code/addons/aiwg-utils/skills/aiwg-mission/SKILL.md"
     },
     {
       "path": "agentic/code/plugins/utils/skills/daemon-init/SKILL.md",
@@ -422,6 +489,28 @@
       "currentVersion": "unversioned",
       "statusVocabulary": [],
       "serialization": "json",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "docs/addons/aiwg-utils/choosing-orchestration.md",
+      "owner": "docs/addons",
+      "role": "documentation-example",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "done"
+      ],
+      "serialization": "markdown",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "docs/addons/aiwg-utils/mission-recovery.md",
+      "owner": "docs/addons",
+      "role": "documentation-example",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "markdown",
       "migrationAction": "adapt",
       "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
     },
@@ -738,7 +827,7 @@
       "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
     },
     {
-      "path": "schemas/catalog/domains/repository-json-schemas.json",
+      "path": "schemas/catalog/domains/control-plane.json",
       "owner": "schemas/catalog",
       "role": "schema",
       "currentVersion": "mission.aiwg.io/v1",
@@ -856,6 +945,18 @@
       "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
     },
     {
+      "path": "src/activity-log/routing-telemetry.ts",
+      "owner": "src/activity-log",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "unknown"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
       "path": "src/audit/operator-decision.ts",
       "owner": "src/audit",
       "role": "producer-consumer",
@@ -876,7 +977,90 @@
       "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
     },
     {
-      "path": "src/cli/handlers/mc.ts",
+      "path": "src/cli/handlers/mc-agents.ts",
+      "owner": "src/cli",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/cli/handlers/mc-args.ts",
+      "owner": "src/cli",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/cli/handlers/mc-control.ts",
+      "owner": "src/cli",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "aborted",
+        "done",
+        "failed",
+        "running"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/cli/handlers/mc-dispatch.ts",
+      "owner": "src/cli",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "running"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/cli/handlers/mc-help.ts",
+      "owner": "src/cli",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "running"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/cli/handlers/mc-run.ts",
+      "owner": "src/cli",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "failed",
+        "running",
+        "unknown"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/cli/handlers/mc-session.ts",
+      "owner": "src/cli",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/cli/handlers/mc-status.ts",
       "owner": "src/cli",
       "role": "producer-consumer",
       "currentVersion": "unversioned",
@@ -885,10 +1069,63 @@
         "completed",
         "done",
         "failed",
+        "running"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/cli/handlers/mc-summary.ts",
+      "owner": "src/cli",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "completed",
+        "failed",
+        "pending"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/cli/handlers/mc-types.ts",
+      "owner": "src/cli",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "aborted",
+        "done",
+        "failed",
+        "running"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/cli/handlers/mc-worker.ts",
+      "owner": "src/cli",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "completed",
+        "failed",
         "pending",
         "running",
         "unknown"
       ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/cli/handlers/mc.ts",
+      "owner": "src/cli",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
       "serialization": "typescript/javascript",
       "migrationAction": "adapt",
       "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
@@ -908,7 +1145,9 @@
       "owner": "src/cli",
       "role": "producer-consumer",
       "currentVersion": "unversioned",
-      "statusVocabulary": [],
+      "statusVocabulary": [
+        "unknown"
+      ],
       "serialization": "typescript/javascript",
       "migrationAction": "adapt",
       "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
@@ -993,6 +1232,28 @@
         "pending",
         "running",
         "unknown"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/flow/playbook-contracts.ts",
+      "owner": "src/flow",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/flow/step-routing.ts",
+      "owner": "src/flow",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "pending"
       ],
       "serialization": "typescript/javascript",
       "migrationAction": "adapt",
@@ -1293,6 +1554,28 @@
       "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
     },
     {
+      "path": "src/serve/mission-dependencies.ts",
+      "owner": "src/serve",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/serve/mission-growth.ts",
+      "owner": "src/serve",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "pending"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
       "path": "src/serve/mission-hitl.ts",
       "owner": "src/serve",
       "role": "producer-consumer",
@@ -1301,6 +1584,43 @@
         "aborted",
         "done",
         "failed"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/serve/mission-loop.ts",
+      "owner": "src/serve",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "completed",
+        "failed"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/serve/mission-recovery.ts",
+      "owner": "src/serve",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "typescript/javascript",
+      "migrationAction": "adapt",
+      "migrationReason": "Legacy or transport-specific shape remains behind the versioned Mission codec adapter during the compatibility window."
+    },
+    {
+      "path": "src/serve/mission-summary.ts",
+      "owner": "src/serve",
+      "role": "producer-consumer",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "completed",
+        "failed",
+        "unknown"
       ],
       "serialization": "typescript/javascript",
       "migrationAction": "adapt",
@@ -1976,6 +2296,89 @@
       "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
     },
     {
+      "path": "test/fixtures/mission-recovery/correction-ledgers.json",
+      "owner": "test/fixtures",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "completed",
+        "failed",
+        "pending"
+      ],
+      "serialization": "json",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/fixtures/mission-recovery/dependency-ledgers.json",
+      "owner": "test/fixtures",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "completed",
+        "failed",
+        "pending"
+      ],
+      "serialization": "json",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/fixtures/mission-recovery/legacy-ledgers.json",
+      "owner": "test/fixtures",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "completed",
+        "done",
+        "failed",
+        "pending"
+      ],
+      "serialization": "json",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/fixtures/mission-recovery/missions.json",
+      "owner": "test/fixtures",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "failed"
+      ],
+      "serialization": "json",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/fixtures/mission-recovery/typed-flow-ledger.json",
+      "owner": "test/fixtures",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "completed",
+        "failed",
+        "pending"
+      ],
+      "serialization": "json",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/fixtures/mission-summary.ts",
+      "owner": "test/fixtures",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "completed",
+        "failed",
+        "unknown"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
       "path": "test/fixtures/ralph-recovery-baseline/src/config/aiwg-config.ts",
       "owner": "test/fixtures",
       "role": "fixture-or-test",
@@ -2314,6 +2717,20 @@
       "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
     },
     {
+      "path": "test/unit/cli/handlers/mc-summary.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "completed",
+        "failed",
+        "unknown"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
       "path": "test/unit/cli/handlers/mc-worker-binding.test.ts",
       "owner": "test/unit",
       "role": "fixture-or-test",
@@ -2382,6 +2799,31 @@
       "role": "fixture-or-test",
       "currentVersion": "unversioned",
       "statusVocabulary": [],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/unit/docs/orchestration-choice.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "done",
+        "running"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/unit/flow/step-contract-packaging.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "done"
+      ],
       "serialization": "typescript/javascript",
       "migrationAction": "retain",
       "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
@@ -2474,6 +2916,19 @@
         "done",
         "failed",
         "running"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/unit/mcp/worker-local-only-preflight.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "mission.aiwg.io/v1",
+      "statusVocabulary": [
+        "unknown",
+        "working"
       ],
       "serialization": "typescript/javascript",
       "migrationAction": "retain",
@@ -2646,6 +3101,16 @@
       "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
     },
     {
+      "path": "test/unit/serve/cycle-delegation.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
       "path": "test/unit/serve/executor-registry.test.ts",
       "owner": "test/unit",
       "role": "fixture-or-test",
@@ -2661,6 +3126,19 @@
       "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
     },
     {
+      "path": "test/unit/serve/failure-modes.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "done",
+        "unknown"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
       "path": "test/unit/serve/fleet-mission-conductor.test.ts",
       "owner": "test/unit",
       "role": "fixture-or-test",
@@ -2670,6 +3148,21 @@
         "failed",
         "operator-review-required",
         "pending"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/unit/serve/flow-step-contracts.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "done",
+        "failed",
+        "pending",
+        "unknown"
       ],
       "serialization": "typescript/javascript",
       "migrationAction": "retain",
@@ -2700,6 +3193,34 @@
       "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
     },
     {
+      "path": "test/unit/serve/mission-dependencies.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "failed",
+        "unknown"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/unit/serve/mission-growth.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "incomplete",
+        "pending",
+        "running",
+        "unknown"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
       "path": "test/unit/serve/mission-hitl.test.ts",
       "owner": "test/unit",
       "role": "fixture-or-test",
@@ -2708,6 +3229,86 @@
         "aborted",
         "completed",
         "input-required"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/unit/serve/mission-legacy-bytes.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "done"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/unit/serve/mission-loop.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "done",
+        "failed",
+        "incomplete"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/unit/serve/mission-recovery-golden.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/unit/serve/mission-recovery.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "done",
+        "failed"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/unit/serve/mission-summary.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "cancelled",
+        "completed",
+        "failed",
+        "incomplete",
+        "pending",
+        "running",
+        "unknown"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "test/unit/serve/routing-telemetry.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "done",
+        "failed"
       ],
       "serialization": "typescript/javascript",
       "migrationAction": "retain",
@@ -2743,13 +3344,24 @@
       "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
     },
     {
-      "path": "tools/agents/providers/base.mjs",
+      "path": "test/unit/workflow/mission-loop-schema.test.ts",
+      "owner": "test/unit",
+      "role": "fixture-or-test",
+      "currentVersion": "unversioned",
+      "statusVocabulary": [
+        "done"
+      ],
+      "serialization": "typescript/javascript",
+      "migrationAction": "retain",
+      "migrationReason": "Compatibility fixture or test remains to prove legacy reads and mixed-version behavior."
+    },
+    {
+      "path": "tools/agents/providers/base-behaviors.mjs",
       "owner": "tools/agents",
       "role": "producer-consumer",
       "currentVersion": "unversioned",
       "statusVocabulary": [
-        "unknown",
-        "working"
+        "unknown"
       ],
       "serialization": "typescript/javascript",
       "migrationAction": "adapt",

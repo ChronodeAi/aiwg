@@ -3,6 +3,24 @@ import type { BuiltInSeed } from './provider-definition-schema.js';
 
 export const BUILT_IN_SEEDS_3: BuiltInSeed[] = [
   {
+    id: 'flue', displayName: 'Flue (experimental)', status: 'experimental', aliases: [], builtIn: true,
+    surfaces: { primary: 'flue', compatibility: [], precedence: ['AGENTS.md', '.agents/skills/'], related: [] },
+    detection: { env: [], process: [], capabilityId: 'flue' },
+    paths: {
+      artifacts: { agents: null, commands: null, skills: '.agents/skills', rules: null, behaviors: null },
+      kernelSkills: '.agents/skills', configFile: 'AGENTS.md',
+      contextDiscovery: { agents: null, skills: '.agents/skills', rules: null, behaviors: null },
+      contextFiles: { aiwgMd: true, agentsMd: true, claudeMdHook: false, hookFile: null, contextFile: 'AGENTS.md' },
+    },
+    smithPaths: { agents: null, commands: null, skills: '.agents/skills', rules: null,
+      fileExtension: '.md', configFile: 'AGENTS.md', aggregated: false },
+    skillNamespace: { deploymentGroup: 'one-level', pathType: 'project', skillsBaseDir: '.agents/skills',
+      subdirLayout: false, maxNameLength: 64, maxDescriptionLength: 1024 },
+    adapters: { agentFormat: 'none', hookBridge: null, mcpInjection: null,
+      contextAggregation: 'agents-md', ruleFormat: 'agents-md-section' },
+    matrixRef: 'flue',
+  },
+  {
     id: 'pi',
     aliases: ['pi-coding-agent'],
     builtIn: true,
@@ -109,10 +127,10 @@ export const BUILT_IN_SEEDS_3: BuiltInSeed[] = [
     matrixRef: 'warp',
   },
   {
-    id: 'windsurf',
+    id: 'devin',
     displayName: 'Devin Desktop',
     status: 'stable',
-    aliases: ['devin', 'devin-desktop', 'devin-local', 'cascade'],
+    aliases: ['windsurf', 'devin-desktop', 'devin-local', 'cascade'],
     builtIn: true,
     surfaces: {
       primary: 'devin',
@@ -133,7 +151,7 @@ export const BUILT_IN_SEEDS_3: BuiltInSeed[] = [
           },
           notes: [
             'Devin Desktop is the current product name; --provider devin is preferred and --provider windsurf remains a deprecated compatibility id.',
-            '.devin/rules is preferred by Devin Desktop, but AIWG keeps .devin/ as ignored local provider output and currently emits the compatibility surface through .windsurf/ plus AGENTS.md.',
+            'Devin 3.14 loads .devin/rules/, .devin/skills/, .devin/agents/, and .agents/skills/ natively (verified via PROBE tokens on titan) and imports .windsurf/ as a legacy surface; both devin and the deprecated windsurf alias deploy .devin/ and migrate managed legacy output.',
           ],
         },
         {
@@ -149,7 +167,7 @@ export const BUILT_IN_SEEDS_3: BuiltInSeed[] = [
             legacy: ['.windsurfrules'],
           },
           notes: [
-            'Devin CLI has distinct rules and skills surfaces and should not normalize to windsurf until a dedicated provider behavior issue adds writer support.',
+            'Devin CLI has distinct rules and skills surfaces and should not normalize to devin until a dedicated provider behavior issue adds writer support.',
           ],
         },
         {
@@ -165,34 +183,36 @@ export const BUILT_IN_SEEDS_3: BuiltInSeed[] = [
             legacy: [],
           },
           notes: [
-            'Devin product skills use the Agent Skills layout and are recorded here as a readable surface, not as current AIWG windsurf deploy output.',
+            'Devin product skills use the Agent Skills layout and are recorded here as a readable surface, not as current AIWG devin deploy output.',
           ],
         },
       ],
     },
     detection: {
       env: ['WINDSURF_VERSION'],
-      process: ['windsurf'],
-      capabilityId: 'windsurf',
+      process: ['devin-desktop', 'windsurf'],
+      capabilityId: 'devin',
       runtimeEnvPriority: 30,
     },
+    // Canonical devin selector writes native .devin/ paths (verified loadable
+    // on Devin Desktop 3.14, titan), including the deprecated windsurf alias.
     paths: {
       artifacts: {
-        agents: '.windsurf/agents',
-        commands: '.windsurf/workflows',
-        skills: '.windsurf/.aiwg/skills',
-        rules: '.windsurf/rules',
-        behaviors: '.windsurf/rules',
+        agents: '.devin/agents',
+        commands: null,
+        skills: '.devin/.aiwg/skills',
+        rules: '.devin/rules',
+        behaviors: '.devin/rules',
       },
-      kernelSkills: '.windsurf/skills',
+      kernelSkills: '.devin/skills',
       configFile: '.windsurfrules',
       contextFiles: { aiwgMd: true, agentsMd: true, claudeMdHook: false, hookFile: 'AIWG-windsurf.md', contextFile: 'AGENTS.md' },
     },
     smithPaths: {
-      agents: '.windsurf/agents',
-      commands: '.windsurf/workflows',
-      skills: '.windsurf/skills',
-      rules: '.windsurf/rules',
+      agents: '.devin/agents',
+      commands: '.devin/skills',
+      skills: '.devin/skills',
+      rules: '.devin/rules',
       fileExtension: '.md',
       configFile: '.windsurfrules',
       aggregated: true,
@@ -200,17 +220,17 @@ export const BUILT_IN_SEEDS_3: BuiltInSeed[] = [
     skillNamespace: {
       deploymentGroup: 'one-level',
       pathType: 'project',
-      skillsBaseDir: '.windsurf/skills',
+      skillsBaseDir: '.devin/skills',
       subdirLayout: false,
     },
     adapters: {
       agentFormat: 'windsurf-markdown',
       hookBridge: null,
-      mcpInjection: 'windsurf',
+      mcpInjection: 'devin',
       contextAggregation: 'agents-md',
       ruleFormat: 'windsurf-rule',
     },
-    matrixRef: 'windsurf',
+    matrixRef: 'devin',
   },
   {
     id: 'generic',
@@ -218,7 +238,7 @@ export const BUILT_IN_SEEDS_3: BuiltInSeed[] = [
     status: 'stable',
     aliases: [],
     builtIn: true,
-    surfaces: { primary: 'generic', compatibility: [], precedence: ['agents/', 'skills/', 'rules/'], related: [] },
+    surfaces: { primary: 'generic', compatibility: [], precedence: ['AGENTS.md', 'agents/', '.agents/skills/', 'skills/', 'rules/'], related: [] },
     detection: {
       env: [],
       process: [],
@@ -233,9 +253,9 @@ export const BUILT_IN_SEEDS_3: BuiltInSeed[] = [
         rules: 'rules',
         behaviors: null,
       },
-      kernelSkills: null,
-      configFile: 'README.md',
-      contextFiles: { aiwgMd: true, agentsMd: false, claudeMdHook: false, hookFile: null, contextFile: 'README.md' },
+      kernelSkills: '.agents/skills',
+      configFile: 'AGENTS.md',
+      contextFiles: { aiwgMd: true, agentsMd: true, claudeMdHook: false, hookFile: null, contextFile: 'AGENTS.md' },
     },
     smithPaths: {
       agents: 'agents',
@@ -243,7 +263,7 @@ export const BUILT_IN_SEEDS_3: BuiltInSeed[] = [
       skills: 'skills',
       rules: 'rules',
       fileExtension: '.md',
-      configFile: 'README.md',
+      configFile: 'AGENTS.md',
       aggregated: false,
     },
     skillNamespace: {
@@ -256,7 +276,7 @@ export const BUILT_IN_SEEDS_3: BuiltInSeed[] = [
       agentFormat: 'generic-markdown',
       hookBridge: null,
       mcpInjection: null,
-      contextAggregation: null,
+      contextAggregation: 'agents-md',
       ruleFormat: 'markdown',
     },
     matrixRef: null,

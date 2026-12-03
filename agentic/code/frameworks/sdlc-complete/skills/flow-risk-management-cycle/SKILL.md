@@ -296,7 +296,7 @@ Based on your answers, I'll adjust:
 
    # Agent 4: Business Analyst (Business Risks)
    Task(
-       subagent_type="business-analyst",
+       subagent_type="business-process-analyst",
        description="Identify business and organizational risks",
        prompt="""
        Read project intake: .aiwg/intake/project-intake.md
@@ -326,7 +326,7 @@ Based on your answers, I'll adjust:
 4. **Synthesize Workshop Results**:
    ```
    Task(
-       subagent_type="risk-manager",
+       subagent_type="project-manager",
        description="Synthesize risk identification workshop results",
        prompt="""
        Read all risk identification inputs:
@@ -382,7 +382,7 @@ Based on your answers, I'll adjust:
 1. **Launch Risk Assessment Agent**:
    ```
    Task(
-       subagent_type="risk-manager",
+       subagent_type="project-manager",
        description="Assess and score identified risks",
        prompt="""
        Read workshop results: .aiwg/risks/risk-workshop-{date}.md
@@ -453,7 +453,7 @@ Based on your answers, I'll adjust:
 1. **Launch Risk List Update Agent**:
    ```
    Task(
-       subagent_type="risk-manager",
+       subagent_type="project-manager",
        description="Update master risk list with assessment results",
        prompt="""
        Read current risk list: .aiwg/risks/risk-list.md
@@ -554,7 +554,7 @@ Based on your answers, I'll adjust:
        - Update risk status (RETIRED | MITIGATED | ESCALATE)
        - Create ADR if architecture change needed
 
-       Spike Card Template: $AIWG_ROOT/.../templates/analysis-design/spike-card-template.md
+       Spike Card Template: experiment fields in this skill
 
        Document:
        - Hypothesis and success criteria
@@ -629,7 +629,7 @@ Based on your answers, I'll adjust:
 3. **Synthesize Spike Execution Summary**:
    ```
    Task(
-       subagent_type="risk-manager",
+       subagent_type="project-manager",
        description="Synthesize spike/POC results",
        prompt="""
        Read all spike/POC results:
@@ -683,7 +683,7 @@ Based on your answers, I'll adjust:
 1. **Launch Risk Retirement Validation Agent**:
    ```
    Task(
-       subagent_type="risk-manager",
+       subagent_type="project-manager",
        description="Validate risk retirements with evidence",
        prompt="""
        Read updated risk list: .aiwg/risks/risk-list.md
@@ -1183,8 +1183,8 @@ This orchestration succeeds when:
 
 **Templates** (via $AIWG_ROOT):
 - Risk List: `templates/management/risk-list-template.md`
-- Spike Card: `templates/analysis-design/spike-card-template.md`
-- Architecture Decision Record: `templates/analysis-design/architecture-decision-record-template.md`
+- Spike Card: experiment fields in this skill
+- Architecture Decision Record: `agentic/code/frameworks/sdlc-complete/templates/governance/adr-template.md`
 
 **Gate Criteria**:
 - `flows/gate-criteria-by-phase.md` (risk criteria per phase)

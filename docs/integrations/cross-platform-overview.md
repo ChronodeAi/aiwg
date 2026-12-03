@@ -3,15 +3,15 @@
 AIWG gives your AI assistant reusable project context and specialist workflows
 inside the AI tools you already use. The provider integration decides where
 that context, skills, commands, rules, and agents are written so the selected
-tool can read them. AIWG has 18 named provider integrations plus a separate
+tool can read them. AIWG has 19 named provider integrations plus a separate
 provider-neutral `generic` fallback adapter.
 
 ---
 
 ## Quick Comparison
 
-The technical registry currently covers **18 named provider integrations**,
-including Google Antigravity CLI, Grok Bot, Grok Build, Muse Code, Oh My Pi, and Pi Coding Agent, plus a
+The technical registry currently covers **19 named provider integrations**,
+including Google Antigravity CLI, Flue (experimental), Grok Bot, Grok Build, Muse Code, Oh My Pi, and Pi Coding Agent, plus a
 provider-neutral `generic` fallback adapter. Start with [Install, Connect, and
 Verify](../getting-started/install-connect-verify.md), then use the row below
 for provider-specific deployment details. The commands in this table are
@@ -20,8 +20,9 @@ complete supported setup unless project policy selects a narrower scope.
 
 | Platform | Deploy Command | Context File |
 |----------|----------------|--------------|
+| Flue (experimental) | `aiwg use sdlc --provider flue` | Inline AGENTS.md |
 | Google Antigravity CLI | `aiwg use sdlc --provider antigravity` (alias `agy`) | AGENTS.md |
-| Claude Code | `aiwg use sdlc` | CLAUDE.md |
+| [Claude Code CLI / Desktop Code tab](../providers/claude-desktop.md) | `aiwg use sdlc --provider claude` | CLAUDE.md |
 | OpenAI/Codex | `aiwg use sdlc --provider codex` | AGENTS.md |
 | GitHub Copilot | `aiwg use sdlc --provider copilot` | copilot-instructions.md |
 | Cursor | `aiwg use sdlc --provider cursor` | .cursor/rules/ (MDC) |
@@ -41,6 +42,12 @@ complete supported setup unless project policy selects a narrower scope.
 | Custom or unsupported harness | `aiwg use sdlc --provider generic` | AGENTS.md |
 
 ---
+
+Claude Desktop Code tab is a surface of `claude`, sharing the same deployment
+adapter and receipt. It does not increase the 19 named integrations. Desktop
+chat/Cowork and Code Web are nondeployable related surfaces. See the
+[Desktop guide](../providers/claude-desktop.md) for recorded observations and
+unverified behavior.
 
 ## What Gets Deployed
 
@@ -70,11 +77,13 @@ provider exposes the corresponding surface:
 | OpenClaw | native | native | native | native | native |
 | OpenHuman | indexed | indexed | native | indexed | indexed |
 | Oh My Pi | native | native prompts | native | native | extension bridge |
-| Pi Coding Agent | skills-as-agents | native prompts | native | AGENTS.md | extension bridge |
+| Pi Coding Agent | skills (agent emulation) | native prompts | native | AGENTS.md | extension bridge |
 | Warp Terminal | aggregated | conventional | native | aggregated | - |
 | Devin Desktop | aggregated | native | native | native | - |
 
 **Legend**:
+
+- Pi agent emulation is declared with `"pi": "partial"` or `"pi": "full"` in the manifest; see [platform support levels](../project-local/manifest-reference.md#platform-support-levels).
 - **native** - Platform auto-discovers artifacts in standard directories
 - **conventional** - AIWG directory convention (platform reads on request)
 - **aggregated** - Single-file compilation + discrete files for compatibility
@@ -113,7 +122,7 @@ Most providers follow `.<provider>/<type>/`:
 | **OpenAI/Codex** | Commands → `~/.codex/prompts/`<br>Skills → project `.agents/skills/` (legacy AIWG entries under `~/.codex/skills/` are pruned)<br>AGENTS.md is free-form Markdown (no YAML frontmatter or structured directives)<br>Rust CLI is current product; TypeScript CLI is legacy<br>Uses Responses API exclusively (`wire_api = "chat"` removed) |
 | **GitHub Copilot** | Agents use `.agent.md` format<br>Commands → `.github/prompts/*.prompt.md`<br>Rules → `.github/instructions/*.instructions.md` (with `applyTo` globs)<br>MCP → `.vscode/mcp.json` |
 | **Warp Terminal** | Skills natively discovered at `.warp/skills/`; agents and rules aggregated into `WARP.md`; `AGENTS.md` also supported (preferred by Warp, but `WARP.md` takes priority); `.warp/workflows/` for legacy YAML workflows |
-| **Devin Desktop** | Agents aggregated to `AGENTS.md`<br>Commands → `.windsurf/workflows/`<br>Rules → `.windsurf/rules/*.md` (with trigger frontmatter)<br>Skills → `.windsurf/skills/`<br>Legacy selector: `windsurf` |
+| **Devin Desktop** | Agents aggregated to `AGENTS.md`<br>Commands → `.windsurf/workflows/`<br>Rules → `.windsurf/rules/*.md` (with trigger frontmatter)<br>Skills → `.windsurf/skills/`<br>Legacy selector: `devin` |
 | **Cursor** | Rules use `.mdc` extension (MDC format) with frontmatter (`description`, `globs`, `alwaysApply`)<br>Skills use native `.cursor/skills/*/SKILL.md` format (2.4+)<br>Also supports `AGENTS.md` with directory inheritance<br>Legacy `.cursorrules` still generated for backward compatibility<br>Cloud Agents support MCP for remote AIWG access |
 | **OpenClaw** | All artifacts deploy to home directory (`~/.openclaw/`)<br>First provider to support behaviors (`~/.openclaw/behaviors/`) |
 | **Oh My Pi** | Experimental integration, distinct from Pi<br>Agents → `.omp/agents/`; prompts → `.omp/prompts/`; rules → `.omp/rules/`<br>Kernel and explicitly copied skills → one-level `.agents/skills/`; standard corpus stays lazy by default<br>Context → `.omp/AGENTS.md` native imports of WORKSPACE.md and AIWG.md<br>User scope honors OMP profiles; lifecycle bridge → `.omp/extensions/` |

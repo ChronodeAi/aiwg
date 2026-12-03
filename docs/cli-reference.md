@@ -57,3 +57,59 @@ entry and disjunctively across entries. Overlapping matches deploy once.
 rules and per-provider startup bytes; budget failures preserve prior config and
 deployment. See [operator rule pins](configuration/aiwg-config.md#operator-rule-pins)
 for config shape, scope precedence, and budget behavior.
+
+## `aiwg checkpoint` — workflow resume positions and session handoffs
+
+```bash
+aiwg checkpoint create --name t1 --phase construction --step tests \
+  --artifact docs/plan.md --artifact src/feature.ts --note "Continue validation"
+aiwg checkpoint create --handoff --name next-session \
+  --scope "Checkpoint feature; next session owns verification" \
+  --note "Implementation complete; tests pending" \
+  --todo "Run focused tests" --todo "Review diff" --constraint "Do not commit or push"
+aiwg checkpoint list [--json]
+aiwg checkpoint recover [<id|name>] [--json]
+```
+
+`create` prints the new ID and saves lightweight JSON under
+`<artifact_root>/checkpoints/<id>.json`. The root uses the same resolver as
+`aiwg artifacts path`, including `AIWG_ARTIFACTS_PATH` and `.aiwg-location`.
+Unavailable external roots fail without falling back to local storage.
+All create options are optional; supplied options require values. The record
+contains `id`, optional `name`, ISO `createdAt`, `cwd`, `gitHead` when available,
+optional `phase`, `step`, `note`, and an `artifacts` array.
+
+`list` shows newest first (`--json` returns an array, including `[]` when empty).
+`recover` defaults to newest; an ID takes precedence over a name, and duplicate
+names select the newest match. It prints the saved record and resume position
+without changing repository files or restoring Git HEAD. `--json` returns the
+record object. Empty recovery, unknown IDs, and missing option values fail
+without prompting.
+
+`create --handoff` saves `<artifact_root>/checkpoints/<id>/checkpoint.json`
+with sibling `handoff.md` and `next-session-prompt.md`, recording their absolute
+paths as `handoffPath` and `nextSessionPromptPath`. It renders the shipped
+[handoff template](../agentic/code/addons/aiwg-utils/templates/checkpoint-handoff.md).
+`--scope` fills Scope and ownership; phase, step, and note fill State at handoff;
+repeatable `--todo` fills To do (ordered); repeatable `--constraint` fills Binding
+constraints; artifacts fill Links. Missing context stays as `[TODO: ...]`
+placeholders. Scope, todo, and constraint flags require `--handoff`; empty or
+missing flag values fail headlessly. `--handoff` itself takes no value.
+
+`list` marks handoff records in a Handoff column. `recover` prints their saved
+next-session prompt text and both document paths, without writing anything.
+JSON output retains the record format with the two paths. Existing flat
+checkpoints remain readable. Workflow checkpoint records currently have inline
+validation and no governed schema; other checkpoint schema families govern
+different data.
+
+
+## Grok Build provider operations
+
+Use `--provider grok-build` for the Grok Build CLI, `grokbot` for Grok Bot;
+Grok web Build is separate. Existing `use`, `build-verify`, `refresh`, `remove`,
+and `sessions grok-list|grok-search|grok-export` routes are documented in the
+[provider reference](https://github.com/jmagly/aiwg/blob/main/docs/agents/providers/grok-build.md). The opt-in smoke and local
+schema drift comparison are maintenance scripts, not new top-level CLI commands;
+see the [qualification gate](providers/grok-build-qualification.md). Linux
+1.0.77 captures exist; Windows PowerShell and WSL PUWs remain deferred.

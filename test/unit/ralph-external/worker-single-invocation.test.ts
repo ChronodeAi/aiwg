@@ -3,13 +3,15 @@ import { workerInvocationFixture } from '../../fixtures/worker-single-invocation
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { readFile, rm, lstat, readdir } from 'node:fs/promises';
+import { readFile, lstat, readdir } from 'node:fs/promises';
+import { rm } from '../../helpers/worker-capture-cleanup.mjs';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { publishWorkerRecord } from '../../../tools/ralph-external/session-launcher.mjs';
 import { qualificationDigest } from '../../../src/models/qualification-digest.mjs';
 import { workerStdinDocument } from '../../../src/serve/worker-stdin-frame.mjs';
+import { workerPromptBrief } from '../../../tools/ralph-external/lib/worker-prompt.mjs';
 import { CodexAdapter } from '../../../tools/ralph-external/lib/codex-adapter.mjs';
 import { FactoryDirectAdapter } from '../../../tools/ralph-external/lib/factory-adapter.mjs';
 import { PiDirectAdapter } from '../../../tools/ralph-external/lib/pi-adapter.mjs';
@@ -318,7 +320,8 @@ describe('T-OG-15/20 one attached invocation without managed state', () => {
     expect(record.cwd).toBe(f.cwd);
     // brief-json delivers the conductor-framed params document, never the raw brief (#2911).
     expect(record.stdin).toBe(stdin === 'closed' ? '' : stdin === 'brief-json'
-      ? workerStdinDocument({ brief: f.prompt, model: f.plan.invocation!.selected.model, cwd: f.cwd }) : f.prompt);
+      ? workerStdinDocument({ brief: workerPromptBrief(f.prompt, f.final), model: f.plan.invocation!.selected.model, cwd: f.cwd })
+      : workerPromptBrief(f.prompt, f.final).toString('utf8'));
     expect(record.envNames).toContain('AIWG_SYNTHETIC_ALLOWED');
     expect(record.envNames).not.toContain('AIWG_UNRELATED_SECRET');
     expect(record.argv).not.toContain('--dangerously-skip-permissions');
@@ -329,7 +332,7 @@ describe('T-OG-15/20 one attached invocation without managed state', () => {
     expect(metadata).not.toContain('secret-environment-value');
     expect(metadata).not.toContain('unrelated-value');
     const invocation = JSON.parse(metadata);
-    expect(invocation.envNames).toEqual([...new Set([...f.plan.invocation!.envNames, 'AIWG_WORKER_INVOCATION_ID'])]);
+    expect(invocation.envNames).toEqual([...new Set([...f.plan.invocation!.envNames, 'AIWG_WORKER_INVOCATION_ID', 'AIWG_WORKER_WORKSPACE', 'AIWG_WORKER_GROUP'])]);
     expect(invocation.prompt.path).toBe(f.brief);
     expect(invocation.invocationDigest).toBe(qualificationDigest(f.plan.invocation));
     expect(invocation.planDigest).toBe(qualificationDigest(f.plan));

@@ -10,7 +10,7 @@ const roots=[];
 afterEach(() => { for (const p of roots.splice(0)) fs.rmSync(p,{recursive:true,force:true}); });
 function fixture(version = '2026.10.4'){
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'aiwg-direct-release-'));roots.push(dir);
- const pairs=[['aiwg','aiwg'],['@aiwg/cli','aiwg-cli'],['@aiwg/cockpit','aiwg-cockpit']];
+ const pairs=[['aiwg','aiwg'],['@aiwg/cli','aiwg-cli'],['@aiwg/cockpit','aiwg-cockpit'],['@aiwg/flue','aiwg-flue']];
  const packages=pairs.map(([name,stem])=>{const filename=`${stem}-${version}.tgz`, bytes=Buffer.from(`fixture:${name}`);fs.writeFileSync(path.join(dir,filename),bytes);return {package:name,filename,sha256:createHash('sha256').update(bytes).digest('hex'),installed_version:version,status:'success'};});
  fs.writeFileSync(path.join(dir,'installed-smoke.json'),JSON.stringify({pass:true,packages}));return {dir,packages};
 }
@@ -26,12 +26,143 @@ function fake(packages,{badIdentity=false,missingProvenance=false,conflict=false
  }};
 }
 describe('direct stable exact tarball publication',()=>{
- it('publishes three smoke-bound tarballs and recovers verified conflicts',async()=>{const {dir,packages}=fixture(), f=fake(packages,{conflict:true});const result=await publish({directory:dir,version:'2026.10.4',receipt:path.join(dir,'receipt'),spawn:f.spawn,sleep:async()=>{}});expect(result.complete).toBe(true);for(const item of result.packages) expect(item.attestations).toEqual({url:'https://example.invalid/attestation',provenance:{predicateType:'https://slsa.dev/provenance/v1'}});expect(result.packages.map(p=>p.disposition)).toEqual(['already-published','already-published','already-published']);expect(f.calls.filter(a=>a[0]==='publish')).toHaveLength(3);});
+ it('publishes four smoke-bound tarballs and recovers verified conflicts',async()=>{const {dir,packages}=fixture(), f=fake(packages,{conflict:true});const result=await publish({directory:dir,version:'2026.10.4',receipt:path.join(dir,'receipt'),spawn:f.spawn,sleep:async()=>{}});expect(result.complete).toBe(true);for(const item of result.packages) expect(item.attestations).toEqual({url:'https://example.invalid/attestation',provenance:{predicateType:'https://slsa.dev/provenance/v1'}});expect(result.packages.map(p=>p.disposition)).toEqual(['already-published','already-published','already-published','already-published']);expect(f.calls.filter(a=>a[0]==='publish')).toHaveLength(4);});
  it('rejects altered tarballs before any publication',()=>{const {dir}=fixture();fs.writeFileSync(path.join(dir,'aiwg-2026.10.4.tgz'),'altered');expect(()=>validateInputs(dir,'2026.10.4')).toThrow(/Tarball changed/);});
  it.each([{badIdentity:true},{unavailable:true}])('rejects unverified registry conflicts %j',async options=>{const {dir,packages}=fixture(),f=fake(packages,{...options,conflict:true});await expect(publish({directory:dir,version:'2026.10.4',receipt:path.join(dir,'receipt'),spawn:f.spawn,sleep:async()=>{}})).rejects.toThrow();expect(f.calls.filter(a=>a[0]==='publish')).toHaveLength(1);},20000);
- it('does not mirror before all three public identities verify',async()=>{const {dir,packages}=fixture(),f=fake(packages,{badIdentity:true});await expect(mirror({directory:dir,version:'2026.10.4',receipt:path.join(dir,'receipt'),spawn:f.spawn,sleep:async()=>{}})).rejects.toThrow();expect(f.calls.some(a=>a[0]==='publish')).toBe(false);});
- it.each([{next:true},{wrongLatest:true},{missingProvenance:true},{unavailable:true}])('keeps registry visibility and policy checks advisory after a successful publish %j',async options=>{const {dir,packages}=fixture(),f=fake(packages,options);const result=await publish({directory:dir,version:'2026.10.4',receipt:path.join(dir,'receipt'),spawn:f.spawn,sleep:async()=>{}});expect(result.complete).toBe(true);expect(f.calls.filter(a=>a[0]==='publish')).toHaveLength(3);if(options.unavailable)expect(result.packages.every(p=>p.registry_identity==='pending')).toBe(true);});
+ it('does not mirror before all four public identities verify',async()=>{const {dir,packages}=fixture(),f=fake(packages,{badIdentity:true});await expect(mirror({directory:dir,version:'2026.10.4',receipt:path.join(dir,'receipt'),spawn:f.spawn,sleep:async()=>{}})).rejects.toThrow();expect(f.calls.some(a=>a[0]==='publish')).toBe(false);});
+ it.each([{next:true},{wrongLatest:true},{missingProvenance:true},{unavailable:true}])('keeps registry visibility and policy checks advisory after a successful publish %j',async options=>{const {dir,packages}=fixture(),f=fake(packages,options);const result=await publish({directory:dir,version:'2026.10.4',receipt:path.join(dir,'receipt'),spawn:f.spawn,sleep:async()=>{}});expect(result.complete).toBe(true);expect(f.calls.filter(a=>a[0]==='publish')).toHaveLength(4);if(options.unavailable)expect(result.packages.every(p=>p.registry_identity==='pending')).toBe(true);});
  it('blocks a successful publish when an observed registry identity disagrees',async()=>{const {dir,packages}=fixture(),f=fake(packages,{badIdentity:true});await expect(publish({directory:dir,version:'2026.10.4',receipt:path.join(dir,'receipt'),spawn:f.spawn,sleep:async()=>{}})).rejects.toThrow(/identity mismatch/);expect(f.calls.filter(a=>a[0]==='publish')).toHaveLength(1);});
+});
+
+describe('retained artifact download consistency',()=>{
+ it.each([1,6])('retries %s download 404s after a visible listing',async misses=>{
+   const f=recoveryFixture(),download=f.client.downloadArtifact,waits=[];let downloads=0,listings=0;
+   f.client.listRunArtifacts=async()=>{listings++;return {items:[f.artifact],complete:true};};
+   f.client.downloadArtifact=async args=>{
+     if(++downloads<=misses)throw Object.assign(new Error('GitHub artifact download returned HTTP 404'),{status:404});
+     return download(args);
+   };
+   await expect(verifyRetention({...f.options,directory:f.original.dir,attempt:1,sleep:async ms=>{waits.push(ms);}})).resolves.toBeUndefined();
+   expect(downloads).toBe(misses+1);expect(listings).toBe(1);
+   expect(waits).toEqual([1000,2000,4000,8000,15000,30000].slice(0,misses));
+ });
+ it('retries a transient download 404 in the same-tag recovery lane',async()=>{
+   const f=recoveryFixture();f.seed();const download=f.client.downloadArtifact,waits=[];let downloads=0;
+   f.client.downloadArtifact=async args=>{if(++downloads===1)throw Object.assign(new Error('GitHub artifact download returned HTTP 404'),{status:404});return download(args);};
+   expect((await prepareRecovery({...f.options,sleep:async ms=>{waits.push(ms);}})).recovered).toBe(true);
+   expect(downloads).toBe(2);expect(waits).toEqual([1000]);
+ });
+ it('names the artifact and attempts after persistent download 404s',async()=>{
+   const f=recoveryFixture(),waits=[];let downloads=0;
+   f.client.downloadArtifact=async()=>{downloads++;throw Object.assign(new Error('GitHub artifact download returned HTTP 404'),{status:404});};
+   await expect(verifyRetention({...f.options,directory:f.original.dir,attempt:1,sleep:async ms=>{waits.push(ms);}}))
+     .rejects.toThrow(`Retained artifact ${f.artifact.name} (ID 44) download returned HTTP 404 after 7 attempts`);
+   expect(downloads).toBe(7);
+   expect(waits).toEqual([1000,2000,4000,8000,15000,30000]);
+   expect(waits.reduce((sum,ms)=>sum+ms,0)).toBe(60000);
+ });
+ it.each([['GitHub artifact download returned HTTP 403',403],['GitHub artifact download returned HTTP 500',500],['GitHub evidence request failed',undefined],['GitHub artifact download returned HTTP 404',undefined]])('does not retry %s (status %s)',async (message,status)=>{
+   const f=recoveryFixture();let downloads=0;
+   f.client.downloadArtifact=async()=>{downloads++;throw Object.assign(new Error(message),status===undefined?{}:{status});};
+   await expect(verifyRetention({...f.options,directory:f.original.dir,attempt:1,sleep:async()=>{throw new Error('must not wait');}}))
+     .rejects.toThrow(message);
+   expect(downloads).toBe(1);
+ });
+ it.each(['digest','extraction'])('does not retry a %s failure after downloading',async failure=>{
+   const f=recoveryFixture(),download=f.client.downloadArtifact;let downloads=0,extractions=0;
+   f.client.downloadArtifact=async args=>{downloads++;return download(args);};
+   if(failure==='digest')f.artifact.digest=`sha256:${'0'.repeat(64)}`;
+   await expect(verifyRetention({...f.options,directory:f.original.dir,attempt:1,
+     spawn:()=>{extractions++;return {status:1,stderr:'synthetic extraction failure'};},
+     sleep:async()=>{throw new Error('must not wait');}}))
+     .rejects.toThrow(failure==='digest'?'Retained archive digest mismatch':'Retained archive extraction failed');
+   expect(downloads).toBe(1);expect(extractions).toBe(failure==='digest'?0:1);
+ });
+});
+
+describe('retained artifact listing consistency',()=>{
+ it.each([1,6])('verifies the uploaded archive after %s empty listings',async emptyListings=>{
+   const f=recoveryFixture(),listings=[],waits=[];
+   f.client.listRunArtifacts=async args=>{
+     listings.push(args);
+     return {items:listings.length<=emptyListings?[{...f.artifact,name:'unrelated-artifact'}]:[f.artifact],complete:true};
+   };
+   await expect(verifyRetention({...f.options,directory:f.original.dir,attempt:1,sleep:async ms=>{waits.push(ms);}})).resolves.toBeUndefined();
+   expect(listings).toEqual(Array(emptyListings+1).fill({repository,runId:f.run.id}));
+   expect(waits).toHaveLength(emptyListings);
+   expect(waits.every(ms=>ms>0)).toBe(true);
+   expect(waits.reduce((sum,ms)=>sum+ms,0)).toBeLessThanOrEqual(60000);
+ });
+ it('fails with the existing missing-artifact message and attempt count after bounded polling',async()=>{
+   const f=recoveryFixture(),waits=[];let listings=0,downloads=0;
+   f.client.listRunArtifacts=async()=>{listings++;return {items:[],complete:true};};
+   f.client.downloadArtifact=async()=>{downloads++;throw new Error('must not download');};
+   await expect(verifyRetention({...f.options,directory:f.original.dir,attempt:1,sleep:async ms=>{waits.push(ms);}}))
+     .rejects.toThrow('Missing retained stable package artifact after 7 attempts');
+   expect(listings).toBe(7);expect(waits).toHaveLength(6);
+   expect(waits.reduce((sum,ms)=>sum+ms,0)).toBe(60000);
+   expect(downloads).toBe(0);
+ });
+ it('verifies immediately visible retention without waiting or listing again',async()=>{
+   const f=recoveryFixture();let listings=0;
+   f.client.listRunArtifacts=async()=>{listings++;return {items:[f.artifact],complete:true};};
+   await verifyRetention({...f.options,directory:f.original.dir,attempt:1,sleep:async()=>{throw new Error('must not wait');}});
+   expect(listings).toBe(1);
+ });
+ it.each([
+   ['duplicate',artifact=>[artifact,{...artifact,id:45}]],
+   ['expired',artifact=>[{...artifact,expired:true}]],
+   ['wrong run',artifact=>[{...artifact,workflow_run:{id:99}}]],
+   ['missing expiry status',artifact=>[{...artifact,expired:undefined}]],
+ ])('rejects %s retention immediately',async(_name,items)=>{
+   const f=recoveryFixture();let listings=0;
+   f.client.listRunArtifacts=async()=>{listings++;return {items:items(f.artifact),complete:true};};
+   f.client.downloadArtifact=async()=>{throw new Error('must not download');};
+   await expect(verifyRetention({...f.options,directory:f.original.dir,attempt:1,sleep:async()=>{throw new Error('must not wait');}}))
+     .rejects.toThrow('Missing retained stable package artifact after 1 attempt');
+   expect(listings).toBe(1);
+ });
+ it.each([
+   {items:[],complete:false},
+   {items:[],complete:true,totalCount:1},
+ ])('rejects incomplete listings without polling %j',async page=>{
+   const f=recoveryFixture();let listings=0;
+   f.client.listRunArtifacts=async()=>{listings++;return page;};
+   await expect(verifyRetention({...f.options,directory:f.original.dir,attempt:1,sleep:async()=>{throw new Error('must not wait');}}))
+     .rejects.toThrow('Incomplete retained artifact collection');
+   expect(listings).toBe(1);
+ });
+ it('propagates artifact API failures without polling',async()=>{
+   const f=recoveryFixture();let listings=0;
+   f.client.listRunArtifacts=async()=>{listings++;throw new Error('synthetic API failure');};
+   await expect(verifyRetention({...f.options,directory:f.original.dir,attempt:1,sleep:async()=>{throw new Error('must not wait');}}))
+     .rejects.toThrow('synthetic API failure');
+   expect(listings).toBe(1);
+ });
+ it('still rejects a retained archive digest mismatch after a delayed listing',async()=>{
+   const f=recoveryFixture();let listings=0;
+   f.artifact.digest=`sha256:${'0'.repeat(64)}`;
+   f.client.listRunArtifacts=async()=>({items:++listings===1?[]:[f.artifact],complete:true});
+   await expect(verifyRetention({...f.options,directory:f.original.dir,attempt:1,sleep:async()=>{}}))
+     .rejects.toThrow('Retained archive digest mismatch');
+   expect(listings).toBe(2);
+ });
+ it('still rejects retained tarball corruption after a delayed listing',async()=>{
+   const f=recoveryFixture({changed:true});let listings=0;
+   f.client.listRunArtifacts=async()=>({items:++listings===1?[]:[f.artifact],complete:true});
+   await expect(verifyRetention({...f.options,directory:f.original.dir,attempt:1,sleep:async()=>{}}))
+     .rejects.toThrow('Tarball changed for @aiwg/cockpit');
+   expect(listings).toBe(2);
+ });
+ it('still rejects self-consistent retained packages that differ from the local smoke-tested bytes',async()=>{
+   const f=recoveryFixture(),local=fixture(f.version),pkg=local.packages.find(p=>p.package==='@aiwg/cockpit');
+   const bytes=Buffer.from('different local smoke-tested cockpit');
+   fs.writeFileSync(path.join(local.dir,pkg.filename),bytes);
+   pkg.sha256=createHash('sha256').update(bytes).digest('hex');
+   fs.writeFileSync(path.join(local.dir,'installed-smoke.json'),JSON.stringify({pass:true,packages:local.packages}));
+   await expect(verifyRetention({...f.options,directory:local.dir,attempt:1}))
+     .rejects.toThrow('Retained package mismatch for @aiwg/cockpit');
+ });
 });
 
 const recoveryCommit = 'a'.repeat(40), repository = 'jmagly/aiwg';
@@ -76,16 +207,16 @@ describe('post-publication signing recovery',()=>{
  it.each([2,1])('recovers v2026.10.9 after signing fails, with no republish (attempt %s)',async attempt=>{
    const f=recoveryFixture({attempt});
    await publish({directory:f.original.dir,version:f.version,receipt:path.join(f.original.dir,'publication'),spawn:f.spawn});
-   expect(f.calls.filter(a=>a[0]==='publish')).toHaveLength(3);
+   expect(f.calls.filter(a=>a[0]==='publish')).toHaveLength(4);
    const signer={file:path.join(f.original.dir,f.original.packages[0].filename),bundle:path.join(f.directory,'bundle'),env:{ACTIONS_ID_TOKEN_REQUEST_URL:'https://oidc.invalid/token',ACTIONS_ID_TOKEN_REQUEST_TOKEN:'synthetic-request'},sleep:async()=>{}};
    await expect(signBlob({...signer,fetchImpl:async()=>new Response('upstream unavailable',{status:503}),spawn:()=>{throw new Error('must not sign');}})).rejects.toThrow(/after 3 attempts/);
    // A new local build would disagree; recovery must overwrite it with registry bytes.
    fs.writeFileSync(path.join(f.directory,f.original.packages[2].filename),'rebuilt cockpit drift');
    const recovery=await prepareRecovery(f.options);
    expect(recovery).toMatchObject({recovered:true,artifacts:[44]});
-   expect(validateInputs(f.directory,f.version)).toHaveLength(3);
+   expect(validateInputs(f.directory,f.version)).toHaveLength(4);
    await publish({directory:f.directory,version:f.version,receipt:path.join(f.directory,'publication'),spawn:f.spawn,knownPublished:recovery.published});
-   expect(f.calls.filter(a=>a[0]==='publish')).toHaveLength(3);
+   expect(f.calls.filter(a=>a[0]==='publish')).toHaveLength(4);
    const signed=[];
    await signBlob({...signer,file:path.join(f.directory,f.original.packages[0].filename),fetchImpl:async()=>Response.json({value:'synthetic-signing-identity'}),spawn:(_cmd,args)=>{signed.push(args);fs.writeFileSync(signer.bundle,'signed bundle');return {status:0};}});
    expect(signed).toHaveLength(1);expect(fs.readFileSync(signer.bundle,'utf8')).toBe('signed bundle');
@@ -98,7 +229,7 @@ describe('post-publication signing recovery',()=>{
  });
  it('refuses a tarball that fails npm dist.integrity',async()=>{const f=recoveryFixture({corrupt:true});f.seed();await expect(prepareRecovery(f.options)).rejects.toThrow(/identity mismatch/);});
  it('refuses retained tarball corruption even when retained smoke hashes match npm',async()=>{const f=recoveryFixture({changed:true});f.seed();await expect(prepareRecovery(f.options)).rejects.toThrow(/retained smoke-tested/);});
- it('reuses retained bytes for the unpublished portion of a partial publication',async()=>{const f=recoveryFixture({partial:true});f.seed();await prepareRecovery(f.options);await publish({directory:f.directory,version:f.version,receipt:path.join(f.directory,'publication'),spawn:f.spawn});expect(f.calls.filter(a=>a[0]==='publish')).toHaveLength(2);});
+ it('reuses retained bytes for the unpublished portion of a partial publication',async()=>{const f=recoveryFixture({partial:true});f.seed();await prepareRecovery(f.options);await publish({directory:f.directory,version:f.version,receipt:path.join(f.directory,'publication'),spawn:f.spawn});expect(f.calls.filter(a=>a[0]==='publish')).toHaveLength(3);});
  it('fails closed on missing partial-publication retention',async()=>{const f=recoveryFixture({partial:true,retained:false});f.seed();await expect(prepareRecovery(f.options)).rejects.toThrow(/lacks retained smoke-tested bytes/);});
  it('uses the original artifact and ignores later attempts containing rebuilt bytes',async()=>{
    const f=recoveryFixture();f.seed();f.options.attempt=3;
@@ -112,7 +243,7 @@ describe('post-publication signing recovery',()=>{
    const f=recoveryFixture();f.seed();f.required.splice(f.required.indexOf('Pack and smoke-test exact npm surfaces'),1,'Recover published registry tarballs');
    expect((await prepareRecovery(f.options)).recovered).toBe(true);
  });
- it.each(['aiwg','@aiwg/cli','@aiwg/cockpit'])('rejects an uploaded archive missing %s even with a complete smoke manifest',async omit=>{
+ it.each(['aiwg','@aiwg/cli','@aiwg/cockpit','@aiwg/flue'])('rejects an uploaded archive missing %s even with a complete smoke manifest',async omit=>{
    const f=recoveryFixture({omit});await expect(verifyRetention({...f.options,directory:f.original.dir,attempt:1})).rejects.toThrow();
  });
  it('takes the normal pack lane only when all registry versions are absent',async()=>{const f=recoveryFixture();expect(await prepareRecovery(f.options)).toEqual({recovered:false});});
@@ -125,7 +256,7 @@ describe('post-publication signing recovery',()=>{
  });
  it('rejects unsigned retained evidence',async()=>{const f=recoveryFixture();f.seed();f.required.splice(1,1);await expect(prepareRecovery(f.options)).rejects.toThrow(/smoke-test steps/);});
  it('rejects artifacts from a different source identity',async()=>{const f=recoveryFixture();f.seed();f.run.head_sha='b'.repeat(40);await expect(prepareRecovery(f.options)).rejects.toThrow(/workflow identity/);});
- it.each([false,true])('verifies all three tarballs in the uploaded ZIP (incomplete=%s)',async legacy=>{
+ it.each([false,true])('verifies all four tarballs in the uploaded ZIP (incomplete=%s)',async legacy=>{
    const f=recoveryFixture({legacy});
    const options={...f.options,directory:f.original.dir,attempt:1};
    if(legacy)await expect(verifyRetention(options)).rejects.toThrow();else await expect(verifyRetention(options)).resolves.toBeUndefined();

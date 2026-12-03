@@ -14,6 +14,7 @@ import fs from 'fs';
 import path from 'path';
 import { createHash } from 'crypto';
 import { load as loadYaml } from 'js-yaml';
+import { normalizeNamedCaptures } from '../config/index-graph-overrides.js';
 import { validateDecisionDocument } from '../decision/validate.js';
 import { parseDecisionJson, parseDecisionYaml } from '../decision/entry.js';
 import { validateGateDocument } from '../gates/schema.js';
@@ -46,6 +47,10 @@ import { collectGraphIndexFiles, findArtifactFiles, indexPathFor, type ArtifactD
 import { acquireDirectoryLock } from './prebuilt-build-lock.js';
 import { graphIndexDigest, indexAdapterRegistry, recordIndexVerification, type IndexAdapter } from './index-adapters.js';
 import { loadMemoryRecord } from '../memory/maintenance-record.js';
+import { extractCapability } from './index-capability.js';
+export { extractCapability } from './index-capability.js';
+import { extractTemplateReferences, isTemplateReference } from './template-references.js';
+import { createDependencyResolver, extractFlowDependencies } from './index-dependencies.js';
 
 export interface BuildOptions {
   force?: boolean;
@@ -94,7 +99,7 @@ export function parseFrontmatter(content: string): { data: Record<string, unknow
 }
 
 /** Read the target rule schema tolerantly while older rules remain untagged. */
-export function extractRuleBindings(data: Record<string, unknown>, body = ''): Pick<MetadataEntry, 'activation' | 'bound_to' | 'ruleSummary' | 'ruleEnforcement' | 'rulePaths'> {
+export function extractRuleBindings(data: Record<string, unknown>, body = ''): Pick<MetadataEntry, 'activation' | 'bound_to' | 'ruleSummary' | 'ruleEnforcement' | 'rulePaths' | 'rulePrecedence' | 'ruleOverridable'> {
   const bound_to: NonNullable<MetadataEntry['bound_to']> = {};
   const raw = data.bound_to;
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
@@ -109,6 +114,8 @@ export function extractRuleBindings(data: Record<string, unknown>, body = ''): P
   const enforcement = typeof data.enforcement === 'string' ? data.enforcement
     : body.match(/^\*\*Enforcement Level\*\*:\s*([A-Za-z]+)/m)?.[1];
   return {
+    rulePrecedence: typeof data.precedence === 'string' ? data.precedence : 'medium',
+    ruleOverridable: typeof data.overridable === 'boolean' ? data.overridable : true,
     ...(enforcement ? { ruleEnforcement: enforcement.trim().toLowerCase() } : {}),
     ...(Array.isArray(data.paths) ? { rulePaths: data.paths.filter((value): value is string => typeof value === 'string') } : {}),
     ...(typeof data.activation === 'string' ? { activation: data.activation } : {}),
@@ -128,9 +135,9 @@ export function extractMentions(content: string): string[] {
   const pattern = /@(?:\$AIWG_ROOT\/)?(\.?aiwg\/[\w./-]+|[a-zA-Z][\w./-]+\.\w+)/g;
   let match;
   while ((match = pattern.exec(content)) !== null) {
-    mentions.add(match[1]);
+    if (!isTemplateReference(match[1])) mentions.add(match[1]);
   }
-  return Array.from(mentions);
+  return [...new Set([...mentions, ...extractTemplateReferences(content)])];
 }
 
 /**
@@ -194,7 +201,8 @@ function addDependencyEdge(
 /**
  * Extract title from content (first # heading or frontmatter title)
  */
-function extractTitle(data: Record<string, unknown>, body: string): string {
+function extractTitle(data: Record<string, unknown>, body: string, type?: string): string {
+  if (type === 'agent' && typeof data.name === 'string' && data.name.trim()) return data.name.trim();
   if (typeof data.title === 'string') return data.title;
   const headingMatch = body.match(/^#\s+(.+)$/m);
   return headingMatch ? headingMatch[1].trim() : 'Untitled';
@@ -635,30 +643,6 @@ export function extractTriggers(body: string, frontmatter?: Record<string, unkno
 }
 
 /**
- * Extract a capability summary for a skill/agent/command/rule.
- *
- * Prefers the frontmatter `description` field (used uniformly across
- * AIWG SKILL.md / agent files). Falls back to the first non-heading
- * paragraph of the body. Capped at 240 chars so the index stays
- * token-tight when surfaced via `aiwg index discover`.
- *
- * @implements #1214
- */
-export function extractCapability(data: Record<string, unknown>, body: string): string | undefined {
-  if (typeof data.description === 'string' && data.description.trim().length > 0) {
-    return data.description.trim().slice(0, 240);
-  }
-  // Fallback: first non-empty paragraph that isn't a heading.
-  const stripped = body.replace(/^---\n[\s\S]*?\n---\n/, '');
-  for (const block of stripped.split(/\n\s*\n/)) {
-    const trimmed = block.trim();
-    if (!trimmed || trimmed.startsWith('#')) continue;
-    return trimmed.replace(/\s+/g, ' ').slice(0, 240);
-  }
-  return undefined;
-}
-
-/**
  * Extract a SkillScriptSpec from skill frontmatter (#1227).
  *
  * The `script:` block is optional — only skills with a backing executable
@@ -705,9 +689,7 @@ function computeChecksum(content: string): string {
 /**
  * Convert Python-style named capture groups (?P<name>...) to JS-style (?<name>...)
  */
-export function normalizeNamedCaptures(pattern: string): string {
-  return pattern.replace(/\(\?P</g, '(?<');
-}
+export { normalizeNamedCaptures } from '../config/index-graph-overrides.js';
 
 /**
  * Build a MetadataEntry from filename regex captures instead of file content.
@@ -843,6 +825,7 @@ export function parseFlowDoc(
   capability?: string;
   tags: string[];
   searchTerms: string[];
+  dependencies: string[];
 } | null {
   if (!/\.ya?ml$/i.test(filePath)) return null;
   let doc: unknown;
@@ -912,6 +895,7 @@ export function parseFlowDoc(
     capability,
     tags: labels,
     searchTerms: [...searchTerms],
+    dependencies: extractFlowDependencies(spec),
   };
 }
 
@@ -986,7 +970,7 @@ function extractIndexArtifact(job: IndexPreparationJob, bindingOnly: boolean, wa
   const physicalType = inferType({ ...data, type: undefined }, relativePath);
   const runbook = flow || decision || gatePack ? null : parseRunbookDoc(data, body, relativePath);
   const schemaDoc = inferredType === 'schema' ? parseSchemaDoc(content, relativePath) : null;
-  const title = flow?.name ?? decision?.name ?? gatePack?.name ?? schemaDoc?.title ?? extractTitle(data, body);
+  const title = flow?.name ?? decision?.name ?? gatePack?.name ?? schemaDoc?.title ?? extractTitle(data, body, inferredType);
   const phase = typeof data.phase === 'string' ? data.phase : inferPhase(relativePath);
   const type = flow?.type ?? decision?.type ?? gatePack?.type ?? (runbook ? 'runbook' : inferredType);
   // Binding resolution consumes only identity and title. Keep the same canonical
@@ -1003,7 +987,7 @@ function extractIndexArtifact(job: IndexPreparationJob, bindingOnly: boolean, wa
   } };
   const tags = flow?.tags ?? decision?.tags ?? gatePack?.tags ?? (Array.isArray(data.tags) ? data.tags.map(String) : []);
   const summary = flow?.description ?? decision?.description ?? gatePack?.description ?? schemaDoc?.capability ?? runbook?.capability ?? extractSummary(data, body);
-  const dependencies = extractMentions(content);
+  const dependencies = [...new Set([...extractMentions(content), ...(flow?.dependencies ?? [])])];
   const markdownLinks = extractMarkdownLinks(content);
 
   // Discovery metadata (#1214, #1540, #1792) — meaningful for operational
@@ -1015,7 +999,7 @@ function extractIndexArtifact(job: IndexPreparationJob, bindingOnly: boolean, wa
   // Declarative processes have no trigger phrases — they rely on their
   // capability and structure-aware search terms.
   const triggers = isDiscoverable && !flow ? extractTriggers(body, data) : undefined;
-  const capability = flow?.capability ?? decision?.capability ?? gatePack?.capability ?? schemaDoc?.capability ?? runbook?.capability ?? (isDiscoverable ? extractCapability(data, body) : undefined);
+  const capability = flow?.capability ?? decision?.capability ?? gatePack?.capability ?? schemaDoc?.capability ?? runbook?.capability ?? (isDiscoverable ? extractCapability(data, body, type === 'template' ? extractCanonicalName(data, relativePath) : undefined) : undefined);
   const kind = flow?.kind ?? decision?.kind ?? gatePack?.kind ?? runbook?.kind;
   const sourceType = runbook && physicalType !== 'runbook' ? physicalType : undefined;
   const searchTerms = flow?.searchTerms ?? decision?.searchTerms ?? gatePack?.searchTerms ?? schemaDoc?.searchTerms ?? runbook?.searchTerms;
@@ -1048,6 +1032,7 @@ function extractIndexArtifact(job: IndexPreparationJob, bindingOnly: boolean, wa
     ...(markdownLinks.length > 0 ? { markdownLinks } : {}),
     dependents: [], // Computed after all entries are processed
     ...(name ? { name } : {}),
+    ...(type === 'template' && typeof data.outputKind === 'string' && data.outputKind.trim() ? { outputKind: data.outputKind.trim() } : {}),
     ...(triggers && triggers.length > 0 ? { triggers } : {}),
     ...(capability ? { capability } : {}),
     ...(searchTerms && searchTerms.length > 0 ? { searchTerms } : {}),
@@ -1459,6 +1444,7 @@ async function buildIndexSnapshot(
 
   // Build tag reverse index
   for (const entry of Object.values(entries)) {
+    entry.dependents = []; // Recompute reverse edges even for reused incremental entries.
     for (const tag of entry.tags) {
       if (!tagIndex[tag]) tagIndex[tag] = [];
       tagIndex[tag].push(entry.path);
@@ -1467,19 +1453,14 @@ async function buildIndexSnapshot(
 
   // Build dependency graph and compute dependents
   let markdownLinkEdgeCount = 0;
-  const entryPaths = Object.keys(entries);
-  const dependencyPaths = new Map<string, string | undefined>();
+  const resolveDependency = createDependencyResolver(entries);
   for (const entry of Object.values(entries)) {
     if (!depGraph[entry.path]) {
       depGraph[entry.path] = { upstream: [], downstream: [] };
     }
 
     for (const dep of entry.dependencies) {
-      // Normalize: check if referenced path exists in the index
-      if (!dependencyPaths.has(dep)) {
-        dependencyPaths.set(dep, entryPaths.find(p => p === dep || p.endsWith(dep)));
-      }
-      const normalizedDep = dependencyPaths.get(dep);
+      const normalizedDep = resolveDependency(entry.path, dep);
       if (normalizedDep && normalizedDep !== entry.path) {
         addDependencyEdge(depGraph, entries, entry.path, normalizedDep, 'depends-on');
       }

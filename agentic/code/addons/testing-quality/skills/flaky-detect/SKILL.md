@@ -17,10 +17,14 @@ platforms: [all]
 > aiwg show skill <name> --body
 > ```
 >
-> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `steward`) are directly invokable as slash commands. See [skill-discovery rule](../../../addons/aiwg-utils/rules/skill-discovery.md).
+> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `aiwg-steward-routing` on Claude Code) are directly invokable as slash commands. See [skill-discovery rule](../../../addons/aiwg-utils/rules/skill-discovery.md).
 
 
 # Flaky Detect Skill
+
+## Output template
+
+Required for the human-readable CI failure or flaky-test report: @$AIWG_ROOT/agentic/code/addons/testing-quality/templates/ci-failure-report.md. Fill every required section; explain non-applicable fields and unrun checks.
 
 ## Purpose
 

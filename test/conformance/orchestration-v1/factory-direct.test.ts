@@ -1,3 +1,6 @@
+import { workerPromptBrief } from '../../../tools/ralph-external/lib/worker-prompt.mjs';
+import { shellCaptureBody } from '../../fixtures/shell-capture-command.js';
+import { workerMarkerNames, workerMarkerShell } from '../../fixtures/worker-attribution.js';
 import { termAfterReady, TERM_READY } from '../../helpers/term-escalation.js';
 import { copyWorkerAdapterRuntime } from '../../helpers/worker-adapter-runtime.mjs';
 /**
@@ -31,7 +34,7 @@ import { workerResolutionFixture } from '../../fixtures/worker-resolution.js';
 import { fixtureJson } from '../mission-v1/worker-contract-fixtures.js';
 
 const FAKE = path.resolve('test/fixtures/providers/factory/fake-droid.mjs');
-const VERSION = '0.238.0';
+const VERSION = '1.0.0';
 const MODEL = 'synthetic/factory-model';
 const MARKER = 'FACTORY-BRIEF-MARKER-5b1e7c';
 const MODULE = 'tools/ralph-external/lib/factory-adapter.mjs';
@@ -197,15 +200,20 @@ function messages(plan: any): string {
 describe('Factory (Droid) version-bound profile (B-OG-37)', () => {
   it('FD01 pins the evidenced release, driver, catalog and argv template; unknown controls stay unqualified', () => {
     const adapter = loadProviderModelCapabilities().providers.factory.workerHealthAdapter!;
-    expect(FACTORY_SUPPORTED_VERSIONS).toEqual([VERSION]);
-    expect(adapter).toMatchObject({ supportedVersions: VERSION, adapterVersion: APPROVED.entry.packageVersion,
+    expect(FACTORY_SUPPORTED_VERSIONS).toEqual(['1.0.x']);
+    expect(adapter).toMatchObject({ supportedVersions: '1.0.x', adapterVersion: APPROVED.entry.packageVersion,
       runtimeDriver: APPROVED.entry.reference,
       catalogAdapter: { kind: 'file', locator: 'agentic/code/providers/model-catalog.v1.json' },
       invocation: { executable: 'droid', stdin: 'brief-text',
         argv: ['exec', '--auto', '${sandbox}', '-m', '${model}', '-r', '${effort}', '--cwd', '${workspace}', '--output-format', 'stream-json'] },
       qualification: { status: 'unqualified' } });
     const profile = adapter.invocationProfiles!['direct-shell'];
-    expect(profile.supportedVersions).toBe(VERSION);
+    expect(profile.supportedVersions).toBe('1.0.x');
+    expect(profile.controls.stdin.evidence).toContain('first stream-json message');
+    expect(profile.pitfalls.join(' ')).toContain('Titan 1.0.0 eval (2026-11-06, BYOK custom model via OpenRouter)');
+    expect(profile.pitfalls.join(' ')).toContain('-r/--reasoning-effort is accepted but ignored for BYOK custom models');
+    expect(profile.envAllowlist).toEqual(['FACTORY_API_KEY', 'HOME', 'OPENROUTER_API_KEY', 'PATH']);
+    expect(adapter.invocation.envAllowlist).toEqual(profile.envAllowlist);
     expect(Object.keys(profile.controls).sort()).toEqual(['approval', 'children', 'effort', 'fallback', 'finalOutput', 'model',
       'sandbox', 'stdin', 'stepCap', 'structuredOutput', 'trust', 'workdir']);
     for (const [name, control] of Object.entries(profile.controls)) {
@@ -293,17 +301,18 @@ describe('T-OG-15 Factory direct command contract', () => {
     expect(invocation.shellCommand).not.toContain(MARKER);
     expect(JSON.stringify(plan)).not.toContain(MARKER);
     const quote = (value: string) => `'${value.replaceAll("'", "'\"'\"'")}'`;
-    expect(invocation.shellCommand).toBe(`cd ${quote(workdir)} && env -i AIWG_FAKE_WORKER_CONFIG="\${AIWG_FAKE_WORKER_CONFIG-}"`
-      + ` ${invocation.argv.map(quote).join(' ')} < ${quote(brief)} > ${quote(invocation.stdoutPath)} 2> ${quote(invocation.stderrPath)}`);
+    expect(shellCaptureBody(invocation)).toBe(`cd ${quote(workdir)} && env -i AIWG_FAKE_WORKER_CONFIG="\${AIWG_FAKE_WORKER_CONFIG-}"`
+      + ` ${workerMarkerShell(invocation)} ${invocation.argv.map(quote).join(' ')} < ${quote(`${invocation.finalPath}.worker-brief`)} > ${quote(invocation.stdoutPath)} 2> ${quote(invocation.stderrPath)}`);
     const { file, recordPath } = await fakeConfig(root, 'success');
     const result = await run('/bin/sh', ['-c', invocation.shellCommand!], { cwd: root,
       env: { PATH: process.env.PATH, AIWG_FAKE_WORKER_CONFIG: file, FACTORY_UNRELATED_SECRET: 'fk-synthetic-should-not-pass' } });
     expect(result.code, result.stderr).toBe(0);
     const record = JSON.parse(await readFile(recordPath, 'utf8'));
     expect(record).toMatchObject({ model: MODEL, cwd: workdir, promptViaStdin: true, stdinEof: true });
+    expect(record.brief).toBe(workerPromptBrief(payload, invocation.finalPath!).toString());
     expect(record.brief).toContain(MARKER);
     expect(record.argv).toEqual(invocation.argv.slice(2));
-    expect(record.envNames.filter((name: string) => !['PWD', 'SHLVL', '_'].includes(name))).toEqual(['AIWG_FAKE_WORKER_CONFIG']);
+    expect(record.envNames.filter((name: string) => !['PWD', 'SHLVL', '_'].includes(name))).toEqual(['AIWG_FAKE_WORKER_CONFIG', ...workerMarkerNames]);
     expect(existsSync(path.join(root, 'injected'))).toBe(false);
     const final = installed.owner.parseDirectFinal(await readFile(invocation.stdoutPath, 'utf8'));
     expect(final).toMatchObject({ type: 'result', subtype: 'success', is_error: false });
@@ -311,7 +320,7 @@ describe('T-OG-15 Factory direct command contract', () => {
 
   it.each([
     ['bundled unqualified profile', { qualify: false }, /unqualified/],
-    ['unsupported CLI version', { cliVersion: '0.238.1' }, /Worker CLI version is outside qualified profile/],
+    ['unsupported CLI version', { cliVersion: '0.238.0' }, /Worker CLI version is outside qualified profile/],
   ])('FD03 %s produces no launch command', async (_name, options, reason) => {
     const { plan } = await factoryPlan(options as any);
     expect(plan.invocation).toBeUndefined();
@@ -340,6 +349,9 @@ describe('T-OG-15 Factory direct command contract', () => {
       .toThrow(/auto-selection/);
     expect(() => owner.buildWorkerArgs({ ...input, selected: { model: MODEL, effort: { value: null } } }, null, {}))
       .toThrow(/explicit qualified reasoning effort/);
+    expect(owner.buildWorkerArgs({ ...input, selected: { model: 'custom:AIWG-OpenRouter-Qwen-3.8-27B-0',
+      effort: { support: 'not-applicable', value: null } } }, null, { sandbox: 'read-only' })).toEqual(
+      ['exec', '-m', 'custom:AIWG-OpenRouter-Qwen-3.8-27B-0', '--cwd', '/w', '--output-format', 'stream-json']);
     // `exec --help`'s "Model details" lists `none` as a valid reasoning
     // level for several models (e.g. GPT-6 Sol/Luna); it must be accepted,
     // not just the seven other levels.

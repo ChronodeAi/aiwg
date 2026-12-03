@@ -1,3 +1,5 @@
+import { shellCaptureBody } from '../../fixtures/shell-capture-command.js';
+import { workerMarkerNames, workerMarkerShell } from '../../fixtures/worker-attribution.js';
 /**
  * #2911 (B-OG-47) OpenHuman promotion: offline S1 profile work.
  *
@@ -14,7 +16,8 @@ import { termAfterReady, TERM_READY } from '../../helpers/term-escalation.js';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { chmod, mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { rm } from '../../helpers/worker-capture-cleanup.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -26,6 +29,7 @@ import { workerStdinDocument } from '../../../src/serve/worker-stdin-frame.mjs';
 import { OPENHUMAN_CHAT_METHOD, OPENHUMAN_SUPPORTED_VERSIONS } from '../../../tools/ralph-external/lib/openhuman-adapter.mjs';
 import { createProvider, loadInstalledWorkerAdapters } from '../../../src/models/worker-installation.mjs';
 import { SessionLauncher } from '../../../tools/ralph-external/session-launcher.mjs';
+import { workerPromptBrief } from '../../../tools/ralph-external/lib/worker-prompt.mjs';
 import { launchIsolatedWorker } from '../../../tools/ralph-external/lib/worker-isolation.mjs';
 import { workerResolutionFixture } from '../../fixtures/worker-resolution.js';
 import { fixtureJson } from '../mission-v1/worker-contract-fixtures.js';
@@ -238,9 +242,9 @@ describe('T-OG-15 OpenHuman direct command contract', () => {
     expect(invocation.shellCommand).not.toContain(MARKER);
     expect(JSON.stringify(plan)).not.toContain(MARKER);
     const quote = (value: string) => `'${value.replaceAll("'", "'\"'\"'")}'`;
-    const framer = path.resolve('src/serve/worker-stdin-frame.mjs');
-    expect(invocation.shellCommand).toBe(`cd ${quote(workdir)} && env -i ${[process.execPath, framer, invocation.briefPath, MODEL, workdir].map(quote).join(' ')}`
-      + ` | env -i AIWG_FAKE_WORKER_CONFIG="\${AIWG_FAKE_WORKER_CONFIG-}" ${invocation.argv.map(quote).join(' ')}`
+    const framer = path.resolve('src/serve/worker-shell-prompt.mjs');
+    expect(shellCaptureBody(invocation)).toBe(`cd ${quote(workdir)} && env -i ${[process.execPath, framer, '--brief-json', path.resolve('.'), invocation.briefPath, invocation.briefDigest!, invocation.finalPath, MODEL, workdir].map(quote).join(' ')}`
+      + ` | env -i AIWG_FAKE_WORKER_CONFIG="\${AIWG_FAKE_WORKER_CONFIG-}" ${workerMarkerShell(invocation)} ${invocation.argv.map(quote).join(' ')}`
       + ` > ${quote(invocation.stdoutPath)} 2> ${quote(invocation.stderrPath)}`);
     expect(invocation.shellCommand).not.toContain('< /dev/null');
     const { file, recordPath } = await fakeConfig(root, 'success');
@@ -249,15 +253,15 @@ describe('T-OG-15 OpenHuman direct command contract', () => {
     expect(result.code, result.stderr).toBe(0);
     const record = JSON.parse(await readFile(recordPath, 'utf8'));
     expect(record).toMatchObject({ method: OPENHUMAN_CHAT_METHOD, model: MODEL, cwd: workdir, fromStdin: true,
-      stdinEof: true, params: { message: payload, model_override: MODEL, cwd: workdir } });
+      stdinEof: true, params: { message: workerPromptBrief(payload, invocation.finalPath!).toString(), model_override: MODEL, cwd: workdir } });
     expect(record.params.message).toContain(MARKER);
-    expect(record.stdinBytes).toBe(Buffer.byteLength(JSON.stringify({ message: payload, model_override: MODEL, cwd: workdir })));
+    expect(record.stdinBytes).toBe(Buffer.byteLength(JSON.stringify({ message: workerPromptBrief(payload, invocation.finalPath!).toString(), model_override: MODEL, cwd: workdir })));
     expect(record.argv).toEqual(invocation.argv.slice(2));
     expect(JSON.stringify(record.argv)).not.toContain(MARKER);
-    expect(record.envNames.filter((name: string) => !['PWD', 'SHLVL', '_'].includes(name))).toEqual(['AIWG_FAKE_WORKER_CONFIG']);
+    expect(record.envNames.filter((name: string) => !['PWD', 'SHLVL', '_'].includes(name))).toEqual(['AIWG_FAKE_WORKER_CONFIG', ...workerMarkerNames]);
     expect(existsSync(path.join(root, 'injected'))).toBe(false);
     const final = installed.owner.parseOutput(await readFile(invocation.stdoutPath, 'utf8'));
-    expect(final).toEqual({ response: `synthetic reply (${payload.length} chars)` });
+    expect(final).toEqual({ response: `synthetic reply (${workerPromptBrief(payload, invocation.finalPath!).toString().length} chars)` });
   });
 
   it('OD03 the attached launcher frames stdin; unit/launch and run-dir metadata never carry the brief', async () => {
@@ -285,7 +289,7 @@ describe('T-OG-15 OpenHuman direct command contract', () => {
       expect(await readFile(path.join(runDir, name), 'utf8'), name).not.toContain(MARKER);
     }
     const record = JSON.parse(await readFile(recordPath, 'utf8'));
-    expect(record).toMatchObject({ fromStdin: true, stdinEof: true, cwd: workdir, params: { message: payload, model_override: MODEL, cwd: workdir } });
+    expect(record).toMatchObject({ fromStdin: true, stdinEof: true, cwd: workdir, params: { message: workerPromptBrief(payload, plan.invocation!.finalPath!).toString(), model_override: MODEL, cwd: workdir } });
     expect(JSON.stringify(record.argv)).not.toContain(MARKER);
   });
 

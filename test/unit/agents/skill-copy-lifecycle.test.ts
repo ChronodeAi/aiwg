@@ -6,6 +6,7 @@ import {
   deploySkillDir,
   sameSkillOwner,
   deploySkillsWithKernelRouting,
+  pruneStaleAiwgSkills,
   readSidecarManifest,
   writeSidecarManifest,
 } from '../../../tools/agents/providers/base.mjs';
@@ -39,6 +40,23 @@ describe('shared skill copier ownership and stale files (#3035)', () => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
     rmSync(root, { recursive: true, force: true });
+  });
+
+  it.each([false, true])('routes local skills to the native root and retains them during bundled kernel cleanup (copy=%s, #4086)', copyMode => {
+    const local = join(root, 'project/.aiwg/addons/local/skills/demo');
+    write(join(local, 'SKILL.md'), '---\nname: demo\ndescription: Local skill\n---\nRead `references/recipe.md`.\n');
+    write(join(local, 'references/recipe.md'), 'local recipe\n');
+    const native = join(root, 'project/.claude/skills');
+    const options = { provider: 'claude', deploySource: 'project-local', copyStandardSkills: true, copyMode };
+    // Seed the old tier to verify that a redeploy safely replaces it.
+    deploySkillDir(local, destination, options);
+    deploySkillsWithKernelRouting([local], destination, native, options);
+    expect(readFileSync(join(native, 'demo/references/recipe.md'), 'utf8')).toBe('local recipe\n');
+    expect(existsSync(join(destination, 'demo'))).toBe(false);
+    deploySkillDir(skill('addons', 'utils', 'retired'), native, { deploySource: 'bundled' });
+    expect(pruneStaleAiwgSkills(native, [], { copyMode: false })).toBe(1);
+    expect(existsSync(join(native, 'retired'))).toBe(false);
+    expect(existsSync(join(native, 'demo/SKILL.md'))).toBe(true);
   });
 
   for (const name of ['cleanup-audit', 'doc-sync', 'sdlc-accelerate', 'doc-consolidate']) {
@@ -134,7 +152,7 @@ describe('shared skill copier ownership and stale files (#3035)', () => {
     expect(existsSync(join(deployed, 'assets/retired.txt'))).toBe(false);
     expect(readFileSync(join(deployed, 'references/recipe.md'), 'utf8')).toBe('operator edit');
     expect(readFileSync(join(deployed, 'assets/local.txt'), 'utf8')).toBe('operator addition');
-    expect(Object.keys(readSidecarManifest(deployed).managed)).toEqual(['SKILL.md']);
+    expect(Object.keys(readSidecarManifest(deployed).managed)).toEqual(['SKILL.md', 'references/recipe.md']);
   });
 
   it('preserves stale support files during a dry run', () => {
@@ -177,7 +195,7 @@ describe('shared skill copier ownership and stale files (#3035)', () => {
     const options = { copyStandardSkills: true, srcRoot: sources };
     deploySkillsWithKernelRouting([addon, sibling], destination, null, options);
     rmSync(addon, { recursive: true });
-    const result = deploySkillsWithKernelRouting([], destination, null, options);
+    const result = deploySkillsWithKernelRouting([], destination, null, { ...options, copyStandardSkills: false });
     expect(result.prunedFromStandardDir).toBe(1);
     expect(existsSync(join(destination, 'demo'))).toBe(false);
     expect(existsSync(join(destination, 'sibling/SKILL.md'))).toBe(true);
@@ -192,7 +210,7 @@ describe('shared skill copier ownership and stale files (#3035)', () => {
     write(join(destination, 'legacy/SKILL.md'), 'operator or legacy skill');
     write(join(destination, 'legacy/.aiwg-managed'), 'aiwg\n');
     rmSync(addon, { recursive: true });
-    const result = deploySkillsWithKernelRouting([], destination, null, options);
+    const result = deploySkillsWithKernelRouting([], destination, null, { ...options, copyStandardSkills: false });
     expect(result.prunedFromStandardDir).toBe(0);
     expect(existsSync(join(destination, 'demo/SKILL.md'))).toBe(false);
     expect(readFileSync(join(destination, 'demo/local.txt'), 'utf8')).toBe('operator addition');

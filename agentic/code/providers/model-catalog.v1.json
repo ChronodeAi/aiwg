@@ -7,23 +7,24 @@
     "antigravity": {
       "roles": {
         "reasoning": {
-          "id": "configured/reasoning",
+          "id": "gemini-4-neon-high",
           "status": "unverified",
           "observed": false
         },
         "coding": {
-          "id": "configured/coding",
+          "id": "gemini-4-argon-medium",
           "status": "unverified",
           "observed": false
         },
         "efficiency": {
-          "id": "configured/efficiency",
+          "id": "gemini-4-hydrogen-low",
           "status": "unverified",
           "observed": false
         }
       },
       "sourceUrl": "https://antigravity.google/docs/cli/overview/",
-      "verifiedAt": "2026-09-04"
+      "verifiedAt": "2026-11-19",
+      "evidence": "#4348 supplied agy 1.5.10 models output: gemini-4-neon-low|medium|high|xhigh, gemini-4-argon-low|medium|high|xhigh, gemini-4-hydrogen-low|medium|high|xhigh, gemini-pro-orchestrator-neon. Role pins remain unverified; orchestrator effort support is unknown."
     },
     "claude": {
       "roles": {
@@ -141,38 +142,39 @@
     "cursor": {
       "roles": {
         "reasoning": {
-          "id": "claude-4.6-opus-high-thinking",
-          "status": "unverified",
-          "observed": false
+          "id": "claude-opus-5-thinking-high",
+          "status": "active",
+          "observed": true
         },
         "coding": {
-          "id": "claude-4.6-sonnet",
-          "status": "unverified",
-          "observed": false
+          "id": "gpt-5.3-codex-high",
+          "status": "active",
+          "observed": true
         },
         "efficiency": {
-          "id": "auto",
-          "status": "unverified",
-          "observed": false
+          "id": "composer-2.5",
+          "status": "active",
+          "observed": true
         }
       },
       "sourceUrl": "https://cursor.com/docs/models",
-      "verifiedAt": "2026-07-20"
+      "verifiedAt": "2026-11-17",
+      "evidence": "Source: live cursor-agent 2026.11.13-eacade1 --list-models on 2026-11-17 (models.txt); account-offered IDs observed, not dispatch qualification. See docs/providers/cursor-direct.md#live-observations-2026-11-17."
     },
     "factory": {
       "roles": {
         "reasoning": {
-          "id": "heavy",
+          "id": "claude-opus-5",
           "status": "active",
           "observed": false
         },
         "coding": {
-          "id": "medium",
+          "id": "claude-sonnet-5",
           "status": "active",
           "observed": false
         },
         "efficiency": {
-          "id": "light",
+          "id": "claude-haiku-4-5-20251001",
           "status": "active",
           "observed": false
         }
@@ -285,7 +287,7 @@
       "sourceUrl": "https://docs.warp.dev/agent-platform/capabilities/agent-profiles-permissions",
       "verifiedAt": "2026-07-20"
     },
-    "windsurf": {
+    "devin": {
       "roles": {
         "reasoning": {
           "id": "inherited",
@@ -326,6 +328,15 @@
       },
       "sourceUrl": "https://docs.openclaw.ai/tools/subagents",
       "verifiedAt": "2026-07-20"
+    },
+    "flue": {
+      "roles": {
+        "reasoning": { "id": "app-owned", "status": "unverified", "observed": false },
+        "coding": { "id": "app-owned", "status": "unverified", "observed": false },
+        "efficiency": { "id": "app-owned", "status": "unverified", "observed": false }
+      },
+      "sourceUrl": "https://flueframework.com/docs/",
+      "verifiedAt": "2026-10-30"
     },
     "grokbot": {
       "roles": {

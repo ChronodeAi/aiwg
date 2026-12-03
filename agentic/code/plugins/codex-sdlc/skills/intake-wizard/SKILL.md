@@ -58,6 +58,8 @@ Appropriate triggers:
 
 If the work doesn't warrant intake, return to the caller and surface the lighter path: an issue, an ADR if a real design decision is being made, direct implementation. Do not produce intake artifacts for small/medium changes.
 
+When the install registry lists `ux` or `ux-complete` and the work includes UI, offer `flow-ux-studio` (`aiwg show skill flow-ux-studio --body`) alongside this intake. When those keys are absent, keep this SDLC intake path and do not load UX studio skills.
+
 ## Your Task
 
 ### Mode 1: Generate New Intake (Default)
@@ -1784,4 +1786,4 @@ Rules:
 
 - Intake templates: `agentic/code/frameworks/sdlc-complete/templates/.aiwg/intake/`
 - Flow orchestration: `commands/flow-concept-to-inception.md`
-- Profile definitions: `templates/.aiwg/intake/solution-profile-template.md`
+- Profile definitions: `agentic/code/frameworks/sdlc-complete/templates/intake/solution-profile-template.md`

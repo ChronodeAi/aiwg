@@ -34,7 +34,7 @@ aiwg list
 | Warp | Full | WARP.md behavior section with session wrapper |
 | Copilot | Partial | Agent + rules; no persistent session, concierge activates per-interaction |
 | Cursor | Partial | Agent + rules; behavior emulated via rules |
-| Windsurf | Partial | Agent + rules; behavior emulated via rules |
+| Devin Desktop | Partial | Agent + rules; behavior emulated via rules |
 | OpenCode | Partial | Agent + rules |
 | Factory | Partial | Agent (droid) + rules |
 | Codex | Partial | Agent + rules |
@@ -133,10 +133,10 @@ This removes all deployed artifacts. Daemon infrastructure (`tools/daemon/`) is 
 ## References
 
 - @$AIWG_ROOT/docs/daemon-guide.md — Daemon architecture
-- @$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/behaviors/concierge.behavior.md — Concierge behavior
-- @$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/agents/concierge.md — Concierge agent
-- @$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/skills/daemon-status/SKILL.md — Status skill
-- @$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/rules/daemon-interaction.md — Interaction rules
+- @${CLAUDE_PLUGIN_ROOT}/behaviors/concierge.behavior.md — Concierge behavior
+- @${CLAUDE_PLUGIN_ROOT}/agents/concierge.md — Concierge agent
+- @${CLAUDE_PLUGIN_ROOT}/skills/daemon-status/SKILL.md — Status skill
+- @${CLAUDE_PLUGIN_ROOT}/rules/daemon-interaction.md — Interaction rules
 - Issue #605 — This addon's tracking issue
 - Issue #603 — BEHAVIOR.md spec (blocking)
 - Issue #602 — Concierge spec (blocking)

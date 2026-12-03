@@ -12,7 +12,7 @@ import { verifyModelWrapperDeployment } from '../../../src/models/wrapper-deploy
 import { isFlagshipModel } from '../../../src/models/tiers.js';
 
 const providers = ['claude', 'codex', 'copilot', 'cursor', 'factory', 'opencode', 'omp',
-  'antigravity', 'grok-build', 'openclaw', 'warp', 'windsurf'];
+  'antigravity', 'grok-build', 'openclaw', 'warp', 'devin'];
 // Independent format expectations: do not derive these from the translators under test.
 const nativeControls: Record<string, { model?: string; effort?: string }> = {
   claude: { model: 'model', effort: 'effort' },
@@ -29,10 +29,12 @@ function serialized(provider: string, output: string) {
     const fields = toml(output);
     return { fields, body: fields.developer_instructions as string };
   }
-  if (provider === 'windsurf') {
-    const capabilities = output.match(/<capabilities>\n([\s\S]*?)\n<\/capabilities>/)![1];
-    expect(capabilities.split('\n').every(line => /^- \S+$/.test(line))).toBe(true);
-    return { fields: { capabilities: capabilities.split('\n').map(line => line.slice(2)) }, body: output };
+  if (provider === 'devin') {
+    const meta = metadata(output);
+    const tools = (meta['allowed-tools'] ?? []) as string[];
+    expect(Array.isArray(tools)).toBe(true);
+    expect(tools.every(line => /^\S+$/.test(line))).toBe(true);
+    return { fields: { ...meta, capabilities: tools }, body: output.split(/\n---\n/).slice(1).join('\n---\n') };
   }
   return { fields: metadata(output), body: output.split(/\n---\n/).slice(1).join('\n---\n') };
 }
@@ -45,11 +47,11 @@ function expectedCapabilities(provider: string, readOnly: boolean) {
       'npm test': 'allow', 'npm run *': 'allow', 'git push': 'ask', 'rm -rf': 'deny', '*': 'ask' } } };
   if (provider === 'factory') return { tools: readOnly ? ['Execute', 'Glob', 'Grep', 'Read'] : ['Create', 'Edit', 'Execute', 'Grep', 'Read'] };
   if (provider === 'copilot') return { tools: readOnly ? ['search/codebase', 'terminal'] : ['terminal', 'search/codebase', 'edit'] };
-  if (provider === 'antigravity') return { tools: readOnly ? ['view_file', 'grep_search', 'run_command']
-    : ['run_command', 'view_file', 'write_to_file', 'replace_file_content', 'grep_search'] };
+  if (provider === 'antigravity') return { tools: readOnly ? ['read_file', 'grep_search', 'run_command']
+    : ['run_command', 'read_file', 'write_file', 'edit_file', 'grep_search'] };
   if (provider === 'omp') return { tools: tools.map(tool => tool.toLowerCase()) };
-  if (provider === 'grok-build') return { tools: tools.join(', ') };
-  if (provider === 'windsurf') return { capabilities: tools };
+  if (provider === 'grok-build') return { tools: undefined };
+  if (provider === 'devin') return { capabilities: tools };
   return { tools };
 }
 function expectControls(provider: string, fields: Record<string, any>, model?: string, effort?: string) {
@@ -159,7 +161,7 @@ describe('model wrapper provider translations', () => {
     }
   });
 
-  it.each(['antigravity', 'openclaw', 'warp', 'windsurf'])('%s omits unsupported native pins for unknown source models', async provider => {
+  it.each(['antigravity', 'openclaw', 'warp', 'devin'])('%s omits unsupported native pins for unknown source models', async provider => {
     const { translate } = await translator(provider);
     for (const wrapper of MODEL_WRAPPER_DEFINITIONS) {
       const input = requireSource(wrapper.name).replace(/^model:.*$/m, 'model: vendor/future-model-v42');
@@ -168,17 +170,18 @@ describe('model wrapper provider translations', () => {
     }
   });
 
-  it('Grok Build keeps its gated configured selector and refuses an unqualified source pin', async () => {
+  it('Grok Build rejects ignored exact pins and keeps selection on worker CLI -m', async () => {
     const { translate } = await translator('grok-build');
     const input = requireSource('aiwg-model-coding-worker');
     expect(() => translate(source('aiwg-model-coding-worker'),
       input.replace(/^model:.*$/m, 'model: vendor/future-model-v42'), { modelCatalog: catalog, quiet: true }))
-      .toThrow(/exact model pin.*not a qualified Grok Build selector/);
-    const output = translate(source('aiwg-model-coding-worker'), input,
-      { codingModel: 'vendor/future-model-v42', modelCatalog: catalog, quiet: true });
-    expect(metadata(output).model).toBe('vendor/future-model-v42');
-    for (const key of effortKeys) expect(metadata(output)[key]).toBeUndefined();
-    expect(output).toContain('Native-agent tier enforcement remains gated by #2577; not enforced.');
+      .toThrow(/exact model pin.*-m/);
+    expect(() => translate(source('aiwg-model-coding-worker'), input,
+      { codingModel: 'vendor/future-model-v42', modelCatalog: catalog, quiet: true })).toThrow(/-m/);
+    const output = translate(source('aiwg-model-coding-worker'), input, { modelCatalog: catalog, quiet: true });
+    expect(Object.keys(metadata(output))).toEqual(['name', 'description']);
+    expect(output).toContain('frontmatter model is ignored');
+    expect(output).toContain('Tier enforcement: inherited');
   });
 
   it.each(references)('%s has a reference translation, without native wrapper pin controls', async provider => {
@@ -209,7 +212,8 @@ describe('model wrapper provider translations', () => {
       expect(output).toContain('Stop rules');
       const fields = provider === 'codex' ? Object.fromEntries(Object.entries(toml(output))
         .filter(([key]) => ['name', 'model', 'model_reasoning_effort', 'sandbox_mode'].includes(key)))
-        : provider === 'windsurf' ? { capabilities: output.match(/<capabilities>([\s\S]*?)<\/capabilities>/)?.[1] }
+        : provider === 'devin' ? ((meta: Record<string, any>) => ({ name: meta.name,
+          'allowed-tools': meta['allowed-tools'], 'model-tier': meta['model-tier'] }))(metadata(output))
         : metadata(output);
       if (wrapper.readOnly) {
         if (provider === 'codex') expect(fields.sandbox_mode).toBe('read-only');
@@ -217,11 +221,11 @@ describe('model wrapper provider translations', () => {
           grep: 'allow', glob: 'allow', bash: 'ask', edit: 'deny', task: 'deny' });
         else if (provider === 'cursor') expect(fields.readonly).toBe(true);
         if (fields.tools) expect(String(fields.tools)).not.toMatch(/(?:^|,)(?:Write|Edit|Create|Task|Agent|write|edit|task)(?:,|$)/);
-        if (provider === 'antigravity') expect(fields.tools).toEqual(['view_file', 'grep_search', 'run_command']);
+        if (provider === 'antigravity') expect(fields.tools).toEqual(['read_file', 'grep_search', 'run_command']);
         if (provider === 'copilot') expect(fields.tools).toEqual(['search/codebase', 'terminal']);
         if (provider === 'omp') expect(fields.tools).toEqual(['read', 'grep', 'glob', 'bash']);
         if (provider === 'factory') expect(fields.tools).toEqual(['Execute', 'Glob', 'Grep', 'Read']);
-        if (provider === 'windsurf') expect(fields.capabilities).toBe('\n- Read\n- Grep\n- Glob\n- Bash\n');
+        if (provider === 'devin') expect(fields['allowed-tools']).toEqual(['Read', 'Grep', 'Glob', 'Bash']);
       }
       if (fields.model) {
         expect(isFlagshipModel(String(fields.model))).toBe(false);
@@ -280,10 +284,19 @@ describe('model wrapper provider translations', () => {
 
   it('uses the standard catalog pin when Cursor economy would select auto', async () => {
     const { translate } = await translator('cursor');
-    const output = translate(source('aiwg-model-explorer'), requireSource('aiwg-model-explorer'), { modelCatalog: catalog });
+    const autoEconomy = structuredClone(catalog);
+    autoEconomy.providers.cursor.roles.efficiency = { ...autoEconomy.providers.cursor.roles.efficiency, id: 'auto' };
+    const output = translate(source('aiwg-model-explorer'), requireSource('aiwg-model-explorer'), { modelCatalog: autoEconomy });
     const fields = metadata(output);
-    expect(fields.model).toBe(catalog.providers.cursor.tiers?.standard.id ?? catalog.providers.cursor.roles.coding.id);
+    expect(fields.model).toBe(autoEconomy.providers.cursor.tiers?.standard.id ?? autoEconomy.providers.cursor.roles.coding.id);
     expect(fields['model-tier']).toBe('standard');
+  });
+
+  it('pins the catalog economy model when Cursor economy is a listed model', async () => {
+    const { translate } = await translator('cursor');
+    const output = translate(source('aiwg-model-explorer'), requireSource('aiwg-model-explorer'), { modelCatalog: catalog });
+    expect(catalog.providers.cursor.roles.efficiency.id).not.toBe('auto');
+    expect(metadata(output).model).toBe(catalog.providers.cursor.roles.efficiency.id);
   });
 });
 

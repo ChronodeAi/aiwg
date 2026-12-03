@@ -8,7 +8,9 @@ import { createMcAdmissionScheduler, createMcFlowAdapter, mcHandler } from '../.
 import { resolveParallelism, workerConfigDigest } from '../../../../src/config/aiwg-config.js';
 import { bindManagedAdmissionPolicy, FileAdmissionStore, managedProjectAdmissionPolicy, projectAdmissionAuthority } from '../../../../src/serve/shared-host-scheduler.js';
 import { revalidateWorkerInvocationPlan, resolveWorkerInvocation } from '../../../../src/serve/worker-invocation.js';
+import * as invocationResolver from '../../../../src/serve/worker-invocation.js';
 import { managedMcWorkerFixture } from '../../../fixtures/managed-mc-worker.js';
+import { routingReport } from '../../../../src/cost/routing-report.js';
 
 const mocks = vi.hoisted(() => ({ inputs: vi.fn(), config: vi.fn(), launch: vi.fn(), cancel: vi.fn() }));
 vi.mock('../../../../src/cli/handlers/models.js', () => ({ loadWorkerInputs: mocks.inputs }));
@@ -112,6 +114,9 @@ describe('T-OG-08 managed MC worker binding', () => {
     expect(record).toMatchObject({ state: 'admitted', reservedSlots: 1, leaseGeneration: 1,
       managed: { kind: 'external', group: 'workers', member: 'primary', cli: 'codex', quotaScope: 'synthetic-quota' } });
     const mission = (await current()).missions[0];
+    expect(routingReport(await fs.readFile(join(root, '.aiwg/activity.log'), 'utf8')).workers[0]).toMatchObject({ session_id: sessionId, worker_id: missionId,
+      requested_tier: null, resolved_tier: 'standard', input_tokens: null, output_tokens: null, result_used: null });
+    expect(routingReport(await fs.readFile(join(root, '.aiwg/activity.log'), 'utf8')).workers).toHaveLength(1);
     expect(mission.extensions['aiwg.worker-dispatch']).toMatchObject({ invocationId: f.dispatch.invocationId, state: 'running' });
     expect(mocks.launch).toHaveBeenCalledWith(frameworkRoot, root, expect.objectContaining({
       managedAdmission: { requestId: f.intent.requestId, generation: 1 }, managedWorker: mission.managedWorker,
@@ -198,6 +203,8 @@ describe('T-OG-08 managed MC worker binding', () => {
     expect((await call('status', sessionId)).exitCode).toBe(0);
     const final = (await current()).missions[0];
     expect(final.status).toBe('paused');
+    expect(routingReport(await fs.readFile(join(root, '.aiwg/activity.log'), 'utf8')).workers[0]).toMatchObject({ returned_summary_bytes: 9,
+      input_tokens: null, output_tokens: null, cost_usd: null, result_used: null });
     expect(final.completion).toBe('independent checks pass');
     const result = JSON.parse(await fs.readFile(fileURLToPath(final.extensions['aiwg.worker-dispatch'].result.ref), 'utf8'));
     expect(result).toMatchObject({ worker: { status: 'completed' }, verification: { status: 'pending' },
@@ -232,7 +239,9 @@ describe('T-OG-08 Flow project owner binding', () => {
 
   it('retains uncertain Flow capacity and spent usage after the execution owner returns', async () => {
     const { prepareNode, request } = await fixture();
+    const resolve = vi.spyOn(invocationResolver, 'resolveWorkerInvocation');
     const invokeNode = vi.fn(async (_request: unknown, context: any) => {
+      expect(context.prepared.routing).toMatchObject({ orchestrator: 'flow', resolved_tier: 'standard', resolved_model: f.plan.selected!.model });
       context.bindExecution({ pid: 2147483602, startedAt: 'synthetic-boot:123:1001' });
       return { outputs: { result: 'synthetic' }, usage: { tokens: 7, costUsd: null }, managedEvidence: {
         health: health({ state: 'completed', termination: 'uncertain' }),
@@ -243,6 +252,7 @@ describe('T-OG-08 Flow project owner binding', () => {
     const adapter = await createMcFlowAdapter({ args: [], rawArgs: [], cwd: root, frameworkRoot }, { prepareNode, invokeNode });
     await expect(adapter.invokeNode(request)).rejects.toMatchObject({ usage: { tokens: 7, costUsd: null } });
     expect(invokeNode).toHaveBeenCalledOnce();
+    expect(resolve).toHaveBeenCalledWith(f.snapshot, expect.objectContaining({ role: f.intent.role }), f.drivers);
     expect(store.read().records[f.intent.requestId]).toMatchObject({ state: 'uncertain', reservedSlots: 1 });
   });
 
@@ -274,6 +284,8 @@ describe('T-OG-08 Flow project owner binding', () => {
         managedAdmission: { state: 'settled', generation: 1, requestId: f.intent.requestId } });
     expect(invokeNode).toHaveBeenCalledOnce();
     expect(authority.read().records[f.intent.requestId]).toMatchObject({ state: 'settled' });
+    expect(routingReport(await fs.readFile(join(projectRoot, '.aiwg/activity.log'), 'utf8')).workers[0])
+      .toMatchObject({ orchestrator: 'flow', input_tokens: 5, output_tokens: 2, cost_usd: null, result_used: null });
     const scheduler = await createMcAdmissionScheduler(projectRoot, f.cfg);
     expect(scheduler.submit({ requestId: 'after-settlement', orchestratorId: 'native-owner', environment: 'default',
       provider: 'codex', runtimeKind: 'host', priority: 10, submittedAt: f.now, queueTimeoutMs: 60000,

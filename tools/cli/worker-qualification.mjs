@@ -1,14 +1,18 @@
 /** Explicit operator approval of the installed direct CLI baseline (decision 17). */
 import fs from 'node:fs/promises';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import path from 'node:path';
 import { delimiter } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { homedir } from 'node:os';
 import { createHash } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
-import { importImpl } from '../_resolve-impl.mjs';
+import { importImpl, resolveImpl } from '../_resolve-impl.mjs';
+import { checkCursorWorkerAuth } from './cursor-worker-auth.mjs';
 import { detectWorkerIsolation, probeWorkerNativeSandbox, workerNeedsNativeNamespaces, nativeSandboxProbeMessage } from '../ralph-external/lib/worker-isolation.mjs';
+
+import { checkCodexWorkerSandbox } from './codex-worker-sandbox-probe.mjs';
+export { checkCodexWorkerSandbox } from './codex-worker-sandbox-probe.mjs';
+const { normalizeCodexSandboxSettings } = await importImpl(import.meta.url, 'config/codex-worker-sandbox.mjs');
 
 const digest = bytes => `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
 const accountScopeNotice = 'Account approval is bound only to the configured accountScope label (default: local-account), not the native CLI login. Account switches are not detected. After switching accounts, change parallelism.clis.<cli>.accountScope, refresh model discovery, and requalify before dispatch.';
@@ -56,20 +60,6 @@ export async function checkWorkerSandboxLaunches({ projectDir, config, registry,
   return checks;
 }
 
-/** Model-free Codex check under the exact allowlisted worker environment.
- * Never expose subprocess output: it may include environment values or paths. */
-export async function checkCodexWorkerSandbox({ executable, environment, cwd, sandbox }) {
-  if (sandbox === 'external') return { status: 'skipped', reason: 'CLI sandbox is disabled by explicit external policy' };
-  try {
-    await promisify(execFile)(executable, ['sandbox', '-c', 'sandbox_mode="workspace-write"',
-      '-c', 'sandbox_workspace_write.network_access=false', '--', '/bin/sh', '-c', 'true'],
-    { cwd, env: environment, timeout: 10_000, maxBuffer: 64 * 1024, killSignal: 'SIGKILL' });
-    return { status: 'passed' };
-  } catch {
-    throw new Error('Codex sandbox no-op check failed; verify PATH and host sandbox support before qualifying again');
-  }
-}
-
 async function executablePath(executable) {
   if (path.isAbsolute(executable)) return fs.realpath(executable);
   for (const directory of (process.env.PATH ?? '').split(delimiter).filter(Boolean)) {
@@ -106,6 +96,7 @@ async function installedDriver(packageRoot, adapter) {
     }
   }
   await visit(filename);
+  if (id === 'codex') await visit(resolveImpl(pathToFileURL(filename).href, 'config/codex-worker-sandbox.mjs'));
   return { modules, runtimeFiles: [...runtimeFiles] };
 }
 
@@ -184,6 +175,40 @@ export async function checkRecordedWorkerInvocationBuilds({ projectDir, config, 
   }
 }
 
+/** Factory has no offline entitlement probe; name local blockers without reading credentials. */
+async function factoryQualificationBlockers(targets, config, registry, observations) {
+  const results = [];
+  for (const target of targets) {
+    if (config.parallelism.clis?.[target.cli]?.localModels) continue;
+    const [namespace, id] = (config.parallelism.clis?.[target.cli]?.adapter ?? `providers:${target.cli}`).split(':');
+    const adapter = namespace === 'providers'
+      ? registry.providers[id]?.workerAdapter ?? registry.providers[id]?.workerHealthAdapter : registry.workerAdapters?.[id];
+    if (adapter?.provider !== 'factory') continue;
+    let message;
+    if (!target.models.length) {
+      message = 'No Factory worker model is configured; configure a Factory plan or BYOK custom model, then add its exact model ID to an enabled parallelism.groups member.';
+    } else {
+      let observed;
+      if (target.models.some(member => member.model.startsWith('custom:'))) {
+        const { discoverFactoryModels } = await importImpl(import.meta.url, 'models/factory-models.js');
+        observed = await discoverFactoryModels({ command: target.executable, cliId: target.cli,
+          runtimeVersion: target.version, accountBinding: target.accountScope });
+        observations.set(target.cli, observed);
+      } else try {
+        const cache = JSON.parse(await fs.readFile(path.join(homedir(), '.cache/aiwg/model-catalog.v1.json'), 'utf8'));
+        observed = cache.discovery?.instances?.[target.cli] ?? cache.discovery?.providers?.factory;
+      } catch { /* No current model observations; do not infer account entitlement. */ }
+      const missing = [...new Set(target.models.map(member => member.model))].filter(model =>
+        !observed?.models?.some(entry => entry.id === model && entry.apiModelId === model && entry.llmProvider
+          && entry.worker?.runtimeVersion === target.version && entry.worker?.accountScope === target.accountScope));
+      if (missing.length) message = `No exact current Factory model observations for ${missing.join(', ')}. Configure a Factory plan or BYOK custom model for this CLI version and accountScope. BYOK custom models are discovered from ~/.factory/settings.json; built-in plan models have no non-interactive model-list command.`;
+    }
+    if (message) results.push({ cli: target.cli, status: 'failed',
+      message: `${message} Account/plan availability is not checked offline.` });
+  }
+  return results;
+}
+
 export async function qualifyProbedWorkers({ projectDir, packageRoot, config, registry, section,
   yes = false, dryRun = false, cli, detectIsolation, probeNativeSandbox }) {
   const host = await importImpl(import.meta.url, 'models/worker-installation.mjs');
@@ -191,6 +216,22 @@ export async function qualifyProbedWorkers({ projectDir, packageRoot, config, re
   const { ConfigLoader } = await importImpl(import.meta.url, 'models/config-loader.js');
   const { workerConfigDigest } = await importImpl(import.meta.url, 'config/aiwg-config.js');
   const discovery = await importImpl(import.meta.url, 'models/model-discovery.js');
+  let ready = section.installFindings.filter(row => row.readiness === 'ready');
+  const targets = ready.map(row => ({ cli: row.cli, version: row.installedVersion, executable: row.executable,
+    accountScope: config.parallelism.clis?.[row.cli]?.accountScope ?? 'local-account',
+    models: Object.values(config.parallelism.groups ?? {}).flatMap(group => group.members)
+      .filter(member => member.cli === row.cli && member.enabled !== false)
+      .map(member => ({ model: member.model, roles: member.roles })) }));
+  // Name install blockers only for a CLI the operator targeted with --cli; other
+  // configured-but-absent CLIs must not fail a run that qualifies the installed ones.
+  const results = cli ? section.installFindings.filter(row => row.readiness === 'not-ready' && row.cli === cli)
+    .map(row => ({ cli: row.cli, status: 'failed', code: row.code, message: row.message })) : [];
+  const factoryObservations = new Map();
+  const blockers = await factoryQualificationBlockers(targets, config, registry, factoryObservations);
+  results.push(...blockers);
+  ready = ready.filter(row => !blockers.some(blocker => blocker.cli === row.cli));
+  if (!ready.length) return { status: 'failed', accountScopeNotice, targets, results, message: 'No configured worker CLIs ready for qualification; no qualification was recorded.' };
+
   if (!dryRun && !yes && (!process.stdin.isTTY || !process.stdout.isTTY)) {
     throw new Error('Qualification requires confirmation. Rerun aiwg doctor --probe-workers --qualify --yes (or use --dry-run).');
   }
@@ -203,13 +244,6 @@ export async function qualifyProbedWorkers({ projectDir, packageRoot, config, re
     return { status: 'failed', results: [], diagnostics: [workerInvocationDiagnostic(error)] };
   }
   const policy = models.defaults.workerSelection;
-  const ready = section.installFindings.filter(row => row.readiness === 'ready');
-  const targets = ready.map(row => ({ cli: row.cli, version: row.installedVersion, executable: row.executable,
-    accountScope: config.parallelism.clis?.[row.cli]?.accountScope ?? 'local-account',
-    models: Object.values(config.parallelism.groups ?? {}).flatMap(group => group.members)
-      .filter(member => member.cli === row.cli && member.enabled !== false)
-      .map(member => ({ model: member.model, roles: member.roles })) }));
-  if (!ready.length) return { status: 'failed', accountScopeNotice, targets, results: [], message: 'No configured worker CLIs probed ready; no qualification was recorded.' };
   // The namespace probe describes the systemd-unit launcher path only
   // (`aiwg ralph-external --launch-worker` and managed launches), which
   // re-probes and fails closed at launch. Tier 0 direct handoff runs the
@@ -221,13 +255,12 @@ export async function qualifyProbedWorkers({ projectDir, packageRoot, config, re
   if (!dryRun && !yes) {
     const terminal = createInterface({ input: process.stdin, output: process.stderr });
     try {
-      const answer = await terminal.question(`Record installation and configured model/role approval for ${JSON.stringify(targets)} and apply store changes ${JSON.stringify(storeChanges)}? This trusts the local CLI; no live model call is performed; Codex runs a sandboxed shell no-op unless sandbox=external. ${accountScopeNotice} [y/N]: `);
+      const answer = await terminal.question(`Record installation and configured model/role approval for ${JSON.stringify(targets)} and apply store changes ${JSON.stringify(storeChanges)}? This trusts the local CLI; no live model call is performed; Codex runs a sandboxed shell no-op and, only with flake.nix, an offline Nix readiness probe unless sandbox=external. ${accountScopeNotice} [y/N]: `);
       if (!/^y(es)?$/i.test(answer.trim())) return { status: 'declined', accountScopeNotice, targets, storeChanges, results: [] };
     } finally { terminal.close(); }
   }
   if (dryRun) return { status: 'dry-run', accountScopeNotice, targets, storeChanges, results: [] };
   await host.prepareWorkerInstallationStore({ workerWritableRoots: [projectDir], apply: true });
-  const results = [];
   for (const row of ready) {
     try {
       const cliConfig = config.parallelism.clis?.[row.cli] ?? {};
@@ -236,6 +269,8 @@ export async function qualifyProbedWorkers({ projectDir, packageRoot, config, re
       const adapter = structuredClone(namespace === 'providers'
         ? provider?.workerAdapter ?? provider?.workerHealthAdapter : registry.workerAdapters?.[id]);
       if (!adapter || adapter.invocation.kind !== 'process') throw new Error('No bundled process driver');
+      const codexSandbox = adapter.provider === 'codex' ? normalizeCodexSandboxSettings(cliConfig) : undefined;
+      const workerWritableRoots = [projectDir, ...(codexSandbox?.extraWritableRoots ?? [])];
       const profile = cliConfig.invocationProfile ?? row.profile ?? 'direct-shell';
       if (adapter.invocationProfiles?.[profile]?.transport !== 'shell') throw new Error('Qualification requires a direct shell profile');
       const verifiedAt = new Date().toISOString();
@@ -247,16 +282,21 @@ export async function qualifyProbedWorkers({ projectDir, packageRoot, config, re
       loading.workerAdapters = {};
       if (namespace === 'providers') loading.providers[id].workerAdapter = adapter;
       else loading.workerAdapters[id] = adapter;
-      await host.loadInstalledWorkerAdapters({ registry: loading, modules: trusted.modules, workerWritableRoots: [projectDir] });
+      await host.loadInstalledWorkerAdapters({ registry: loading, modules: trusted.modules, workerWritableRoots });
       const driver = host.createProvider(adapter.id);
       const executable = await executablePath(row.executable);
       const accountScope = cliConfig.accountScope ?? 'local-account';
-      let observed;
+      let observed = factoryObservations.get(row.cli);
+      if (cliConfig.localModels) {
+        const { discoverLocalEndpointModels } = await importImpl(import.meta.url, 'models/local-endpoint-models.js');
+        observed = await discoverLocalEndpointModels({ cli: row.cli, provider: adapter.provider, source: cliConfig.localModels, runtimeVersion: row.installedVersion, accountBinding: accountScope });
+      }
       // These are existing read-only catalog interfaces, never inference calls.
-      if (adapter.provider === 'codex') observed = await discovery.discoverCodexDebugModels(executable, undefined, { accountBinding: accountScope, runtimeVersion: row.installedVersion });
-      else if (adapter.provider === 'muse') observed = await discovery.discoverMuseCatalogModels({ accountBinding: accountScope, runtimeVersion: row.installedVersion });
+      if (!cliConfig.localModels && adapter.provider === 'codex') observed = await discovery.discoverCodexDebugModels(executable, undefined, { accountBinding: accountScope, runtimeVersion: row.installedVersion });
+      else if (!cliConfig.localModels && adapter.provider === 'muse') observed = await discovery.discoverMuseCatalogModels({ accountBinding: accountScope, runtimeVersion: row.installedVersion });
+      else if (!cliConfig.localModels && adapter.provider === 'cursor') observed = await (await importImpl(import.meta.url, 'models/cursor-models.js')).discoverCursorListModels(executable, undefined, { cliId: row.cli, accountBinding: accountScope, runtimeVersion: row.installedVersion, modelLimits: cliConfig.modelLimits });
       // Other providers can reuse previously discovered observations. No auth files are read.
-      if (!observed?.models?.length) {
+      if (!cliConfig.localModels && adapter.provider !== 'cursor' && !observed?.models?.length) {
         try {
           const cache = JSON.parse(await fs.readFile(path.join(homedir(), '.cache/aiwg/model-catalog.v1.json'), 'utf8'));
           observed = cache.discovery?.instances?.[row.cli] ?? cache.discovery?.providers?.[adapter.provider];
@@ -267,7 +307,7 @@ export async function qualifyProbedWorkers({ projectDir, packageRoot, config, re
       const missing = [];
       for (const model of new Set(configured.map(member => member.model))) {
         const found = observed?.models?.find(entry => entry.id === model && entry.apiModelId === model && entry.llmProvider && entry.worker);
-        if (!found) { missing.push(model); continue; }
+        if (!found || found.worker.availability !== 'accessible') { missing.push(model); continue; }
         const approved = structuredClone(found);
         // Keep catalog facts and their timestamps. Approval cannot renew stale discovery,
         // invent context limits/data policy, or upgrade backend identity.
@@ -283,19 +323,24 @@ export async function qualifyProbedWorkers({ projectDir, packageRoot, config, re
         approvedModels.push(approved);
       }
       const installation = { ...trusted, adapter, profile, cliVersion: row.installedVersion,
-        executable, now: Date.now(), cwd: projectDir, workerWritableRoots: [projectDir], environment: Object.fromEntries(adapter.invocationProfiles[profile].envAllowlist
+        executable, now: Date.now(), cwd: projectDir, workerWritableRoots, inputRoots: [projectDir], outputRoots: [projectDir], environment: Object.fromEntries(adapter.invocationProfiles[profile].envAllowlist
           .filter(name => process.env[name] !== undefined).map(name => [name, process.env[name]])),
+        localModelsDigest: workerConfigDigest(cliConfig.localModels ?? null),
+        ...(cliConfig.modelLimits ? { modelLimitsDigest: workerConfigDigest(cliConfig.modelLimits) } : {}),
+        ...(codexSandbox ? { codexSandbox } : {}),
         effectiveConfigDigest: workerConfigDigest(policy), accountScope, policy, permissions: {},
         boundary: { kind: 'native', identity: 'operator-approved-cli', digest: workerConfigDigest(adapter.invocation), controls: [] } };
+      if (adapter.provider === 'cursor') await checkCursorWorkerAuth({ executable, environment: installation.environment, cwd: projectDir });
       const codexSandboxChecks = [];
       if (adapter.provider === 'codex') {
-        let nativeCheck;
+        const nativeChecks = new Map();
         for (const [groupId, group] of Object.entries(config.parallelism.groups ?? {})) {
           if (!group.members.some(member => member.cli === row.cli && member.enabled !== false)) continue;
           const sandbox = group.execution?.sandbox;
           const check = sandbox === 'external'
             ? await checkCodexWorkerSandbox({ sandbox })
-            : nativeCheck ??= await checkCodexWorkerSandbox({ executable, environment: installation.environment, cwd: projectDir, sandbox });
+            : nativeChecks.get(sandbox) ?? await checkCodexWorkerSandbox({ executable, environment: installation.environment, cwd: projectDir, sandbox, codexSandbox: installation.codexSandbox });
+          nativeChecks.set(sandbox, check);
           codexSandboxChecks.push({ cli: row.cli, group: groupId, ...check });
         }
       }
@@ -307,7 +352,7 @@ export async function qualifyProbedWorkers({ projectDir, packageRoot, config, re
       const invocationChecks = await checkWorkerInvocationBuilds({ projectDir, config, policy, cli: row.cli,
         observations: { models: approvedModels }, driver: {
           qualification: { adapter, installation },
-          buildInvocation: async input => ({ argv: [executable, ...driver.buildWorkerArgs(input,
+          buildInvocation: async input => ({ argv: [executable, ...driver.buildWorkerArgs({ ...input, cliVersion: row.installedVersion, codexSandbox: installation.codexSandbox },
             adapter.invocationProfiles[profile], input.permissions)], stdin: adapter.invocation.stdin,
           envNames: Object.keys(installation.environment),
           ...(typeof driver.buildWorkerArtifacts === 'function' ? { artifacts: driver.buildWorkerArtifacts(input) } : {}) }),
@@ -319,12 +364,44 @@ export async function qualifyProbedWorkers({ projectDir, packageRoot, config, re
       const result = await host.recordWorkerInstallation(driver, { cli: row.cli, installation, projectDir,
         binding: { cliVersion: row.installedVersion, profile, accountScope,
           endpointFingerprint: `local-cli:${row.cli}`, identityEvidence: 'runtime-configured' },
-        modelObservations: { provider: adapter.provider, source: 'native', observedAt: observed?.observedAt ?? verifiedAt,
+        modelObservations: { provider: adapter.provider, source: observed?.source ?? 'native', observedAt: observed?.observedAt ?? verifiedAt,
           runtimeVersion: row.installedVersion, accountScope: 'local-account', accountBinding: accountScope, models: approvedModels } });
       if (result.status !== 'ENABLED') throw new Error(result.reason);
-      results.push({ cli: row.cli, status: 'qualified', models: approvedModels.map(model => model.id), invocationChecks,
+      let warning;
+      if (missing.length) {
+        warning = `No exact current model observations for ${missing.join(', ')}. `;
+        if (adapter.provider === 'cursor' && !cliConfig.localModels) {
+          const listCommand = `'${executable.replaceAll("'", "'\\''")}' --list-models`;
+          warning += observed?.error ? `Cursor model discovery failed: ${observed.error}. `
+            : 'Cursor native discovery did not list these selectors as accessible. ';
+          warning += `Inspect \`${listCommand}\` (the configured executable), correct its login/list failure or the exact selectors in parallelism.groups, `
+            + `then run \`aiwg doctor --probe-workers --qualify --cli ${row.cli} --yes\` to record fresh observations and approval.`;
+        } else if (adapter.provider === 'muse' && !cliConfig.localModels) {
+          const evidence = missing.map(model => {
+            const found = observed?.models?.find(entry => entry.id === model && entry.apiModelId === model && entry.llmProvider && entry.worker);
+            if (!found) return `${model}: missing exact model_id/provider_id catalog row`;
+            const gaps = [];
+            if (found.worker.availability !== 'accessible') gaps.push('accessibility (is_current: true)');
+            if (found.worker.runtimeVersion !== row.installedVersion) gaps.push('matching installed runtimeVersion');
+            if (found.worker.accountScope !== accountScope) gaps.push('matching accountScope');
+            return `${model}: missing ${gaps.join(', ')}`;
+          });
+          warning += `Muse catalog evidence: ${evidence.join('; ')}. `;
+          if (observed?.error) warning += `Muse catalog discovery failed: ${observed.error}. `;
+          warning += 'Open the configured Muse executable, sign in to the intended account and select the exact model '
+            + 'so Muse updates ~/.local/share/muse/model-catalog/*.json; inspect the matching model_id, provider_id and is_current row. '
+            + 'Catalog visibility alone does not establish accessibility. If Muse still omits is_current: true, '
+            + 'this catalog cannot supply accessibility evidence; use a Muse version that supplies it before approval. '
+            + `Then run \`aiwg doctor --probe-workers --qualify --cli ${row.cli} --yes\`; refreshing AIWG alone cannot supply missing native evidence.`;
+        } else warning += 'Refresh model discovery before qualifying again.';
+      } else if (!invocationChecks.length) {
+        warning = `No model invocation checks ran for ${row.cli}. Configure an enabled model/role member in parallelism.groups, `
+          + `then run \`aiwg doctor --probe-workers --qualify --cli ${row.cli} --yes\`.`;
+      }
+      const partial = !invocationChecks.length || (['cursor', 'muse'].includes(adapter.provider) && missing.length > 0);
+      results.push({ cli: row.cli, status: partial ? 'partial' : 'qualified', models: approvedModels.map(model => model.id), invocationChecks,
         ...(codexSandboxChecks.length ? { codexSandboxChecks } : {}),
-        ...(missing.length ? { warning: `No exact current model observations for ${missing.join(', ')}. Refresh model discovery before qualifying again.` } : {}) });
+        ...(warning ? { warning } : {}) });
     } catch (error) { results.push({ cli: row.cli, status: 'failed', message: error.message }); }
   }
   return { status: !ready.length || results.some(result => result.status === 'failed') ? 'failed'

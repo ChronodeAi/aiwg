@@ -108,9 +108,10 @@ describe('buildParallelismSection (#1362)', () => {
     }
   });
 
-  it('returns empty when no aiwg.config exists', async () => {
+  it('emits default delegation guidance when no aiwg.config exists', async () => {
     const section = await buildParallelismSection(tmpDir);
-    expect(section).toBe('');
+    expect(section).toContain('Consider delegation');
+    expect(section).toContain('defaults; edit project models.json');
   });
 
   it('returns empty when AIWG_HIDE_PARALLELISM_IN_CONTEXT=1 is set', async () => {
@@ -189,7 +190,7 @@ describe('buildParallelismSection (#1362)', () => {
   it.each([
     ['warp', 'model selection is global/run-scoped'],
     ['hermes', 'model selection is global/run-scoped'],
-    ['windsurf', 'portable subagent model selection is unsupported'],
+    ['devin', 'portable subagent model selection is unsupported'],
     ['openhuman', 'wrapper roles compile to OpenHuman agent definitions'],
   ])('qualifies provider delegation for %s', async (provider, expected) => {
     await writeAiwgConfig(tmpDir, emptyConfig([provider]));
@@ -272,7 +273,7 @@ describe('orchestration groups block (#2893 / #2914)', () => {
 
   // Compact caps and authority pointer for emptyConfig(['codex']) after
   // Wave 4 deduplication, with dispatch disabled and no groups.
-  const COMPACT_CAP_GOLDEN = `<!-- AIWG-PARALLELISM-CAP:START -->
+  const COMPACT_CAP_GOLDEN = `<!-- AIWG-DELEGATION:START -->
 ## Parallelism Cap
 
 This project caps parallel agent fan-out (#1359):
@@ -283,14 +284,20 @@ This project caps parallel agent fan-out (#1359):
 
 *Rationale*: Provider default for codex — adjust via 'aiwg config set --project parallelism.max_parallel_subagents N'
 
-Delegation policy and model-worker selection: \`aiwg show rule subagent-scoping\`.
+### Delegation
+Consider delegation (advisory; cost-effective; ceiling premium): bounded read-heavy, verbose, independent/verification work → cheapest capable worker.
+Extraction \`aiwg-model-explorer\`/economy; coding/review \`aiwg-model-coding-worker\`/standard; high-consequence \`aiwg-model-reasoning-worker\`/premium.
+Keep local: trivial lookups, coupled edits, serial, user back-and-forth.
+Return ≤ 2000 tokens: pointers, confidence, open questions. Verify centrally; never concatenate.
+No auto-flagship; session model ≠ worker tier. Escalate one step on failed checks/low confidence.
+See: \`aiwg show rule subagent-scoping\`.
 After changing project parallelism with \`aiwg config set/reset --project\`, follow the emitted provider-specific regeneration commands and run \`aiwg workspace-context doctor\`.
 
 **Provider behavior (codex)**: native custom subagents can select the deployed model-worker wrapper. Verify the resolved model when provider or account policy may substitute it. Tier enforcement (generated wrapper defaults): pinned; effort: pinned via model_reasoning_effort (high/medium/low by wrapper). Native custom subagents carry explicit catalog model selectors. Explicit operator pins are preserved where supported. This is not a live resolved-model audit; provider/account policy may substitute models.
 
 **Direct worker dispatch**: off (\`parallelism.worker_dispatch\`). Do not assume other worker CLIs are unavailable — detect them yourself and offer \`aiwg config set --project parallelism.worker_dispatch true\` to the user if it would help.
 
-<!-- AIWG-PARALLELISM-CAP:END -->
+<!-- AIWG-DELEGATION:END -->
 `;
 
   it('dispatch disabled renders compact caps and the rule pointer', async () => {
@@ -412,7 +419,7 @@ After changing project parallelism with \`aiwg config set/reset --project\`, fol
     expect(section).toContain('max_parallel_subagents');
     expect(section).toContain('*Rationale*:');
     expect(section).toContain('aiwg show rule subagent-scoping');
-    expect(section).not.toContain('### Model-selected delegation rubric');
+    expect(section).toContain('### Delegation');
     expect(section).toContain('aiwg show rule subagent-scoping');
     expect(section).toContain('native custom subagents');
     // Only the orchestration/health details that need the defaults are omitted.
@@ -598,7 +605,7 @@ describe('T-OG-07/12/15/19 remaining parallelism policy facts (#2893)', () => {
 
   it('G01 renders real cached timestamps and ages without converting a cache read into eligibility', async () => {
     const f = writeFixture();
-    const now = new Date(Date.parse(f.request.now) + 3600_000);
+    const now = new Date(Date.parse(f.request.now) + 3600_000); f.snapshot.hostResources!.collectedAt = now.toISOString();
     const before = structuredClone(f);
     const section = await buildParallelismSection(tmpDir, { now: () => now });
     const selected = resolveWorkerPlan(f.snapshot, { ...f.request, now: now.toISOString() }).selected!;
@@ -655,7 +662,7 @@ describe('T-OG-07/12/15/19 remaining parallelism policy facts (#2893)', () => {
     const section = await buildParallelismSection(tmpDir);
     expect(section).toContain('observation warning after 1 hours; observation blocked after 2 hours; verification blocked after 3 days');
     const resolveAt = (hours: number) => resolveWorkerPlan(f.snapshot, {
-      ...f.request, now: new Date(Date.parse(f.request.now) + hours * 3600_000).toISOString(),
+      ...f.request, now: f.snapshot.hostResources!.collectedAt = new Date(Date.parse(f.request.now) + hours * 3600_000).toISOString(),
     });
     expect(resolveAt(1).selected?.diagnostics).toEqual([]);
     expect(resolveAt(1.5).selected?.diagnostics).toContainEqual(expect.objectContaining({ blocking: false }));

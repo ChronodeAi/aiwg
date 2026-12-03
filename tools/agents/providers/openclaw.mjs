@@ -25,6 +25,7 @@ let fs;
 try { const gfs = _require('graceful-fs'); gfs.gracefulify(realFs); fs = realFs; } catch { fs = realFs; }
 import path from 'path';
 import os from 'os';
+import { openClawContextWorkspaces } from './openclaw-context.mjs';
 import {
   withRuleDeployment,
   ensureDir,
@@ -542,29 +543,31 @@ async function deploySelected(opts) {
   // sit inert on disk (no discover-first, no rule routing — the agent treats
   // `address-issues` as a generic query). Preserves operator content outside
   // the AIWG-managed section.
+  // Include kernel-only skill passes: both workspace files are startup context.
   // Run once, only from the batch whose srcRoot actually contains the framework
   // template (the repo/framework root). `aiwg use` invokes deploy() once per
   // framework AND per addon with different srcRoots; addon batches would warn
   // "template not found". The idempotent skip in createAgentsMdFromTemplate also
   // guards against double-injection across batches.
-  if (!commandsOnly && !skillsOnly && !rulesOnly) {
+  if (!commandsOnly && !rulesOnly && (!skillsOnly || opts.kernelOnly)) {
     const templatePath = path.join(
       srcRoot, 'agentic', 'code', 'frameworks', 'sdlc-complete', 'templates', 'openclaw', 'AGENTS.md.aiwg-template',
     );
     if (fs.existsSync(templatePath)) {
-      const workspace = opts.activeWorkspace || resolveOpenClawWorkspace();
-      ensureDir(workspace, dryRun);
-      if (verbose || !opts.quiet) {
-        console.log(`\nBridging AIWG context into ${path.join(workspace, 'AGENTS.md')} + SOUL.md (#1562/#1572)...`);
+      for (const workspace of openClawContextWorkspaces(opts, opts.activeWorkspace || resolveOpenClawWorkspace())) {
+        ensureDir(workspace, dryRun);
+        if (verbose || !opts.quiet) {
+          console.log(`\nBridging AIWG context into ${path.join(workspace, 'AGENTS.md')} + SOUL.md (#1562/#1572)...`);
+        }
+        // AGENTS.md = methodology/rules; SOUL.md = the AIWG Steward identity (the
+        // discover-first reflex baked in as *who the agent is*, which a weak model
+        // adopts far more reliably than a rules appendix). Both update in place.
+        createAgentsMdFromTemplate(workspace, srcRoot, 'openclaw/AGENTS.md.aiwg-template', dryRun);
+        createManagedMdFromTemplate(workspace, 'SOUL.md', srcRoot, 'openclaw/SOUL.md.aiwg-template', dryRun, {
+          sectionMarker: '<!-- AIWG Steward Identity -->',
+          legacyHeading: '## AIWG Steward',
+        });
       }
-      // AGENTS.md = methodology/rules; SOUL.md = the AIWG Steward identity (the
-      // discover-first reflex baked in as *who the agent is*, which a weak model
-      // adopts far more reliably than a rules appendix). Both update in place.
-      createAgentsMdFromTemplate(workspace, srcRoot, 'openclaw/AGENTS.md.aiwg-template', dryRun);
-      createManagedMdFromTemplate(workspace, 'SOUL.md', srcRoot, 'openclaw/SOUL.md.aiwg-template', dryRun, {
-        sectionMarker: '<!-- AIWG Steward Identity -->',
-        legacyHeading: '## AIWG Steward',
-      });
     }
   }
 

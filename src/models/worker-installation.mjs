@@ -1,3 +1,4 @@
+import { codexSandboxSettingsMatch, normalizeCodexSandboxSettings } from '../config/codex-worker-sandbox.mjs';
 import { canonicalFuturePath, inside, readInstalledFile, installationStorePath, assertTrustedStore, readInstallationStore, withWorkerInstallationStore, writeWorkerInstallationStore, retainWorkerApprovals } from './worker-installation-store.mjs';
 export { prepareWorkerInstallationStore } from './worker-installation-store.mjs';
 /** Shared installed-worker qualification owner, also used by the Ralph compatibility facade. */
@@ -9,6 +10,8 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { parse } from 'acorn';
 import { satisfies, valid, validRange } from 'semver';
+import { workerComparableVersion } from './cursor-worker-version.mjs';
+import { workerEnvironmentValue, workerEnvironmentScope, workerDesktopEnvironmentBindings, changedWorkerDesktopEnvironment } from './worker-environment-binding.mjs';
 
 // Recovery metadata belongs to the installed driver identity, never its shape.
 const workerRecoveryCapabilities = new WeakMap();
@@ -138,7 +141,7 @@ export async function qualifyWorkerInstallation(instance, options) {
     const { evidence } = request;
     const { rawBanner, version } = await boundedVersionProbe(scope.binary.realpath,
       request.adapter.invocation.versionArgv, request.environment ?? {}, request.cwd,
-      request.timeoutMs ?? 10_000, Math.min(request.maxBytes ?? 4096, 4096), request.adapter.invocation.versionPattern);
+      request.timeoutMs ?? 10_000, Math.min(request.maxBytes ?? 4096, 4096), request.adapter.invocation.versionPattern, request.adapter.provider);
     if (version !== request.cliVersion) throw new Error('Installed CLI version changed');
     if (request.versionProbe) {
       const pattern = request.adapter.invocation.versionPattern;
@@ -201,7 +204,7 @@ export async function prepareInstalledWorkerInvocation(instance, invocation, qua
       const expectedArtifacts = typeof instance.buildWorkerArtifacts === 'function'
         ? instance.buildWorkerArtifacts({ ...driverInput, permissions: qualification.permissions }) : undefined;
       if (JSON.stringify(expectedArtifacts) !== JSON.stringify(result.artifacts)) throw new WorkerPolicyError('OG_PIN_MISMATCH', 'Worker artifacts differ from authorized driver mapping');
-      const workerArgs = instance.buildWorkerArgs(driverInput, profile, qualification.permissions);
+      const workerArgs = instance.buildWorkerArgs({ ...driverInput, cliVersion: qualification.cliVersion, codexSandbox: qualification.installation?.codexSandbox }, profile, qualification.permissions);
       if (!isOperatorQualifiedWorkerAdapter(qualification.adapter)) assertWorkerControlArgv(profile, workerArgs);
       const expected = [scope.binary.realpath, ...workerArgs];
       if (JSON.stringify(expected) !== JSON.stringify(result.argv)
@@ -212,7 +215,7 @@ export async function prepareInstalledWorkerInvocation(instance, invocation, qua
       // allowlisted name stays bound, while the executable is pinned separately.
       // Other launch values must still match qualification.
       if (JSON.stringify([...result.envNames].sort()) !== JSON.stringify(Object.keys(installation.environment ?? {}).sort())
-        || result.envNames.some(name => name !== 'PATH' && process.env[name] !== installation.environment[name])) {
+        || result.envNames.some(name => name !== 'PATH' && workerEnvironmentValue(name, process.env[name]) !== workerEnvironmentValue(name, installation.environment[name]))) {
         throw new WorkerPolicyError('OG_PIN_MISMATCH', 'Worker launch environment differs from qualification');
       }
     }
@@ -285,7 +288,7 @@ export async function inspectWorkerInstallation(instance, request) {
   let controlArgv = null;
   if (!operatorApproved && Object.values(profile.controls).some(hasControlArgvMapping)) {
     if (!request.invocation) throw new Error('Worker control qualification requires representative argv invocation');
-    controlArgv = instance.buildWorkerArgs(structuredClone(request.invocation), profile, request.permissions);
+    controlArgv = instance.buildWorkerArgs({ ...structuredClone(request.invocation), cliVersion }, profile, request.permissions);
     assertWorkerControlArgv(profile, controlArgv);
   }
   const environment = request.environment ?? {};
@@ -329,9 +332,9 @@ export async function inspectWorkerInstallation(instance, request) {
   const metadata = structuredClone(adapter);
   for (const entry of Object.values(metadata.invocationProfiles ?? {})) delete entry.installationQualification;
   return { binary, cwd: canonicalCwd, inputRoots, outputRoots, scopeDigest: qualificationDigest({ metadata, profileId, cliVersion, platform, binary, modules, runtimeFiles,
-    permissionRequirements, controlArgv, fixtureDigest: await workerNegativeFixtureDigest(),
+    permissionRequirements, controlArgv, ...(request.codexSandbox ? { codexSandbox: normalizeCodexSandboxSettings(request.codexSandbox) } : {}), fixtureDigest: await workerNegativeFixtureDigest(),
     requiredControls: [...requiredControls].sort(), effectiveConfigDigest, accountScope, boundary, cwd: canonicalCwd,
-    workerWritableRoots: canonicalWritableRoots, inputRoots, outputRoots, environmentDigest: qualificationDigest(Object.fromEntries(Object.entries(environment).filter(([name]) => name !== 'PATH'))), endpoints, mcp: request.mcp ?? null,
+    workerWritableRoots: canonicalWritableRoots, inputRoots, outputRoots, environmentDigest: qualificationDigest(workerEnvironmentScope(environment)), endpoints, mcp: request.mcp ?? null,
     mcpServerDigest: request.mcpServerDigest ?? null }) };
 }
 
@@ -373,7 +376,7 @@ export function compileWorkerVersionPattern(pattern) {
   return new RegExp(pattern, 'u');
 }
 
-export function normalizeWorkerVersionBanner(banner, pattern) {
+export function normalizeWorkerVersionBanner(banner, pattern, provider) {
   if (typeof banner !== 'string' || Buffer.byteLength(banner) > 4096) throw new Error('Worker version banner exceeds bound');
   if (pattern === undefined) return banner;
   const match = compileWorkerVersionPattern(pattern).exec(banner);
@@ -383,7 +386,8 @@ export function normalizeWorkerVersionBanner(banner, pattern) {
   // prerelease and build identifiers remain byte-for-byte unchanged.
   const version = match[1].replace(/^([0-9]+)\.([0-9]+)\.([0-9]+)/,
     (_, major, minor, patch) => [major, minor, patch].map(n => String(Number(n))).join('.'));
-  if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:-|\+|$)/.test(version) || !valid(version)) throw new Error('Worker version capture is not semver');
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:-|\+|$)/.test(version)
+    || !(provider === 'cursor' ? workerComparableVersion(version, provider) : valid(version))) throw new Error('Worker version capture is not semver');
   return version;
 }
 
@@ -415,15 +419,15 @@ export const workerVersionProbeDefaults = Object.freeze({ timeoutMs: 10_000, max
 // Shared semver range check for an installed CLI version. Returns the first
 // unsupported range (or the invalid range declaration), else null. Read-only
 // surfaces reuse this instead of re-deriving the inspector's range logic.
-export function workerVersionRangeMismatch(version, ranges) {
+export function workerVersionRangeMismatch(version, ranges, provider) {
   for (const range of ranges) {
     if (typeof range !== 'string' || !validRange(range)) return `Unsupported version range '${range}'`;
-    if (!satisfies(version, range)) return range;
+    if (!satisfies(workerComparableVersion(version, provider), range)) return range;
   }
   return null;
 }
 
-export function boundedVersionProbe(executable, argv, environment, cwd, timeoutMs, maxBytes, versionPattern) {
+export function boundedVersionProbe(executable, argv, environment, cwd, timeoutMs, maxBytes, versionPattern, provider) {
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10_000
     || !Number.isInteger(maxBytes) || maxBytes < 1 || maxBytes > 5 * 1024 * 1024
     || !Array.isArray(argv) || argv.some(arg => typeof arg !== 'string' || arg.includes('\0'))) {
@@ -433,7 +437,7 @@ export function boundedVersionProbe(executable, argv, environment, cwd, timeoutM
   // process forked while the file was being written or a CLI mid-update. It
   // clears in milliseconds, so retry the spawn within the same overall bound.
   const deadline = Date.now() + timeoutMs;
-  const attempt = delayMs => runBoundedVersionProbe(executable, argv, environment, cwd, timeoutMs, maxBytes, versionPattern)
+  const attempt = delayMs => runBoundedVersionProbe(executable, argv, environment, cwd, timeoutMs, maxBytes, versionPattern, provider)
     .catch(error => {
       if (error?.code !== 'ETXTBSY' || Date.now() + delayMs >= deadline) throw error;
       return new Promise(resolveDelay => setTimeout(resolveDelay, delayMs)).then(() => attempt(Math.min(delayMs * 2, 200)));
@@ -441,7 +445,7 @@ export function boundedVersionProbe(executable, argv, environment, cwd, timeoutM
   return attempt(10);
 }
 
-function runBoundedVersionProbe(executable, argv, environment, cwd, timeoutMs, maxBytes, versionPattern) {
+function runBoundedVersionProbe(executable, argv, environment, cwd, timeoutMs, maxBytes, versionPattern, provider) {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, argv, { cwd, env: environment, stdio: 'pipe', detached: true, shell: false });
     let output = Buffer.alloc(0);
@@ -481,7 +485,7 @@ function runBoundedVersionProbe(executable, argv, environment, cwd, timeoutMs, m
       else {
         try {
           const rawBanner = new TextDecoder('utf-8', { fatal: true }).decode(output);
-          resolve({ rawBanner, version: normalizeWorkerVersionBanner(rawBanner.trim(), versionPattern) });
+          resolve({ rawBanner, version: normalizeWorkerVersionBanner(rawBanner.trim(), versionPattern, provider) });
         }
         catch (error) { reject(error); }
       }
@@ -754,7 +758,7 @@ async function qualificationSignatureFailure(record, trust) {
  * This is historical evidence, not current launch authority; loadRecordedWorkerInstallations
  * performs binary/version/scope checks when dispatch actually requests a binding.
  */
-export async function inspectRecordedWorkerQualifications({ cwd, policy, parallelism }) {
+export async function inspectRecordedWorkerQualifications({ cwd, policy, parallelism, includeInputs = false, diagnostics = [] }) {
   const filename = installationStorePath();
   await assertTrustedStore(filename, [cwd]);
   const { stored } = await readInstallationStore(filename);
@@ -767,7 +771,9 @@ export async function inspectRecordedWorkerQualifications({ cwd, policy, paralle
       const configured = parallelism?.clis?.[cli];
       if (!configured || configured.enabled === false || !/^[a-z][a-z0-9-]{0,62}$/.test(cli)
         || await realpath(installation.cwd) !== workspace
-        || qualificationDigest(policy) !== installation.effectiveConfigDigest
+        || (installation.localModelsDigest || configured.localModels) && installation.localModelsDigest !== qualificationDigest(configured.localModels ?? null)
+        || !codexSandboxSettingsMatch(installation.codexSandbox, configured)
+        || (installation.modelLimitsDigest || configured.modelLimits) && installation.modelLimitsDigest !== qualificationDigest(configured.modelLimits ?? null)
         || configured.adapter !== `providers:${adapter.provider}` && configured.adapter !== adapter.id
         || configured.accountScope !== binding.accountScope
         || binding.profile !== installation.profile || binding.cliVersion !== installation.cliVersion
@@ -775,8 +781,14 @@ export async function inspectRecordedWorkerQualifications({ cwd, policy, paralle
       const proof = adapter.invocationProfiles?.[binding.profile]?.installationQualification;
       if (!proof || ['scopeDigest', 'fixtureDigest', 'verifiedAt', 'evidenceRef'].some(key => proof[key] !== installation.evidence?.[key])) continue;
       if (await qualificationSignatureFailure(record, () => qualificationTrust(cwd))) continue;
+      if (qualificationDigest(policy) !== installation.effectiveConfigDigest) {
+        const { workerQualificationPolicyDiagnostic } = await import('./worker-qualification-policy.js');
+        diagnostics.push(workerQualificationPolicyDiagnostic([{ registration: 0, reason: 'effective-config-digest' }], [record], policy));
+        continue;
+      }
       await assertWorkerInstallationEvidence({ ...installation, adapter, now: Date.now(), policy }, proof.scopeDigest);
-      results.push({ cli, provider: adapter.provider });
+      results.push({ cli, provider: adapter.provider, ...(includeInputs
+        ? { binding: structuredClone(binding), adapter: structuredClone(adapter), observations: structuredClone(record.modelObservations) } : {}) });
     } catch { /* Malformed, expired or unbound evidence is not qualification. */ }
   }
   return results.filter(row => results.filter(other => row.cli === other.cli).length === 1);
@@ -812,11 +824,12 @@ export async function recordWorkerInstallation(instance, options) {
   installation.cwd = await realpath(installation.cwd);
   return withWorkerInstallationStore(installation.workerWritableRoots, async ({ stored }) => {
     const environmentNames = Object.keys(installation.environment ?? {});
+    const environmentBindings = workerDesktopEnvironmentBindings(installation.environment ?? {});
     delete installation.environment;
     delete installation.adapter;
     delete installation.now;
     const record = { cli, ...(options.modelObservations ? { modelObservations: structuredClone(options.modelObservations) } : {}), binding: { ...structuredClone(binding), boundary: installation.boundary }, adapter,
-      installation: { ...installation, environmentNames, versionProbe: { rawBanner: result.rawVersionBanner, version: result.cliVersion } },
+      installation: { ...installation, environmentNames, environmentBindings, versionProbe: { rawBanner: result.rawVersionBanner, version: result.cliVersion } },
       ...(options.mcpSchemas ? { mcpSchemas: structuredClone(options.mcpSchemas) } : {}),
       ...(options.mcpProfile ? { mcpProfile: structuredClone(options.mcpProfile) } : {}) };
     const signedAt = new Date().toISOString();
@@ -835,16 +848,24 @@ export async function recordWorkerInstallation(instance, options) {
 
 /** Read recorded host authority, validate installation bytes and the current CLI
  * version, then load the same approved factory used by Ralph. */
-export async function loadRecordedWorkerInstallations({ registry, cwd, policy, parallelism, storePath, storeDigest, precheckPolicy }) {
-  const { WorkerPolicyError, parseProviderModelCapabilities } = await import('./provider-policy.js');
+export async function loadRecordedWorkerInstallations({ registry, cwd, policy, parallelism, cli: requestedCli, storePath, storeDigest, precheckPolicy }) {
+  const { WorkerPolicyError, WorkerQualificationPolicyError, parseProviderModelCapabilities } = await import('./provider-policy.js');
+  // Compiled TS modules load lazily so the managed launcher's ESM-only import chain stays minimal (#3851).
+  const { workerQualificationPolicyDiagnostic } = await import('./worker-qualification-policy.js');
+  const { workerQualificationEnvironmentError } = await import('./worker-qualification-environment.js');
   const { qualificationDigest } = await import('./qualification-digest.mjs');
-  // Only fixed stage codes and bounded record indexes may leave this boundary.
+  // Only fixed stages, bounded indexes, signed policy summaries and environment names leave this boundary.
   // Underlying errors can contain probe output, environment values or paths.
   const rejections = [];
-  const fail = () => new WorkerPolicyError('OG_ADAPTER_UNQUALIFIED',
+  const fail = () => {
+    const environmentMismatch = workerQualificationEnvironmentError(rejections, stored?.registrations);
+    if (environmentMismatch) return environmentMismatch;
+    const mismatch = workerQualificationPolicyDiagnostic(rejections, stored?.registrations, policy);
+    return mismatch ? new WorkerQualificationPolicyError(mismatch, rejections) : new WorkerPolicyError('OG_ADAPTER_UNQUALIFIED',
     `Trusted installation qualification is required (${[...new Set(rejections.map(row => row.reason))].join(', ')})${rejections.some(row => row.reason.startsWith('signature-'))
       ? `. ${rejections.some(row => row.reason === 'signature-trust-unavailable') ? keyRecoveryMessage : requalifyMessage}` : ''}`,
     { rejections });
+  };
   let reason = 'store-binding';
   let filename;
   let stored, digest;
@@ -884,6 +905,9 @@ export async function loadRecordedWorkerInstallations({ registry, cwd, policy, p
     if (prior === undefined || workspaces[prior] !== requestedWorkspace) selected.set(record?.cli, index);
   }
   for (const [registration, record] of stored.registrations.entries()) {
+    // Shared-store registrations outside this request cannot grant authority or block it.
+    if ((parallelism && !Object.keys(parallelism.clis ?? {}).includes(record?.cli))
+      || (requestedCli !== undefined && record?.cli !== requestedCli)) continue;
     reason = 'record-identity';
     try {
       const { cli, binding, adapter } = record;
@@ -902,10 +926,15 @@ export async function loadRecordedWorkerInstallations({ registry, cwd, policy, p
         if (typeof name !== 'string' || process.env[name] === undefined) throw fail();
         installation.environment[name] = process.env[name];
       }
+      reason = 'environment-value';
+      if (changedWorkerDesktopEnvironment(installation, process.env).length) throw fail();
       reason = 'binding-mismatch';
       if (binding.profile !== installation.profile || binding.cliVersion !== installation.cliVersion
         || binding.accountScope !== installation.accountScope
         || qualificationDigest(binding.boundary) !== qualificationDigest(installation.boundary)) throw fail();
+      if (parallelism && (installation.localModelsDigest || parallelism.clis?.[cli]?.localModels) && installation.localModelsDigest !== qualificationDigest(parallelism.clis?.[cli]?.localModels ?? null)) throw fail();
+      if (parallelism && !codexSandboxSettingsMatch(installation.codexSandbox, parallelism.clis?.[cli])) throw fail();
+      if (parallelism && (installation.modelLimitsDigest || parallelism.clis?.[cli]?.modelLimits) && installation.modelLimitsDigest !== qualificationDigest(parallelism.clis?.[cli]?.modelLimits ?? null)) throw fail();
       reason = 'effective-config-digest';
       if (qualificationDigest(policy) !== installation.effectiveConfigDigest) throw fail();
       reason = 'evidence';
@@ -919,7 +948,13 @@ export async function loadRecordedWorkerInstallations({ registry, cwd, policy, p
       await assertTrustedStore(filename, installation.workerWritableRoots);
       reason = 'adapter-metadata';
       const candidateRegistry = structuredClone(resolvedRegistry);
-      if (candidateRegistry.providers[adapter.id]) candidateRegistry.providers[adapter.id].workerAdapter = adapter;
+      // Match qualification's provider lookup without making a -direct ID canonical.
+      const provider = candidateRegistry.providers[adapter.provider];
+      const reference = parallelism?.clis?.[cli]?.adapter ?? `providers:${cli}`;
+      const providerId = isOperatorQualifiedWorkerAdapter(adapter)
+        && (provider?.workerAdapter ?? provider?.workerHealthAdapter)?.id === adapter.id
+        && reference === `providers:${adapter.provider}` ? adapter.provider : adapter.id;
+      if (candidateRegistry.providers[providerId]) candidateRegistry.providers[providerId].workerAdapter = adapter;
       else { candidateRegistry.workerAdapters ??= {}; candidateRegistry.workerAdapters[adapter.id] = adapter; }
       parseProviderModelCapabilities(candidateRegistry);
       // The loader validates package identity, bytes and static exports BEFORE import.
@@ -965,7 +1000,7 @@ export async function loadRecordedWorkerInstallations({ registry, cwd, policy, p
       const { version } = await boundedVersionProbe(scope.binary.realpath,
         adapter.invocation.versionArgv, workerVersionProbeEnvironment(), cwd,
         workerVersionProbeDefaults.timeoutMs, workerVersionProbeDefaults.maxBytes,
-        adapter.invocation.versionPattern);
+        adapter.invocation.versionPattern, adapter.provider);
       if (version !== binding.cliVersion) throw fail();
       reason = 'scope-digest';
       if ((await inspectWorkerInstallation(instance, installation)).scopeDigest !== scope.scopeDigest) throw fail();
@@ -989,7 +1024,7 @@ export async function loadRecordedWorkerInstallations({ registry, cwd, policy, p
         ...(typeof instance.buildWorkerStdinFrame === 'function'
           ? { buildWorkerStdinFrame: (brief, invocation) => instance.buildWorkerStdinFrame(brief, invocation) } : {}),
         buildInvocation: async input => profile.transport === 'shell'
-          ? buildInstalledWorkerTransport(instance, input, profile, adapter.invocation, scope.binary.realpath, installation.environment)
+          ? buildInstalledWorkerTransport(instance, { ...input, cliVersion: binding.cliVersion, codexSandbox: installation.codexSandbox }, profile, adapter.invocation, scope.binary.realpath, installation.environment)
           : instance.buildInvocation(input),
         prepareWorkerInvocation: (invocation, qualification) => prepareInstalledWorkerInvocation(instance, invocation, qualification),
         ...(mcpRegistry ? { mcpRegistry, mcpProfile: record.mcpProfile } : {}),

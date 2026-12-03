@@ -182,10 +182,12 @@ See each command's own section below for its full headless argument details.
 - [Documentation Commands](#documentation-commands)
 - [SDLC Orchestration Commands](#sdlc-orchestration-commands)
 - [Index Commands](#index-commands)
+- [Decision Ask](#decision-ask)
 - [Effect Ledger Commands](#effect-ledger-commands)
 - [Configuration Commands](#configuration-commands)
 - [Agentic Tools (RLM)](#agentic-tools-rlm)
 - [Addon Commands](#addon-commands)
+- [Addon CLI namespaces](#addon-cli-namespaces-cli_commands)
 - [Storage Commands](#storage-commands)
 - [Ops Commands](#ops-commands)
 
@@ -911,7 +913,7 @@ reload are shown with `--verbose`.
 | OpenAI/Codex   | `codex`         | `.codex/agents/`, `~/.codex/prompts/`, `.agents/skills/`, `.codex/rules/`                                             | —         |
 | OpenCode       | `opencode`      | `.opencode/agent/`, `.opencode/commands/`, `.opencode/skill/`, `.opencode/rule/`                                      | —         |
 | Grok Bot       | `grokbot`      | `AGENTS.md` bridge; optional configured user skills root                                                       | —         |
-| Grok Build (experimental) | `grok-build` | `WORKSPACE.md` via `AGENTS.md`, `.grok/agents/`, `.grok/skills/`, `$GROK_HOME/skills/`; [qualification](../providers/grok-build-qualification.md) | Trust-gated MCP/hooks |
+| Grok Build (experimental) | `grok-build` | `WORKSPACE.md` via `AGENTS.md`, `.grok/agents/`, `.grok/skills/`, `$GROK_HOME/skills/`; [qualification](../providers/grok-build-qualification.md) | Trust-gated MCP/hooks; Linux 1.0.77 captures, Windows/WSL deferred; distinct from Grok Bot and Grok web Build |
 | Hermes         | `hermes`       | `~/.hermes/skills/`, `AGENTS.md` (lean)                                                                        | —         |
 | OpenClaw       | `openclaw`      | `~/.openclaw/agents/`, `~/.openclaw/commands/`, `~/.openclaw/skills/`, `~/.openclaw/rules/`, `~/.openclaw/behaviors/` | ✓         |
 | OpenHuman      | `openhuman`     | `~/.openhuman/skills/`, `~/.openhuman/.aiwg/rules/`, optional `~/.openhuman/agents/aiwg_*.toml`, project `AGENTS.md`  | —         |
@@ -960,7 +962,7 @@ On first run after the commands-to-skills migration, `aiwg use` detects an exist
   bridge. AIWG prunes only its own legacy entries from `~/.codex/skills/`.
 - **OpenClaw** — User-scope is the only supported scope. Project-scope is rejected at the CLI layer.
 - **Hermes** — User-scope is the canonical mode; `~/.hermes/skills/` is the primary loader path.
-- **Copilot / Cursor / Factory / OpenCode / Warp / Windsurf** — Global-install semantics on these providers are pending field validation as part of the Workstream A audit (`.aiwg/studies/novice-user-adoption/working/hookup-matrix.md`).
+- **Copilot / Cursor / Factory / OpenCode / Warp / Devin Desktop** — Global-install semantics on these providers are pending field validation as part of the Workstream A audit (`.aiwg/studies/novice-user-adoption/working/hookup-matrix.md`).
 
 Status (ADR-NUA-001): **first-class supported flow**. Project-scope remains the recommended default. No deprecation of either mode is planned for the `2026.5.x` line. See `.aiwg/studies/novice-user-adoption/architecture/adr-global-install.md` for the full decision and `.aiwg/studies/novice-user-adoption/working/global-install-rough-edges.md` for the per-provider rough-edge inventory.
 
@@ -1390,7 +1392,7 @@ aiwg session --non-interactive                 # force the non-interactive decis
 2. **Health check** — runs `aiwg doctor`; auto-repairs fixable issues via `aiwg refresh`
 3. **Deployment check** — redeploys framework files to the provider if missing or stale
 4. **MCP inject** (when `mcp` subcommand or `--profile` used) — runs `aiwg mcp inject --provider <p>`
-5. **Launch** — spawns binary (claude, codex, opencode) or prints start instructions (IDE providers: cursor, windsurf, copilot, etc.)
+5. **Launch** — spawns binary (claude, codex, opencode) or prints start instructions (IDE providers: cursor, devin, copilot, etc.)
 
 **Auto-repair escalation:**
 
@@ -1600,18 +1602,56 @@ advanced cases, but the preferred user experience is the agent-led setup flow.
 
 Sensitive inputs and migration status: [Supplying sensitive values](sensitive-values.md#sensitive-input-inventory-3079-slice-1).
 
-Policy-plan and manage the project-local issue store. External issue-authoring
-skills use the same composition contract before their tracker-specific write.
+Policy-plan and manage issues with `issue` or its alias `issues`. Run
+`aiwg issues --help` or `aiwg issues list --help` for the command and flag reference.
+With a configured external tracker, `create`/`new`, `edit`, `comment`, and `close` use that
+tracker and its verified actor; `--provider local` selects local storage.
+`list` queries local storage only: initialize it with `aiwg issues init`, then use
+`aiwg issues list --provider local`. Query external trackers with their tracker tools.
 
 ```bash
 aiwg issue init [--prefix KEY] [--padding N]
-aiwg issue plan --title "..." [--body "..."|--body-file path] [--json]
-aiwg issue new --title "..." [--body-file path] [--authorize-policy DIGEST]
+aiwg issue plan --title "..." [--body "..."|--body-file path] [--template <kind|path>] [--json]
+aiwg issues create|new --title "..." [--body-file path] [--template <kind|path>] [--authorize-policy DIGEST]
+  [--label bug,docs --label triage] [--assignee alice,bob --assignee carol] [--milestone <title|id>]
+aiwg issues edit <number> [--milestone <title|id|none>]
+  [--add-label bug,docs --add-label triage] [--remove-label stale --remove-label duplicate]
+  [--title "..."] [--body-file path] [--authorize-policy DIGEST]
 aiwg issue list [--status open] [--label bug] [--json]
 aiwg issue show <KEY> [--comments last:10|all]
-aiwg issue comment <KEY> --body "..."
+aiwg issues comment <KEY|number> [--body "..."|--body-file path] [--authorize-policy DIGEST]
 aiwg issue close <KEY> [--reason "..."]
 ```
+
+`--label` and `--assignee` accept comma lists and repeated flags; values combine
+in order with duplicates removed. Other flags may only appear once. `plan` accepts
+the same labels, assignees, and milestone as create; include them when reviewing
+a digest for authorization. Milestones accept an exact open or closed title,
+a Gitea milestone id, or a GitHub milestone number. Unknown titles fail before creation.
+
+`plan`, `new`, and `create` accept `--template bug-report|feature-request|tester-report|imported-report|path`.
+An explicit template overrides inference; unknown names or unreadable paths fail clearly.
+Without it, feature type, a `feat(...)`, `feat:` or breaking `feat!:` title, or an `enhancement`
+label selects `feature-request`; other issues use `bug-report`. Missing required sections
+produce advisory warnings. Comments (including close reasons) skip issue-template checks
+and still pass through the composition policy.
+
+Create/new and comment evaluate the same composition policy used by `issue plan`
+before posting. Review a comment with `aiwg issue plan --title comment --body-file path`.
+When authorization is required, the command refuses without a write and names the
+digest to pass as `--authorize-policy DIGEST`. A wrong or stale digest also refuses.
+Policy authorization uses flags only, including in headless/no-TTY calls; it never
+prompts. Blocked plans remain blocked even with a matching digest. Comments require
+one accepted segment; review and rewrite split content before posting. Close reasons
+posted as tracker comments use this comment gate too.
+
+`edit` requires an external tracker and accepts issue or PR numbers. `--add-label`
+and `--remove-label` accept comma lists and repeats. All labels and milestone
+titles are resolved before any write. `--milestone none` clears the milestone.
+Title/body edits assess the resulting content with the create composition policy;
+flagged edits return the plan and digest for `--authorize-policy`. Edits that need
+multiple segments are refused. Label/milestone-only edits are metadata. Every write
+verifies `remotes.tracker_actor`, including its forbidden actors.
 
 `plan` emits `aiwg.issue-composition-plan.v1`. Safe drafts have disposition
 `single`; flagged drafts require digest-bound authorization; separable drafts
@@ -2115,7 +2155,7 @@ aiwg mcp inject --all [--dry-run]
 
 - `--provider <name>` - Target provider: `claude` (`claude-code`),
   `cursor`, `factory` (`factory-ai`), `codex` (`openai`), `opencode`,
-  `windsurf` (`devin`, `devin-desktop`), or `warp`
+  `devin` (`devin`, `devin-desktop`), or `warp`
 - `--all` - Inject into all providers that have been configured before
 - `--profile <name>` - Resolve server set from a named MCP profile (see `mcp profile`)
 - `--ephemeral` - Write a standalone temp config without modifying the
@@ -2736,7 +2776,7 @@ descriptions, versions, and sources live in `.claude-plugin/marketplace.json`.
 Local packages resolve from `./agentic/code/plugins/<name>`; `training` is the
 only externally sourced package.
 
-- Frameworks: `sdlc`, `marketing`, `forensics`, `security-engineering`,
+- Frameworks: `sdlc`, `marketing`, `forensics`, `security-engineering`, `cicd-complete` (alias `cicd`), `ux-complete` (alias `ux`),
   `research`, `media-curator`, `ops`, `knowledge-base`, and `validation-complete`.
 - Agent runtime: `agent-loop`, `agent-persistence`, `guided-implementation`,
   `context-curator`, `daemon`, `droid-bridge`, `prose-integration`, and `rlm`.
@@ -4471,10 +4511,11 @@ aiwg show skill research-query --body
 aiwg show agent aiwg-model-coding-worker --json | jq '.providerModels'
 ```
 
-AIWG deploys three provider-native subagent wrappers:
-`aiwg-model-reasoning-worker`, `aiwg-model-coding-worker`, and
-`aiwg-model-efficiency-worker`. Their provider output pins the current catalog
-model for that role. Give a wrapper any bounded assignment; it discovers and
+AIWG deploys model-worker wrappers: `aiwg-model-reasoning-worker`,
+`aiwg-model-coding-worker`, `aiwg-model-efficiency-worker`, plus read-only
+`aiwg-model-explorer` and `aiwg-model-verifier`. Their provider output pins
+catalog models where native controls support it; see
+[wrapper tier enforcement](../configuration/wrapper-tier-enforcement.md). Give a wrapper any bounded assignment; it discovers and
 loads the required AIWG agent, skill, rule, or workflow before executing it.
 Use the `providerModels` mapping rather than hard-coding model identifiers.
 
@@ -4503,6 +4544,16 @@ aiwg models refresh --json
 aiwg models refresh --drift --json
 aiwg models refresh --url https://catalog.example/model-catalog.v1.json --json
 ```
+
+`models refresh --json` returns a compact receipt with `source`, `fetchedAt`,
+`cachePath`, per-provider `modelCount` (and `errorKind` on failure), total
+`modelCount`, and `warnings`. Counts describe provider discovery rows, without
+duplicating the account-instance copies. Warning messages are capped at 512
+characters each. This replaces the complete catalog previously printed by
+refresh. Callers needing model rows should read `cachePath` or run
+`aiwg models sources --json`. With `--drift --json`, the `catalog` field contains
+the receipt and `drift` retains its provider/role comparison. Text output and
+`models sources --json` continue to return the complete catalog.
 
 `models sources` is offline: it reads a fresh user cache when present and
 otherwise returns the committed catalog. `models refresh` consults a public
@@ -4543,7 +4594,7 @@ and the
 
 ### Best-practice usage guidance
 
-Discovery is the operator surface that makes the **kernel + on-demand model** work across all 18 named provider integrations (Google Antigravity CLI, Claude Code, OpenAI Codex, GitHub Copilot, Cursor, DeepSeek Harness, Factory AI, Grok Bot, Grok Build, Muse Code, Hermes, OpenCode, OpenClaw, OpenHuman, Pi Coding Agent from pi.dev, Oh My Pi, Warp Terminal, and Devin Desktop). Each provider deploys a small kernel set on its supported skill surface; everything else is reached via `aiwg discover`.
+Discovery is the operator surface that makes the **kernel + on-demand model** work across all 19 named provider integrations (Google Antigravity CLI, Claude Code, OpenAI Codex, GitHub Copilot, Cursor, DeepSeek Harness, Factory AI, Flue (experimental), Grok Bot, Grok Build, Muse Code, Hermes, OpenCode, OpenClaw, OpenHuman, Pi Coding Agent from pi.dev, Oh My Pi, Warp Terminal, and Devin Desktop). Each provider deploys a small kernel set on its supported skill surface; everything else is reached via `aiwg discover`.
 
 **Lead with discovery, not with memory.** When a user describes a capability, query first:
 
@@ -5284,6 +5335,50 @@ version, the command reports `needs-rebuild` instead of silently falling back.
 
 ---
 
+## Decision Ask
+
+`aiwg decision ask` performs a bounded yes/no, choices or numeric-scale decision
+through the configured decision-offload checkpoint. It can use the configured
+external service and return a fallback for the calling model to handle.
+
+Confidence does not transfer across wording; do not use it as a calibrated
+probability of correctness. The default threshold stays at 0.8 as a routing
+policy. Validate unfamiliar wording and consequential answers independently;
+see the [wording-shift decision and recalibration plan](../decision/jev-confidence-wording-shift.md).
+
+```bash
+aiwg decision ask --question "Is this change ready?" --yes-no --json
+aiwg decision ask --question "Choose a route" --choices fast,review,defer --context-file context.txt --json
+aiwg decision ask --question "Rate clarity" --scale 1-5 --context-stdin --json < context.txt
+```
+
+Select exactly one answer mode: `--yes-no`, `--choices <comma-separated-values>`,
+or `--scale <low-high>`. Supply a nonempty `--question`. Context comes from at most
+one of `--context <text>`, `--context-file <path>` or `--context-stdin` (32 KiB cap).
+
+| Option | Meaning |
+|---|---|
+| `--threshold <0..1>` | Confidence/agreement threshold; default 0.8 |
+| `--timeout-ms <n>` | Bound service time for the request |
+| `--passes <n>` | Initial sampling count; default five |
+| `--escalation-passes <n>` | Escalation sampling count; defaults to twice the initial count |
+| `--provider <id>` | Explicit caller provider attribution |
+| `--session <id>` | Explicit session attribution |
+| `--caller <tag>` | Caller attribution; session/caller accept bounded identifiers |
+| `--record-text` | Opt in to question/context text retention |
+| `--json` | Return structured answer/fallback plus `ledgerRecorded` |
+
+Answered and fallback results both return exit zero. A fallback is not an answer;
+it tells the calling model to continue. Usage errors return two and are not
+recorded; other handler errors return one. Completed calls append to the decision
+ledger; text is omitted unless opted in. See [ledger retention](#decision-ledger-retention).
+
+Source: [`decisionAsk`](../../src/cli/handlers/decision.ts),
+[`ask.ts`](../../src/decision/ask.ts). The [CLI architecture](../architecture/cli/index.md)
+shows the optional-service boundary.
+
+---
+
 ## Decision Ledger Retention
 
 The existing `aiwg decision` family owns completed-call retention and offline
@@ -6019,6 +6114,107 @@ edit --print-path` always works headless, with or without a terminal.
 
 ---
 
+### Worker selection policy
+
+Start with [Agent orchestration](../guides/agent-orchestration.md) for prompts,
+keep-local exits, and the tier ladder. AIWG has no top-level `delegation` block.
+Policy is owned by `models.json` at `defaults.workerSelection`; direct worker
+CLIs/groups are owned by project `parallelism` configuration.
+
+```bash
+aiwg config --help
+aiwg models --help
+aiwg config get --project defaults.workerSelection --origins
+```
+
+`config get --project` reads the merged builtin → user → project model policy;
+`--origins` adds source pointers and input digests. `config set/reset --project`
+rejects model-owned `defaults` keys. The supported reviewed pair workflow takes
+JSON proposal inputs and applies a separately authorized proposal:
+
+```bash
+aiwg config set --project --parallelism parallelism.json --worker-selection worker-selection.json --propose proposal.json
+aiwg config set --project --apply proposal.json --authorize <digest>
+```
+
+`--target <directory>` selects the project. Apply also accepts
+`--standing-authorization <file>`; recovery uses `--recover --authorize <digest>`.
+These are configuration writes, not inspection commands. They preserve the
+existing reviewed proposal/apply mechanism.
+
+| `defaults.workerSelection` key | Values / behavior |
+|---|---|
+| `mode` | `default`, `advisory` (omitted prompt default), `off`; off preserves explicit delegation requests. |
+| `returnBudgetTokens` | Positive integer; condensed prompt-rubric budget. Wrapper briefs separately use `delegation.return_budget_tokens`. |
+| `strategy` | `cost-effective` ranks eligible observed cost classes ascending, `balanced` retains configured order, `quality` ranks descending; ties retain order. |
+| `maxAutoTier` | `economy`, `standard`, `premium`, `flagship` (`max-quality` compatibility alias); user restrictions can only be narrowed by project config. A ceiling grants neither premium authorization nor flagship election. |
+| `roleGuidance` / `taskClasses` | Role tier/effort/group constraints and task-to-role mapping; constrained project aliases keep base-role authority. |
+
+Omitted strategy/ceiling preserve legacy qualified-worker ordering without an
+extra ceiling. Generated guidance and native delegation have distinct fallback
+values; see [the guide](../guides/agent-orchestration.md#choose-the-cheapest-capable-worker).
+The [model input schema](../../schemas/models/model-config-compatibility.v1.schema.json)
+and [policy merge](../../src/models/worker-selection-policy.ts) own validation.
+
+Direct `models resolve` accepts these options (complete setup in
+[worker dispatch](../getting-started/worker-dispatch.md)):
+
+| Option | Meaning |
+|---|---|
+| `--role <role>` | `efficiency`, `coding`, `reasoning`, or a configured project alias. |
+| `--task <class>` | Configured task class; built-ins are inventory, implementation, architecture, review. |
+| `--group <group>` | Configured group allowed by the role's guidance. |
+| `--brief`, `--workdir`, `--final-output` | Absolute paths to brief, worker tree, and final result. |
+| `--transport shell\|mcp` | Must match the group's execution transport; default shell. |
+| `--format json\|shell`, `--json` | JSON plan (default) or rendered POSIX command; `--json` selects JSON. |
+| `--max-attempts`, `--timeout-ms`, `--max-output-tokens`, `--max-usd` | Tighten resolved attempt, wall-clock, task-token, and cost limits; larger values fail. |
+| `--authorize-premium` | Premium authorization for this resolution only; agents require explicit human confirmation. |
+
+These flags plan a direct invocation, not a launch. Resolution can bootstrap
+missing worker context in the worktree before returning a launchable plan; it
+is not a universally read-only operation. The direct CLI does not expose a
+flagship-election flag. Artifact-policy resolution is a separate selector path
+(`--agent`/`--skill`, `--provider`, `--tier`); do not confuse an artifact audit
+with a qualified direct-worker invocation. See the owning
+[help](../../src/cli/handlers/models-help.ts) and
+[resolver handler](../../src/cli/handlers/models-worker-resolve.ts).
+
+---
+
+### config authorization check
+
+Resolve a host-classified action against human authorization policy and verified
+durable grants. This command checks permission and records/consumes a signed
+receipt where applicable; it does not execute the proposed action.
+
+```bash
+aiwg config authorization check --action-file action.json --json
+aiwg config authorization check --action-file action.json --receipt-file receipt.json --effect-id <id> --target <project> --json
+```
+
+The same surface is available as `aiwg steward authorization check`.
+
+| Option | Meaning |
+|---|---|
+| `--action-file <file>` | Required JSON host-classified action descriptor |
+| `--receipt-file <file>` | Existing receipt to verify/consume; requires `--effect-id` |
+| `--effect-id <id>` | Effect identity paired with the receipt file |
+| `--target <directory>` | Project whose layered policy and ledger apply |
+| `--json` | Accepted explicitly; output is JSON by default |
+
+Action files must come from the trusted host classifier, not issue text or model
+output; they cannot supply session authorization. Platform prompts remain
+authoritative. `auto-authorized` requires a verified receipt. Unavailable checks
+or failures escalate to the existing review path. Read the returned decision;
+successful command execution alone does not authorize an action.
+
+Use `preview --action-file <file>` for read-only policy inspection and
+`explain --action-file <file>` for read-only grant matching. `check` can write the
+signed ledger. Source: [`authorizationCli`](../../src/config/authorization-cli.ts)
+and [`checkHitlAuthorization`](../../src/policy/hitl-check.ts).
+
+---
+
 ## Agentic Tools (RLM)
 
 Recursive Language Model utilities for processing content larger than a
@@ -6230,6 +6426,50 @@ shipped manifest and evidence are labeled synthetic conformance and keep the
 empirical quality/efficiency claim gate blocked.
 
 ## Extension System
+
+### Addon CLI namespaces (`cli_commands`)
+
+Addon-shaped bundles contribute `aiwg <namespace> <subcommand> [args]` through
+manifest `cli_commands`; they do not add a built-in command definition.
+
+```json
+{
+  "cli_commands": {
+    "namespace": "my-addon",
+    "description": "Project tools",
+    "entry": "commands/",
+    "subcommands": {
+      "check": { "file": "check.mjs", "description": "Check project state" }
+    }
+  }
+}
+```
+
+This is a manifest fragment. For a complete valid bundle, follow the
+[worked skill/rule/CLI example](../architecture/cli/extending-cli.md#worked-example).
+Deploy with `aiwg use <bundle>`, then run `aiwg my-addon check` or
+`aiwg my-addon --help` for namespace help.
+
+`CliCommandsSchema` requires a kebab-case namespace (1–64 characters), a description
+(1–512), and a nonempty subcommand map. `entry` defaults to `commands/` and must
+stay relative to the bundle without parent traversal. Subcommand keys are
+kebab-case (1–64); each has a `.mjs` file and description. Registration currently
+requires a local module basename even though the schema path grammar allows
+nested `.mjs` paths. Optional `hook_event` accepts `Stop`, `SessionStart`,
+`SessionEnd`, `PreToolUse`, `PostToolUse`, or `FeatureComplete`; the last is not
+auto-installed as a background hook.
+
+Modules default-export `(args, context)` and may return `{exitCode, message}`.
+They run **inside the CLI process with the user's permissions and no sandbox**;
+only install trusted bundles. Built-in IDs and aliases always win name clashes.
+Registration lives under the resolved artifact root in `cli-extensions.json`.
+In-project sources are project-root-relative; external absolute sources require
+redeployment after relocation. Doctor warns on missing directories. See
+[portability and trust](../architecture/cli/extending-cli.md#portable-cli-registration)
+and the [manifest reference](../project-local/manifest-reference.md).
+
+Source: [`CliCommandsSchema`](../../src/extensions/manifest.ts),
+[`registerCliCommands` / `tryExecuteCliExtension`](../../src/cli/cli-extension-loader.ts).
 
 ### Unified Extension Schema
 
@@ -6564,7 +6804,7 @@ aiwg ralph-resume
 - **Documentation**: [https://aiwg.io/docs](https://aiwg.io/docs)
 - **GitHub Issues**: [https://github.com/jmagly/aiwg/issues](https://github.com/jmagly/aiwg/issues)
 - **Discord**: [https://discord.gg/BuAusFMxdA](https://discord.gg/BuAusFMxdA)
-- **Telegram**: [https://t.me/+oJg9w2lE6A5lOGFh](https://t.me/+oJg9w2lE6A5lOGFh)
+- **Telegram**: [AIWG Telegram foyer](https://t.me/joinaiwg) (verify, then get an invite)
 
 ---
 

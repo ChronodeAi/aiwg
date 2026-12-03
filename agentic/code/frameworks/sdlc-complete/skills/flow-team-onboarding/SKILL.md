@@ -154,7 +154,7 @@ Based on your answers, I'll adjust:
    ```
    # Agent 1: HR Coordinator
    Task(
-       subagent_type="human-resources-coordinator",
+       subagent_type="project-manager",
        description="Prepare pre-boarding checklist and paperwork",
        prompt="""
        Create pre-boarding checklist for new team member:
@@ -194,7 +194,7 @@ Based on your answers, I'll adjust:
 
    # Agent 2: Operations Liaison
    Task(
-       subagent_type="operations-liaison",
+       subagent_type="devops-engineer",
        description="Request system access and equipment",
        prompt="""
        Process technical onboarding requirements:
@@ -314,7 +314,7 @@ Based on your answers, I'll adjust:
 
    # Agent 2: Technical Lead
    Task(
-       subagent_type="technical-lead",
+       subagent_type="architecture-designer",
        description="Identify starter tasks and progression",
        prompt="""
        Create starter task sequence for {role}:
@@ -357,7 +357,7 @@ Based on your answers, I'll adjust:
 
    # Agent 3: Team Lead
    Task(
-       subagent_type="team-lead",
+       subagent_type="project-manager",
        description="Define 30/60/90 day goals",
        prompt="""
        Set milestone goals for {name} in {role}:
@@ -453,7 +453,7 @@ Based on your answers, I'll adjust:
 1. **Select and Assign Buddy**:
    ```
    Task(
-       subagent_type="team-lead",
+       subagent_type="project-manager",
        description="Assign buddy for {name}",
        prompt="""
        Select appropriate buddy based on:
@@ -502,7 +502,7 @@ Based on your answers, I'll adjust:
 2. **Notify Buddy and Set Expectations**:
    ```
    Task(
-       subagent_type="human-resources-coordinator",
+       subagent_type="project-manager",
        description="Communicate buddy assignment",
        prompt="""
        Create buddy notification and prep materials:
@@ -578,7 +578,7 @@ Based on your answers, I'll adjust:
 2. **Ongoing Progress Monitoring** (weekly):
    ```
    Task(
-       subagent_type="team-lead",
+       subagent_type="project-manager",
        description="Weekly onboarding progress check",
        prompt="""
        Assess weekly progress for {name}:
@@ -940,12 +940,12 @@ This orchestration succeeds when:
 ## References
 
 **Templates** (via $AIWG_ROOT):
-- Team Roster: `templates/management/team-roster-template.md`
-- Onboarding Plan: `templates/management/onboarding-plan-template.md`
-- Buddy Assignment: `templates/management/buddy-assignment-card.md`
-- Training Schedule: `templates/knowledge/training-schedule-card.md`
+- Team Roster: team roster fields in this skill
+- Onboarding Plan: onboarding plan fields in this skill
+- Buddy Assignment: buddy assignment fields in this skill
+- Training Schedule: training schedule fields in this skill
 - Work Package: `templates/management/work-package-card.md`
-- Milestone Checklist: `templates/management/onboarding-milestone-checklist.md`
+- Milestone Checklist: milestone checklist in this skill
 
 **Related Flows**:
 - `flow-team-coordination` - Ongoing team management

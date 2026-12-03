@@ -1,3 +1,4 @@
+import { removeSkillCopy } from './skill-copy-prune.mjs';
 import { withModelWrapper } from './model-wrapper.mjs';
 import { postDeploy } from './codex-post-deploy.mjs';
 export { postDeploy };
@@ -286,6 +287,7 @@ export async function deployCommands(targetDir, srcRoot, opts) {
   if (opts.force) args.push('--force');
   if (opts.mode) args.push('--mode', opts.mode);
   if (opts.copyStandardSkills === true) args.push('--copy-all');
+  if (opts.copyMode === false) args.push('--index-mode');
   // A copy-all the deployer forced on the caller's behalf (project-local
   // bundles) still honors the startup listing cap (#2561).
   if (opts.listingBudget === true) args.push('--listing-budget');
@@ -315,6 +317,7 @@ export async function deploySkills(targetDir, srcRoot, opts) {
   console.log(`Deploying skills to ${crossAgentSkillsDir} (.agents/skills — codex-scanned path)...`);
 
   const args = ['--source', srcRoot, '--target', crossAgentSkillsDir];
+  if (opts.discoveryOnly) args.push('--preserve-copies');
   // Overflow past Codex's startup listing cap lands here instead of being
   // deployed over the cap (#2561); the index still reaches these skills.
   args.push('--standard-target', path.join(targetDir, ...paths.skills.split('/').filter(Boolean)));
@@ -322,6 +325,7 @@ export async function deploySkills(targetDir, srcRoot, opts) {
   if (opts.force) args.push('--force');
   if (opts.mode) args.push('--mode', opts.mode);
   if (opts.copyStandardSkills === true) args.push('--copy-all');
+  if (opts.copyMode === false) args.push('--index-mode');
   // A copy-all the deployer forced on the caller's behalf (project-local
   // bundles) still honors the startup listing cap (#2561).
   if (opts.listingBudget === true) args.push('--listing-budget');
@@ -342,6 +346,7 @@ export async function deploySkills(targetDir, srcRoot, opts) {
  * touched. The now-empty legacy dir is removed if AIWG owned everything in it.
  */
 export function pruneLegacyCodexSkills(opts = {}, legacyDir = path.join(os.homedir(), '.codex', 'skills')) {
+  if (opts.copyMode ?? opts.copyStandardSkills) return 0;
   let entries;
   try {
     entries = fs.readdirSync(legacyDir, { withFileTypes: true });
@@ -365,7 +370,7 @@ export function pruneLegacyCodexSkills(opts = {}, legacyDir = path.join(os.homed
     if (opts.dryRun) {
       console.log(`[dry-run] would prune legacy AIWG skill ${skillDir}`);
     } else {
-      fs.rmSync(skillDir, { recursive: true, force: true });
+      if (!removeSkillCopy(skillDir, opts)) continue;
     }
     pruned++;
   }

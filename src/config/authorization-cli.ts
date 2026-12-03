@@ -7,19 +7,69 @@ import { ensureAuthorization, loadHitlLayers } from '../policy/hitl-config.js';
 import { resolveHitlAuthorization } from '../policy/hitl.js';
 import { validateHitlPolicy } from '../policy/hitl-validation.js';
 import { checkHitlAuthorization } from '../policy/hitl-check.js';
+import { listAuthorizationGrants, showAuthorizationGrant, searchAuthorizationGrants, explainAuthorization, revokeAuthorizationGrant, type GrantStatus } from '../policy/authorization-operations.js';
+import { assertDecisionEffectBinding } from '../effects/decision-binding.js';
 import type { HitlPolicy } from '../policy/hitl-types.js';
 
 export const authorizationUsage = `aiwg config authorization (also aiwg steward authorization)
   inspect | validate [--target DIRECTORY]
   preview --action-file FILE [--target DIRECTORY]
-  check --action-file FILE [--receipt-file FILE --effect-id ID] [--target DIRECTORY]
+  check --action-file FILE [--effect-file FILE] [--receipt-file FILE --effect-id ID] [--target DIRECTORY]
   enable --policy-file FILE [--target DIRECTORY]
   revoke [--profile NAME] [--target DIRECTORY]
-  receipt --action-file FILE [--target DIRECTORY]
+  receipt --action-file FILE [--effect-file FILE] [--target DIRECTORY]
+  list [--active|--expired|--revoked] [--target DIRECTORY]
+  show <grantId> | search "<text>" [--target DIRECTORY]
+  explain --action-file FILE [--target DIRECTORY]
+  revoke <grantId> [--target DIRECTORY]
+  verify [--target DIRECTORY]
+All operations accept --json; operator lookup output is JSON by default.
+Search ranks up to 20 matches by token/field overlap, then grant/effect ID.
+Explain is read-only: no receipts, uses, or index repairs.
+Verify checks signed grant records and rebuilds/diffs their private descriptor index;
+integrity failures exit 6. Missing indexes are rebuilt from verified records.
 Preview is read-only. Receipt writes the decision to the existing signed effect ledger;
 it does not perform the proposed action. Check writes a verified receipt before returning
 auto-authorized; failures escalate. Action files must be host-classified descriptors,
-never issue/model output. Action files cannot supply session authorization. Platform prompts remain authoritative.`;
+never issue/model output. Check looks up verified durable grants before asking and
+reports the nearest grant's differing fields when scope does not match.
+Action files cannot supply session authorization. Platform prompts remain authoritative.
+
+Action-file schema (JSON object; unknown fields are rejected):
+  Required: category, repo, environment (identifier strings: 1-256 characters,
+    starting alphanumeric, followed by letters, digits, or _ . : / @ -).
+  resources: required non-empty array of canonical repo-relative file paths,
+    each 1-512 characters; no traversal, absolute paths, whitespace, or globs.
+    The host must resolve symlinks before describing the effects.
+  reversible: required boolean. impact: required "low", "medium", or "high".
+  actor: host identity string (identifier format); required for repo.edit.
+  inputDigest: SHA-256 of exact proposed tool input, formatted as sha256:
+    followed by 64 lowercase hex characters; required for repo.edit.
+  target: optional host-classified target string (1-256 characters, starting
+    alphanumeric; letters, digits, and _ . : / @ # = -); defaults to repo:<repo>.
+  verb: optional lowercase action string, with dot/hyphen-separated segments;
+    defaults to the final component of category.
+  Bounded policy categories: repo.read, repo.edit, docs.edit, test.run,
+    testnet.configure. Environments: local, development, test, testnet.
+  A valid descriptor alone grants no authority; high impact or irreversible
+    actions do not qualify for automatic authorization.
+
+Example action file:
+{
+  "category": "repo.edit",
+  "verb": "edit",
+  "repo": "example/project",
+  "environment": "local",
+  "target": "repo:example/project",
+  "resources": ["src/example.ts"],
+  "reversible": true,
+  "impact": "low",
+  "actor": "local-worker",
+  "inputDigest": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+}
+Replace the example inputDigest with the host-computed digest of the real tool input.
+Run: aiwg config authorization check --action-file action.json --target .`;
+
 const usageError = (message: string) => new AiwgError({ code: 'ERR_AUTHORIZATION_USAGE', message, exitCode: EXIT_CODES.USAGE });
 async function jsonFile(file: string): Promise<unknown> {
   try { return JSON.parse(await readFile(file, 'utf8')); }
@@ -28,15 +78,49 @@ async function jsonFile(file: string): Promise<unknown> {
 export async function authorizationCli(args: string[], cwd = process.cwd()): Promise<void> {
   if (!args.length || args.includes('--help') || args[0] === 'help') { console.log(authorizationUsage); return; }
   const [operation, ...rest] = args;
+  let operand: string | undefined;
+  if (['show', 'search', 'revoke'].includes(operation) && rest[0] && !rest[0].startsWith('--')) operand = rest.shift();
   const flags: Record<string, string> = {};
   const allowed = ['--target', ...(operation === 'enable' ? ['--policy-file'] : []),
-    ...(['preview', 'receipt', 'check'].includes(operation) ? ['--action-file'] : []),
+    ...(['preview', 'receipt', 'check', 'explain'].includes(operation) ? ['--action-file'] : []),
+    ...(['receipt', 'check'].includes(operation) ? ['--effect-file'] : []),
     ...(operation === 'check' ? ['--receipt-file', '--effect-id'] : []), ...(operation === 'revoke' ? ['--profile'] : [])];
-  for (let i = 0; i < rest.length; i += 2) {
+  for (let i = 0; i < rest.length; i++) {
+    if (['--json', ...(operation === 'list' ? ['--active', '--expired', '--revoked'] : [])].includes(rest[i])) {
+      if (flags[rest[i]]) throw usageError('Invalid authorization option');
+      flags[rest[i]] = 'true'; continue;
+    }
     if (!allowed.includes(rest[i]) || !rest[i + 1] || rest[i + 1].startsWith('--') || flags[rest[i]]) throw usageError('Invalid authorization option');
-    flags[rest[i]] = rest[i + 1];
+    flags[rest[i]] = rest[i + 1]; i++;
   }
   const target = resolve(getProjectDir({ cwd }, rest));
+  if (['list', 'show', 'search', 'explain'].includes(operation) || (operation === 'revoke' && operand)) {
+    let result: unknown;
+    if (operation === 'list') {
+      const selected = ['active', 'expired', 'revoked'].filter(s => flags[`--${s}`]);
+      if (selected.length > 1) throw usageError('Choose one grant status filter');
+      result = await listAuthorizationGrants(target, selected[0] as GrantStatus | undefined);
+    } else if (operation === 'explain') {
+      if (!flags['--action-file']) throw usageError('--action-file is required');
+      result = await explainAuthorization(target, await jsonFile(resolve(cwd, flags['--action-file'])));
+    } else {
+      if (!operand) throw usageError('A grant ID or search text is required');
+      if (operation === 'revoke' && flags['--profile']) throw usageError('Grant ID and --profile cannot be combined');
+      result = operation === 'show' ? await showAuthorizationGrant(target, operand)
+        : operation === 'search' ? await searchAuthorizationGrants(target, operand) : await revokeAuthorizationGrant(target, operand);
+    }
+    console.log(JSON.stringify(result, null, 2)); return;
+  }
+  if (operation === 'verify') {
+    const { effectSession } = await import('../effects/host.js');
+    const { openEffectLedger } = await import('../effects/ledger.js');
+    const { verifyAuthorizationGrants } = await import('../effects/authorization-store.js');
+    const session = await effectSession(target, 'custom');
+    const result = await verifyAuthorizationGrants(openEffectLedger({ projectDir: target, scope: session.scope, writer: 'cli' }));
+    console.log(JSON.stringify(result, null, 2));
+    if (!result.ok) throw new AiwgError({ code: 'ERR_AUTHORIZATION_INTEGRITY', message: 'Authorization ledger verification failed', exitCode: result.exitCode });
+    return;
+  }
   if (operation === 'inspect' || operation === 'validate') {
     const loaded = await loadHitlLayers(target);
     console.log(JSON.stringify(operation === 'inspect' ? loaded : { valid: true, layers: loaded.layers.length }, null, 2));
@@ -45,10 +129,13 @@ export async function authorizationCli(args: string[], cwd = process.cwd()): Pro
   if (operation === 'preview' || operation === 'receipt' || operation === 'check') {
     if (!flags['--action-file']) throw usageError('--action-file is required');
     const action = await jsonFile(resolve(cwd, flags['--action-file']));
+    const decisionEffect = flags['--effect-file'] ? await jsonFile(resolve(cwd, flags['--effect-file'])) : undefined;
+    if (decisionEffect !== undefined) assertDecisionEffectBinding(decisionEffect);
     if (operation === 'check') {
+      if (decisionEffect && flags['--receipt-file']) throw usageError('--effect-file cannot rebind an existing receipt');
       if (Boolean(flags['--receipt-file']) !== Boolean(flags['--effect-id'])) throw usageError('--receipt-file and --effect-id are required together');
       const receipt = flags['--receipt-file'] ? { file: resolve(cwd, flags['--receipt-file']), effectId: flags['--effect-id'] } : undefined;
-      console.log(JSON.stringify(await checkHitlAuthorization(target, action, { receipt }), null, 2));
+      console.log(JSON.stringify(await checkHitlAuthorization(target, action, { receipt, decisionEffect }), null, 2));
       return;
     }
     const loaded = await loadHitlLayers(target);
@@ -58,7 +145,7 @@ export async function authorizationCli(args: string[], cwd = process.cwd()): Pro
       const { effectSession, openLedger } = await import('../effects/host.js');
       const { recordHitlAuthorization } = await import('../policy/hitl-receipt.js');
       const session = await effectSession(loaded.projectDir, 'custom');
-      console.log(JSON.stringify(await recordHitlAuthorization(openLedger(session), action, context), null, 2));
+      console.log(JSON.stringify(await recordHitlAuthorization(openLedger(session), action, context, decisionEffect), null, 2));
     }
     return;
   }

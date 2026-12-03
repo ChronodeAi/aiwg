@@ -1,11 +1,9 @@
 # Gates capability phase 1 core
 
-Experimental, default-off reusable evaluation gates (epic #2824, issues #2826,
-#2827, #2828). The gates *evaluator* is default-off: no decision-runtime path
-evaluates gate packs, so existing behavior is unchanged. The decision runtime
-does reuse the moved statistics and digest helpers under `src/gates/stats/`
-(`quality.ts`, `release.ts` and `gate-evidence.ts` import them); those helpers
-are numerically identical to the pre-move implementations.
+Reusable evaluation gates (epic #2824). D29, D17, D23, qualification G0–G6,
+and live-runner reports use the shared evaluator. These gates grant no dispatch
+or promotion authority. Live studies still require their existing approval and
+environment opt-in; this migration does not enable a live run.
 
 ## What exists
 
@@ -25,6 +23,9 @@ are numerically identical to the pre-move implementations.
   (`d29-synthetic-v6/v7-absolute-gates`, HOLD ceiling) evaluated through
   `evaluateGates` with project floors, a holdout seal and sealed upstream
   integrity. See [the D29 study](d29-heldout-study.md).
+- D17 thresholds now use bindings (#2835), preserving each historical diagnostic
+  case and an independent never-PROMOTE ceiling. See the
+  [D17 parity and artifact disposition](d17-gate-binding-disposition.md).
 - `src/gates/providers/loader.ts` (#2831 rework, experimental default-off):
   addon/extension bundle providers declared in the bundle manifest
   (`gateProviders`, Zod in `src/extensions/manifest.ts`) run ONLY in a
@@ -144,8 +145,11 @@ HeldoutFrozen / first-access record, never a binding field (the binding's
 seal is an unkeyed integrity digest, not an authenticity proof: any caller
 can compute one, so `holdout` is a trusted caller input in the same trust
 class as `trustedBindingDigest`. Callers must build it from the held-out
-collector's verified HeldoutFrozen and access records; an entry point that
-accepts and verifies the HeldoutFrozen record itself is tracked in #2833. A
+collector's verified HeldoutFrozen and access records. The shipped
+`evaluateGatesFromHeldoutFrozen` / `sealGateHoldoutFromFrozen` entry points
+in `src/gates/heldout.ts` verify the frozen bundle, pinned analysis and signed
+first-access record before deriving those inputs; see
+[the HeldoutFrozen boundary](heldout-gate-boundary.md). A
 missing or unsealed record, a seal mismatch, a frozen-record digest mismatch,
 or a freeze at or after first access refuses evaluation. `firstAccessedAt`
 may be null only when the binding declares no held-out split (no
@@ -368,19 +372,50 @@ Live Jev calls, real held-out data, human reviewers and production rollout:
 addon/extension provider loading exists only as the experimental,
 default-off isolated runner with config-allowlist trust and records
 reproduction (#2831 rework; CLI re-runs from a records file are still
-pending) — and D29 is the only study migrated to bindings (#2833, offline
+pending) — D29, D23 and D17 use bindings (#2833/#2834/#2835, offline
 only). The discovery relevance fixture covers the
 shipped integrity-ceiling pack plus the `coverage-floor` conformance fixture
 pack (`test/conformance/gates-v1/fixtures/`); live discovery ranking against
 a full index is not asserted. No live criterion is met; the harness above is
 what those phases build on.
 
-there is no CLI (`aiwg gates`, #2830) and D29 is the only study migrated to
-bindings (#2833). Addon/extension provider loading (#2831) is implemented as an
-experimental default-off offline harness (code digests, mandatory review,
-sealed sections, timeouts); live provider qualification, real held-out
-provider data, human review sign-off beyond the fixture attestation and
-production rollout remain pending. Project floors in `aiwg.config` (#2832)
-are implemented as a trusted registry/evaluator input with the default
-integrity-ceiling floor; D29 resolves with those floors offline. No live
-criterion is met; the harness above is what those phases build on.
+## Qualification and live-runner compatibility (#2836, #2837)
+
+The decision-engine bundle contributes `release-qualification`, `release-record`,
+`tv12-live`, `egress-live`, and `dag-live` packs through its existing `gatePacks`
+manifest entry. G0 inventory, derived suite evidence, artifact verification and
+legacy diagnostics remain in the qualification metric adapter. Pack evidence
+and floor predicates decide G0–G6. Release records now carry their binding and
+GateReport as `decision-qualification-release/v3`, with a canonical digest.
+Existing v1 records still require the explicit legacy digest allowlist; v2
+records remain canonical-only. Neither old evidence nor old approvals is re-pinned.
+
+A binding can explicitly pin `integrityPolicy: qualification-release/v1` to
+replay the historical qualification-release integrity checks. Omitting this
+field uses the strict allowlist. `structural/v1` denotes the separate structural
+G0–G6 evaluation (or a live report awaiting human review): it permits no supplied
+upstream integrity and makes no integrity claim. The policy is covered by the
+trusted binding digest and report replay. Legacy adapters explicitly opt out of
+ambient project floors so that historical decisions cannot change silently.
+Compatibility policies are refused when project floors are applied. They do not
+change the default integrity policy for other consumers.
+
+Live runners keep their native preregistrations as digest-pinned references in
+GateBindings. Approved spend, reservation bounds, retries, stop fraction and
+failure tolerance use the common parameter namespace. They persist
+`gate-binding.json` before collection and `gate-report.json` beside the native
+summary. Native evidence bytes and verdict vocabulary stay intact; all live
+GateReports have a HOLD ceiling and human promotion records remain separate.
+The ledgers retain their different accounting rules: TV-12/egress never refund
+reservations; DAG settles reported usage and retains a full reservation for
+unknown usage. Every attempt, including retries, reserves before dispatch.
+
+Retained D11 release records and egress/DAG preregistrations are available for
+offline verification. This checkout has no retained TV-12 corpus or provider
+collection. Its existing legacy input path remains usable; synthetic unit
+fixtures test guards without asserting live qualification. The committed Phase 3
+golden vectors were captured from `f0e2101138ee7be9527de48dd45813e6a93a748b`:
+210 qualification projections, 270 release projections and seven budget traces
+cover support, integrity ceilings, missing evidence, caps, clocks, settlement
+and reservation-before-dispatch. These vectors do not stand in for missing
+provider evidence.

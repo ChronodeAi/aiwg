@@ -53,6 +53,22 @@ extension round trips; other consumers advertise no worker support in
 
 ## Disposition and consumer ownership
 
+### Cursor per-model limits amendment
+
+The existing CLI definition adds optional `modelLimits` with required positive
+safe-integer `contextTokens` and optional positive safe-integer `maxOutputTokens`
+per exact selector. Cursor discovery records operator provenance and lets these
+values override a standalone display-name `1M` limit; other sizes remain unknown.
+The parallelism fragment and manifest digest are amended together. Strict
+production-owner equality remains enforced; no schema family is added.
+
+### #3833 opt-in conductor execution guard amendment
+
+The worker-selection guard adds `denyConductorWorkerExecution` (boolean, default
+`false` when absent; no key is injected into built-in defaults or resolved policies).
+Its fragment and manifest digest are amended together; strict owner
+equality is preserved. Opt-in execution checks add no schema family.
+
 ### #3656 conductor input guard amendment
 
 The existing data-policy objects add `localOnlyPaths` (literal project-relative
@@ -197,14 +213,14 @@ The frozen `parallelism.fragment.json` `admission.hostResources` object is
 amended additively with `min_free_disk_gb` (`type: number, minimum: 0,
 default: 2`), the same shape as the existing numeric `hostResources` fields
 it sits alongside (`min_avail_mem_gb`, `max_load_ratio`, `max_mem_psi_avg10`,
-`max_mem_psi_avg60`, `max_workers`). No existing field, default or required
-list is touched. The fragment and manifest SHA-256 are amended together; the
+`max_mem_psi_avg60`, `max_workers`). No existing defaults or required lists change. The fragment and manifest SHA-256 are amended together; the
 exact-match test (`worker-contracts.test.ts`) continues to compare the frozen
 fragment and the production schema field-for-field with no relaxation. The
 production schema (`vscode-extension/schemas/aiwg.config.v1.json`
 `parallelism.admission.hostResources`) and the `DispatchHostThresholds`
-TypeScript interface (`src/config/aiwg-config.ts`) carry the identical field,
-so a configured free-disk floor validates through both the shipped JSON
+TypeScript interface (re-exported from `src/config/aiwg-config.ts`) agree.
+#3301 adds positive `max_snapshot_age_seconds` (default 300, MIN across layers),
+amending fragment/digest together with exact equality intact. The free-disk floor validates through the shipped JSON
 schema and `resolveDispatchHostThresholds`/`resolveDispatchThresholds`
 (`tools/scripts/resource-preflight.mjs`), which share one conservative
 default set (`DEFAULT_DISPATCH_HOST_THRESHOLDS` /
@@ -856,3 +872,37 @@ legacy vectors remain unchanged. Result assembly uses the existing required
 review policy and shared observed-lineage diagnostics, binds final review to
 the conductor's current head, and derives rounds-to-clean. These fixtures do
 not qualify live providers or introduce a managed evidence framework.
+
+#3121 adds Flue to provider-coverage.json as an OUT app target only, with no
+worker adapter or invocation profile (#3120 D6). Existing frozen schema
+fragments and their manifest digests are unchanged.
+
+#4193 amends the CLI declaration with optional `localModels` and the observation
+fragment with endpoint, checkpoint and typed unavailable reasons. Manifest digests
+are updated; strict exact-match validation remains unchanged. Local processing
+is an operator-declared self-hosted path, not backend attestation.
+
+#4347 renames the OUT Desktop coverage row to canonical `devin`. Deprecated
+`windsurf` selectors still resolve to that row; scope and qualification are
+unchanged. No frozen schema fragment or manifest digest changes.
+
+#2642 foundation disposition (2026-11-24): the existing models.json
+workerSelection fragment additively accepts strategy and maxAutoTier. Omission
+preserves legacy ordering and adds no ceiling; max-quality aliases flagship.
+Round 4 removes implicit defaults to preserve premium authorization diagnostics.
+The manifest digest is refreshed; exact-match tests remain unchanged. The
+schema brief, compatibility notes, and projection checks are documented in
+`docs/models/worker-selection.md`. This does not add a delegation root or change
+Mission protocol definitions; rules/context/wrappers/measurement are deferred.
+
+#2644–#2646 follow-up: workerSelection additively accepts optional `mode` and
+`returnBudgetTokens` for prompt policy and condensed returns. Omission remains
+advisory / 2000 tokens; strategy and ceiling omission retain #4407 resolver
+compatibility. Fragment and manifest digest are amended together; exact-match
+checks are unchanged. No new config root or Mission definition is introduced.
+
+#4620 disposition: the optional Codex `extraWritableRoots` and `nixDaemonSocket`
+fields extend the existing CLI definition. The parallelism fragment and manifest
+digest are amended together; strict owner equality remains enforced. Offline
+fixtures cover validation, rendering, approval drift and flake-only probing; real
+project test equivalence remains a conductor verification obligation.

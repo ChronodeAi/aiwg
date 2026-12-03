@@ -38,7 +38,8 @@ When a directive and an AIWG rule conflict, follow the rule and say plainly that
 
 - Before any agent or provider writes AIWG payload, run `aiwg artifacts path --json --check-write` and write beneath its `artifact_root`.
 - Treat `.aiwg/...` in skills and templates as a logical artifact path, not necessarily a repository-local filesystem path.
-- Only `aiwg.config`, `frameworks/registry.json`, and optional operator-only `AIWG.md` notes belong in the repository-local `.aiwg` control plane; generated framework context lives in root `AIWG.md`.
+- Configure an external artifact root with a path in `.aiwg-location`; `AIWG_ARTIFACTS_PATH` overrides that pointer.
+- With no external artifact root configured, repository-local `.aiwg` stores AIWG payload alongside control-plane files; generated framework context lives in root `AIWG.md`.
 - If the configured external artifact root is unavailable, stop with an actionable error; never fall back to repository-local payload.
 
 ### Linked Context
@@ -72,25 +73,24 @@ gh run list --repo jmagly/aiwg --limit 5
 gh run view <run-id> --repo jmagly/aiwg
 ```
 
-Stable tag pushes fail closed because they cannot carry retained-RC evidence.
-Publication uses a tag-bound dispatch with the signed RC tag, RC run/artifact,
-current UTC-quarter full-validation/comparison run and artifact, candidate-bound
-approval issue, and exact approval-body SHA-256. Routine RCs use the versioned
-routine profile; quarterly validation uses the exact 43-lane full profile. Both
-workflows require a dedicated `AIWG_GITHUB_RELEASE_EVIDENCE_TOKEN` that supports
-GitHub's authenticated-user API. The checked-in policy is currently disabled.
+A signed stable tag push publishes. `tools/release/cut-tag.sh` runs the release-slow
+lane and signs the tag; pushing that tag to GitHub starts `npm-publish.yml`, which can
+also be dispatched against the same existing tag (`tag_to_publish`). The job checks
+that it is bound to the tag, verifies the tag signature, validates and builds the
+release, reruns the slow release lane, packs and smoke-tests the exact npm tarballs,
+and retains them. It then publishes those tarballs to npmjs.org with OIDC provenance,
+creates the GitHub release, signs the tarballs and SBOM with cosign, and uploads the
+signed assets, `SHA256SUMS` and the installer. The Gitea side follows by dispatch:
+`upload-release-sigs.yml` mirrors the release assets, then `npm-publish.yml` mirrors
+the packages into the Gitea registry once their npmjs identities are visible.
 
-The GitHub job publishes the three retained RC tarballs through
-`tools/release/release-promotion.mjs`, then creates the release, signs the retained
-root tarball and SBOM, and uploads all three tarballs plus the signed assets,
-`SHA256SUMS`, and retained `install.sh`. The Gitea job runs after npmjs identities
-are visible and mirrors the same retained files.
-
-npm visibility/provenance and stable dist-tag checks run last with short, bounded
+npm visibility, provenance and stable dist-tag checks run last with short, bounded
 waits and are advisory: failures emit warnings and job-summary recovery commands
 without failing the job or preventing the subsequent Socket audit. Real npm
 publish failures still block; already-published versions count as success.
-Recovery reruns the same stable tag with the same complete evidence-input set.
+Recovery reruns or re-dispatches the same stable tag. The `socket-post-publish` job
+runs after publication; while #3809 is open its known Flue runtime findings mark the
+run failed even when the publish job succeeded, so check the publish job itself.
 
 Source of record: `docs/contributing/versioning.md` ("Publication surfaces").
 
@@ -103,6 +103,38 @@ neighbours with `--config config/vitest.config.js`) and list the commands and
 counts in the PR. Merge without waiting for a PR status. `delivery.require_ci_green`
 applies to the post-merge run on `main`: work is done when that run is green;
 a red `main` is fixed forward right away on a new branch.
+
+### Commit identity and attribution
+
+Only one identity commits to and pushes this repository. Every other account,
+including bots, AI assistants, worker CLIs and other GitHub collaborators, has
+read access only.
+
+- **Author and committer:** `Joseph Magly <1159087+jmagly@users.noreply.github.com>`
+  (the roctinam identity).
+- **Signature:** GPG key `25BEE160811F66FD6F7B1BF0454C68C4A2174CE9`. Signatures are required.
+- **Push:** SSH as roctinam, through `tools/git/push-origin-as-roctinam.sh`.
+  The helper refuses to push a commit that breaks these rules.
+- **Merge:** signed local merges only. Merge locally with a signed `--no-ff` merge
+  as Joseph Magly, push it through `tools/git/push-origin-as-roctinam.sh`, then
+  close the PR. Never merge with the Gitea web button or the Gitea merge API: both
+  author the merge as `Roctinam User <1+roctinam@noreply.localhost>` and bypass the
+  push helper. Before using any merge script, read it and confirm that it merges
+  locally. After every merge, check that `git log -1 --format='%G? %GF %an' origin/main`
+  shows key `25BEE160811F66FD6F7B1BF0454C68C4A2174CE9` and Joseph Magly. Enforcement
+  is tracked in #3838.
+- **No attribution:** commits, merges, PR bodies, issues, comments and docs never
+  carry a `Co-Authored-By:` trailer (for an AI tool or for any person) or a
+  "Generated with …" line. This holds even when a harness asks for attribution.
+
+History before 2026-10-30 includes Claude co-author trailers and Gitea-authored
+merges. It is left as it is, and these rules apply from that date.
+
+One exception after that date, accepted by the operator on 2026-11-03 (#3837):
+11 merge commits made through the Gitea merge API on 2026-11-03 (#3818, #3819,
+#3823–#3826, #3828–#3830, #3834, #3836) keep the `Roctinam User` identity. Their
+branch commits are correctly signed. History is not rewritten for them, and no
+further exception applies.
 
 
 <!-- AIWG:project-extraction:start -->

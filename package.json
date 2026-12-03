@@ -1,6 +1,6 @@
 {
   "name": "aiwg",
-  "version": "2026.10.16",
+  "version": "2026.11.11",
   "description": "Reusable project context and specialist workflows for the AI tools you already use. AIWG places agents, skills, commands, and rules in provider-readable locations, with optional utilities for artifact memory, workflow orchestration, recovery, and discovery.",
   "type": "module",
   "bin": {
@@ -56,7 +56,9 @@
     "docs:audience:audit": "node tools/docs/audit-audiences.mjs",
     "docs:discoverability:audit": "node tools/docs/audit-discoverability.mjs",
     "docs:collect:dry": "node tools/manifest/collect-component-docs.mjs --dry-run",
+    "docs:collect:check": "node tools/manifest/collect-component-docs.mjs --check",
     "release:fortemi-index": "tsx tools/release/build-fortemi-core-indices.mjs",
+    "release:reproducibility": "node tools/release/reproducibility-replay.mjs",
     "audit:socket-release": "node tools/release/socket-post-publish-audit.mjs",
     "prepack": "npm run release:fortemi-index",
     "test:release-discovery": "vitest run --config config/vitest.discovery.config.js",
@@ -85,19 +87,21 @@
     "package-plugins": "node tools/plugin/package-plugins.mjs --all",
     "lint:plugin-copies": "node tools/plugin/package-plugins.mjs --all --check",
     "package-plugins:clean": "node tools/plugin/package-plugins.mjs --all --clean",
-    "package:cli": "node tools/release/build-cli-package.mjs",
+    "package:cli": "node tools/release/build-cli-package.mjs && node tools/release/build-flue-package.mjs",
+    "package:flue": "node tools/release/build-flue-package.mjs",
     "build": "node tools/scripts/resource-preflight.mjs --profile full && AIWG_BUILD_PREFLIGHT_DONE=1 npm run build:cli && npm --prefix apps/web ci && npm --prefix apps/web run build",
     "build:cli": "node tools/scripts/resource-preflight.mjs --profile cli && npm run check:versions && tsc && npm run build:copy-mjs",
     "build:copy-mjs": "node tools/scripts/copy-build-resources.mjs",
     "build:web": "node tools/scripts/resource-preflight.mjs --profile web && npm --prefix apps/web ci && npm --prefix apps/web run build",
     "test": "node tools/testing/run-default-lane.mjs",
     "test:deployment": "node tools/testing/run-default-lane.mjs --config config/vitest.deployment.config.js",
+    "test:flue-cloudflare-deployed": "node tools/testing/flue-cloudflare-deployed.mjs",
     "test:release-slow": "node tools/testing/run-default-lane.mjs --config config/vitest.release-slow.config.js",
     "test:durations": "node tools/testing/refresh-test-durations.mjs",
     "test:wasm": "node tools/testing/run-default-lane.mjs --config config/vitest.wasm.config.js",
     "test:release:routine-deployment": "npm run test:release-slow && vitest run --config config/vitest.config.js --maxWorkers=1 --fileParallelism=false test/integration/use-self-verification.test.ts",
     "lint:session-fixtures": "node tools/ci/session-fixture-sanitize.mjs",
-    "features:sqlite": "npm install --no-save --save-dev --package-lock=false --min-release-age=0 better-sqlite3@12.8.0",
+    "features:sqlite": "npm install --no-save --save-dev better-sqlite3@12.8.0",
     "test:sessions:sqlite": "npm run build:cli && node tools/ci/session-sqlite-gate.mjs",
     "test:sessions:feature-install": "node tools/ci/session-feature-install-smoke.mjs",
     "benchmark:sessions": "tsx tools/benchmarks/session-production.ts",
@@ -191,7 +195,7 @@
     "test:packaging": "vitest run --config config/vitest.packaging.config.js",
     "test:d29-slow": "vitest run --config config/vitest.d29-slow.config.js",
     "test:conformance:example": "node tools/testing/run-conformance-example.mjs",
-    "lint:test-registration": "node tools/testing/check-test-registration.mjs",
+    "lint:test-registration": "node tools/testing/check-test-registration.mjs --census",
     "lint:test-process-timeouts": "node tools/testing/check-sync-child-process-timeouts.mjs --enforce-product",
     "lint:test-process-timeouts:report": "node tools/testing/check-sync-child-process-timeouts.mjs",
     "lint:tmpdir-leaks": "node tools/testing/check-tmpdir-leaks.mjs",
@@ -212,6 +216,7 @@
     "dist/src/api/index.d.ts",
     "dist/src/artifacts/discovery-shadow.d.ts",
     "dist/src/artifacts/discovery-shadow-evaluator.d.ts",
+    "dist/src/artifacts/discovery-shadow-study.d.ts",
     "dist/src/decision/**/*.d.ts",
     "dist/src/storage/protected-files.d.ts",
     "dist/src/effects/**/*.d.ts",
@@ -233,6 +238,7 @@
     "dist/src/resources/index.d.ts",
     "dist/src/resources/web-release.d.ts",
     "dist/src/dataset/**/*.d.ts",
+    "dist/src/governance/**/*.d.ts",
     "tools/",
     "!tools/benchmarks/",
     "!tools/ci/",
@@ -250,11 +256,13 @@
     "!tools/providers/omp-conformance.mjs",
     "!tools/providers/omp-mcp-conformance.mjs",
     "!tools/testing/audit-conformance-inventory.mjs",
+    "!tools/testing/flue-cloudflare-deployed.mjs",
     "!tools/testing/run-conformance-example.mjs",
     "!tools/testing/verify-coverage-enforcement.mjs",
     "!tools/eval/",
     "!tools/qualification/",
     "!tools/**/*.md",
+    "tools/ralph-external/templates/*.md",
     "!tools/**/*.test.mjs",
     "!tools/**/*.example.mjs",
     "!tools/**/*.patch",
@@ -292,12 +300,20 @@
     "schemas/marketplace/",
     "vscode-extension/schemas/aiwg.config.v1.json",
     "agentic/",
+    "packages/flue/remote-specialist.js",
+    "packages/flue/remote-specialist.d.ts",
     "!agentic/**/*.test.ts",
     "!agentic/**/package-lock.json",
     "!agentic/**/package.json",
     "!agentic/**/tsconfig.json",
     "prebuilt/",
     "docs/",
+    "!docs/reports/**/*.json",
+    "!docs/**/*.png",
+    "!docs/**/*.jpg",
+    "!docs/**/*.jpeg",
+    "!docs/**/*.gif",
+    "!docs/**/*.webp",
     "!docs/.public/",
     "templates/",
     "man/",
@@ -328,6 +344,8 @@
     "factory-ai",
     "opencode",
     "codex",
+    "devin",
+    "devin-desktop",
     "windsurf",
     "mcp-server",
     "model-context-protocol",
@@ -478,7 +496,7 @@
   },
   "community": {
     "discord": "https://discord.gg/BuAusFMxdA",
-    "telegram": "https://t.me/+oJg9w2lE6A5lOGFh"
+    "telegram": "https://t.me/joinaiwg"
   },
   "publishConfig": {
     "access": "public"
@@ -498,7 +516,7 @@
     "chalk": "^4.1.2",
     "chokidar": "^4.0.3",
     "commander": "^12.1.0",
-    "glob": "^13.0.6",
+    "glob": "^14.0.2",
     "graceful-fs": "^4.2.11",
     "js-yaml": "^4.3.0",
     "listr2": "^8.2.5",
@@ -510,7 +528,7 @@
     "zod": "^4.6.6"
   },
   "optionalDependencies": {
-    "@hono/node-server": "2.1.5",
+    "@hono/node-server": "2.1.6",
     "@sigstore/bundle": "4.0.0",
     "@sigstore/protobuf-specs": "0.5.0",
     "@sigstore/verify": "3.1.1",
@@ -547,5 +565,10 @@
     "tsx": "^4.23.12",
     "typescript": "^5.9.3",
     "vitest": "^4.1.11"
+  },
+  "overrides": {
+    "@fortemi/core": {
+      "zod": "$zod"
+    }
   }
 }

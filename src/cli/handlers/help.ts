@@ -3,7 +3,7 @@
  *
  * Displays comprehensive CLI help information.
  *
- * @implements @.aiwg/architecture/decisions/ADR-001-unified-extension-system.md
+ * @implements @docs/architecture/cli/adr-001-unified-extension-registry.md
  * @source @src/cli/router.ts
  * @issue #33
  */
@@ -11,7 +11,7 @@
 import type { CommandHandler, HandlerContext, HandlerResult } from './types.js';
 import * as ui from '../ui.js';
 import { maybePrintCommunityFooter } from '../../community/footer.js';
-import { listProviderDefinitions } from '../../providers/provider-definitions.js';
+import { generateProviderHelp } from '../help-generator.js';
 import { getCommandIds } from '../../extensions/commands/definitions.js';
 
 /**
@@ -59,7 +59,7 @@ function displayHelp(): void {
   ui.blank();
 
   helpGroup('FRAMEWORK', [
-    ['use <framework>', 'Deploy framework (sdlc, marketing, media-curator, film-production, research, forensics, security-engineering, ops, validation, knowledge-base, all)'],
+    ['use <framework>', 'Deploy framework (sdlc, marketing, media-curator, film-production, research, forensics, security-engineering, cicd-complete (cicd), ux-complete (ux), ops, validation, knowledge-base, all)'],
     ['use cockpit', 'Install the opt-in @aiwg/cockpit package outside the base aiwg footprint'],
     ['list', 'List installed frameworks and addons'],
     ['remove <id>', 'Remove a framework or addon'],
@@ -130,10 +130,13 @@ function displayHelp(): void {
   ]);
 
   helpGroup('METRICS', [
+    ['cost-report --by-tier', 'Report local routing tokens, summaries, use and measured spend by tier'],
+    ['metrics-tokens --orchestrator-context', 'Report observed orchestrator peak context per session'],
     ['cost-report --fleet', 'Observe OpenRouter per-bot MTD spend and correlate local activity'],
   ]);
 
   helpGroup('EVIDENCE', [
+    ['checkpoint create|list|recover', 'Save workflow positions or session handoffs (create --handoff)'],
     ['evidence export --output <dir>', 'Package portable activity, report, source, eval, and provenance evidence'],
     ['evidence verify <bundle>', 'Verify every member hash and the bundle checkpoint'],
     ['effect record|lookup|reconcile', 'Record, look up or reconcile a side effect in the signed effect ledger'],
@@ -182,8 +185,7 @@ function displayHelp(): void {
 
   ui.rule();
   ui.blank();
-  const providers = listProviderDefinitions().filter(({ id }) => id !== 'generic');
-  console.log(`  ${ui.dimText('Providers:')} ${providers.length} — ${providers.map(({ id }) => id).join(', ')} (default: claude; aliases: agy → antigravity, devin → windsurf, oh-my-pi → omp)`);
+  console.log(`  ${generateProviderHelp()}`);
   ui.blank();
   console.log(`  ${ui.dimText('Examples:')}`);
   console.log(`    aiwg use sdlc                   ${ui.dimText('Install SDLC framework')}`);

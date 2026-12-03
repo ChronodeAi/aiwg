@@ -4,7 +4,7 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { BUILTIN_GRAPH_CONFIGS, INDEX_EXTRACTOR_VERSION, getGraphIndexDir } from './types.js';
 
-export const FRAMEWORK_RELATIONS_REVISION = 3;
+export const FRAMEWORK_RELATIONS_REVISION = 5;
 const REVISION = FRAMEWORK_RELATIONS_REVISION;
 const sha256 = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex');
 interface SourceReceipt {
@@ -31,9 +31,14 @@ export function frameworkSourceDigest(root: string, cache = true): string {
       if (child.name.startsWith('.') || child.isSymbolicLink()) continue;
       const file = path.join(dir, child.name);
       if (child.isDirectory()) walk(file, extensions);
-      else if (child.isFile() && extensions.some(ext => child.name.endsWith(ext))
-        // These development-only corpus files are excluded by package.files.
-        && !/^(package(?:-lock)?|tsconfig)\.json$/.test(child.name)) add(file);
+      else if (child.isFile() && extensions.some(ext => child.name.endsWith(ext))) {
+        const relative = path.relative(root, file).split(path.sep).join('/');
+        // Match package.files exclusions so packing does not invalidate the
+        // shipped index. Retain JSON inputs outside the raw report directory.
+        if (/^(package(?:-lock)?|tsconfig)\.json$/.test(child.name)
+          || (relative.startsWith('docs/reports/') && child.name.endsWith('.json'))) continue;
+        add(file);
+      }
     }
   };
   const add = (file: string, logicalPath?: string): void => {
@@ -55,7 +60,9 @@ export function frameworkSourceDigest(root: string, cache = true): string {
   if (activation) add(activation, activationKey);
   const sources = Object.keys(files).sort().map(file => [file, files[file].checksum]);
   const digest = `sha256:${sha256(JSON.stringify({ revision: REVISION, extractor: INDEX_EXTRACTOR_VERSION, config, sources }))}`;
-  if (cache) {
+  // A dry run (`--dry-run`, read-only reports) may read the receipt but never
+  // writes it: the receipt lives under the user's data directory.
+  if (cache && process.env.AIWG_CLI_DRY_RUN !== '1') {
     const text = JSON.stringify({ version: REVISION, files });
     if (text !== JSON.stringify(previous)) {
       fs.mkdirSync(path.dirname(receiptPath), { recursive: true });

@@ -16,6 +16,1035 @@ and this project uses [Calendar Versioning (CalVer)](https://calver.org/) with n
   deployment staging paths.
 - Reject staged OMP writes and cleanup through operator symlinks while
   preserving unrelated linked operator skills.
+- Discovery bounds partial single-word facet boosts by query coverage and matches whole words, so "design handoff for the checkout flow" ranks the UX studio above checkpoint artifacts in mixed and skill results; schema results no longer promote Checkpoint on "handoff" alone (#4598).
+
+## [2026.11.11] - 2026-11-29
+
+### Added
+
+- **New opt-in `ux-complete` framework for UI and UX work.** Run `aiwg use ux` (alias for `ux-complete`), then ask "redesign this settings screen" or "review this page's UX". The UX studio sizes the work as quick, standard or full and runs stages 0–7. It stops at three human gates (scope, direction and handoff), and silence never counts as approval.
+  - It runs on AIWG's own default skills on every provider. Intent and Anthropic's Design plugin can serve as optional providers, and their CC0 and Apache-2.0 methods are adapted into the defaults with attribution in the framework `NOTICE`. `frontend-design` is call-only.
+  - Live verification runs through the existing `browser-control` addon. It covers 375/768/1280 screenshots, keyboard paths, project-installed axe-core WCAG 2.2 AA scans, console errors and reduced motion. Missing evidence leaves the run incomplete.
+  - Stage templates and a deterministic handoff index refuse to mark a run complete while gaps or unanswered gates remain.
+  - With sdlc-complete installed, the dual-track flow, UX Lead, Product Designer and intake flows offer the UX studio. Each framework still works alone.
+
+  Guide: `docs/frameworks/ux-complete/user-guide.md` (#4530–#4537, #4576).
+- **Optional enterprise delivery constraints for `cicd-complete`.** A `ConstraintProfile` records capacity rules (spot-first, scale-to-zero), pipeline-shape rules (fast PR verdicts, qualify-then-promote) and red-main recovery rules (main-green gate, bisect-revert), each with its own enforcement level. `ci-assess`, `ci-pipeline-audit` and `ci-architect` apply or extend a profile, and the architect adopts constraints only after you approve them. Projects without a profile are unchanged (#4524–#4529).
+- **Decision-level authorization checks.** `aiwg effect` can now reconcile authorization receipts against the effect ledger in both directions. A granted action that never produced its effect is reported as pending or missing, and a denied action whose effect happened anyway is a violation, even when it was later compensated. Decisions without a denial record are reported as "not recorded" rather than assumed respected (#4582).
+- **Failure-mode labels for multi-agent runs.** A versioned vocabulary of MAST's 14 failure modes (NeurIPS 2025) ships in aiwg-utils. Mission ledger failures and worker retry evidence accept optional labels backed by evidence, and `self-debug` labels system-level failures only when it can cite evidence. Labels are advisory; the calibration guide explains how to measure a judge against human labels (#4581).
+- **Selective mission recovery.** Mission tasks can declare `dependsOn`. A failed task then blocks only its descendants: independent tasks finish, completed results are kept, and resume restarts exactly what was blocked. Missions without declarations produce byte-identical ledgers (#4558).
+- **Evaluation:** a per-criterion test of whether an evaluator can stand in for human panels (paired item and panel bootstrap with predeclared tolerance) (#4557), and review receipts that record a digest of the full evidence packet each reviewer saw. Panels with mismatched packets are excluded from agreement statistics (#4559).
+- `aiwg models quota clear` recovers a worker manually, scoped exactly and with a preview. A successful probe, qualification or captured launch now clears a stale quota-exhausted record by itself (#4556).
+
+### Changed
+
+- **Claude Code's built-in `/steward` gets AIWG's policy by default.** PR Steward guidance is now on unless `delivery.pr_steward_guidance` is `false`, and `steward-quickref` is renamed `aiwg-steward-quickref` (the old name remains an alias) (#4542).
+- Doctor's Claude skill-budget check now compares tokens with tokens. The default kernel deploy measures about 1,573 of Claude's default 2,000-token listing budget. Remediation names only bundles you installed, never `aiwg use all` (#4539).
+- Discovery credits repeated trigger evidence once, so requests like "prepare a design handoff for the checkout flow" rank the UX studio above Checkpoint (#4546).
+
+### Fixed
+
+- `aiwg issues` rejects unknown flags such as `--dry-run` with a usage error (exit 2) before writing anything to the tracker or local store. Previously the flag was ignored and the write happened (#4540).
+- `aiwg doctor` no longer truncates its report when output is piped and checks fail; it previously exited before queued output was written (#4570).
+- Every Devin `aiwg use` repeated 43 addon deployments that its root collector had already done; the redundant pass is gone (#4564).
+- Parallel line-memory writers no longer lose facts; stale lock owners are fenced by generation (#4493).
+- Packaged Claude plugins no longer contain `@$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/…` self-references that resolved nowhere (313 references) (#4573).
+- `ux-live-verify` keyboard evidence names controls by their labels, and each key flow starts from the document root (#4576).
+- `aiwg refresh` works after `aiwg use cicd-complete` (framework ids normalized) (#4523), and reports retained provider copies with a working remediation (#4538).
+- Docs images are excluded from the npm package (#4561); the package file budget is 9,700 (#4552).
+- CI: the Fortemi consumer pin moves to a revision whose test database builds (#4522); intermittent fleet-conductor and doctor-listing tests are deterministic (#4563, #4570).
+
+## [2026.11.10] - 2026-11-28
+
+### Added
+
+- **New opt-in `cicd-complete` framework for designing and maintaining CI/CD pipelines.** Run `aiwg use cicd-complete`, then ask "design a ci pipeline". It brings lifecycle content (phase guides, intake, templates, gate checklists), a vendor-neutral CI capability library with gate packs, five agents and twelve skills, and governed `CIPipeline` / `CIEnvironment` schemas that provider extensions can extend. First-wave provider extensions render pipelines for Gitea Actions and GitHub Actions. Guide: `docs/frameworks/cicd-complete/` (overview, quickstart, CI schema contracts) (#4421, #4441, #4442, #4458, #4486, #4449).
+- **Feature-flag planning in the SDLC framework (optional, vendor-neutral).** sdlc-complete already listed feature flags as checklist items. It now suggests flags only when the work warrants them: a new `feature-flag-fit` rule recommends, offers, or stays silent at intake, architecture, iteration planning and deployment strategy, and names cases where a flag is the wrong tool (secrets, static config, very small changes). Declines are recorded and not raised again. Ask "should this be behind a flag?" or "plan feature flags" to run the new `feature-flag-plan` skill. The existing feature-toggle card now carries the flag's kind, value type, owner, default value, rollout and rollback plan, test set (current state, upcoming state, default path), a removal task, and an optional review-by date. The intake form gains a Release & Rollout section, and the solution profile records `feature_flags.provider` and `policy` so provider addons and CI/CD pipelines can plug in. Implementer, architecture, test, release, ops-readiness and retrospective guidance cover flags end to end, with sources cited in the guide `docs/frameworks/sdlc-complete/feature-flags.md` (#4431, #4432, #4433, #4434, #4435, #4503).
+- **New opt-in `launchdarkly` addon.** Run `aiwg use launchdarkly`, then ask "set up LaunchDarkly":
+  - The `launchdarkly-concierge` guides you from account setup through connecting LaunchDarkly's hosted MCP server (or the local server for EU and federal accounts) to a first flag evaluated in your app.
+  - It checks which kind of key you have before use, and never repeats key values from tool output, a gap the live test account showed was real.
+  - For day-to-day work, ask in plain language ("create a LaunchDarkly flag", "roll out a LaunchDarkly flag to 10 percent", "set up a LaunchDarkly experiment", "clean up stale LaunchDarkly flags"). Skills cover SDK integration and testing, targeting and segments, progressive and guarded rollouts, migration flags, approvals, experiments, AgentControl, flag-debt audits, code references, Terraform and Relay Proxy.
+  - Every production change pauses for your approval with the exact change shown.
+  - Experiment and AgentControl skills warn first about LaunchDarkly behaviour seen in testing: experiments can't be deleted and pin their flag and metric; new agent configs serve in production.
+  - A read-only governance auditor reports on roles, ownership and flag debt.
+
+  Guide: `docs/addons/launchdarkly/user-guide.md` (#4436–#4440, #4495, #4510, #4511).
+- **LaunchDarkly implementations of the CI/CD flag checks.** The five vendor-neutral cicd-complete capabilities (`flag-check`, `flag-states-test`, `progressive-rollout`, `flag-coderefs-scan`, `flag-cleanup-handoff`) resolve to the launchdarkly addon when `feature_flags.provider` is `launchdarkly`:
+  - Guarded rollouts are capped at 50% per stage.
+  - Flags linked to an experiment are refused, and so are migration flags for guarded rollouts.
+  - Long guarded rollouts hand off to LaunchDarkly's own monitoring with a rollout reference.
+  - Cleanup reports flags that can only be archived (#4424, #4439, #4440, #4510).
+- **Opt-in PR Steward guidance for Claude Code.** Claude Code's built-in `/steward` reads `.claude/skills/steward/SKILL.md` as a project's PR instructions. With `delivery.pr_steward_guidance: true`, AIWG writes that file from the repository's delivery policy (committer and signing, force push, delivery mode, declared checks, protected paths). An operator's own file is never overwritten, and turning the option off removes only the managed file (#4403).
+- **Right-sized worker selection.** `defaults.workerSelection` gains an optional `strategy` (`cost-effective`, `balanced`, `quality`) and a named automatic-tier ceiling. A project can narrow a user ceiling but never silently widen it, and with neither set, resolution is unchanged (#4407). Delegate-by-default becomes the rule baseline with an always-emitted delegation rubric (#4469); mission, MC, flow, Ralph and team workers route through the same tier policy (#4468); legacy router defaults resolve through `workerSelection` (#4472).
+- **Issue commands:** repeatable `--label` and `--milestone` with verified issue edits (#4484), and `--template` for `aiwg issue plan|new` and `aiwg issues create` (#4517).
+- Session import reads Grok Build native file text, cancellation, resume and fork (#4409), and compressed Codex rollouts, with scoped Claude discovery (#4398).
+- Worker qualification checks structured-artifact acceptance against field evidence (#4404).
+- Discovery research: experimental offline graph retrieval (#4391) with an offline evaluation and budget (#4456); selective Jev routing now auto-disables on a breach, with a preregistered study contract (#4467).
+- Evaluation tooling: offline H1/H2 composition pilot (#4396), skill-metadata retention pilot and report (#4395, #4462), criterion-level rubric calibration on frozen pilot outputs (#4405), blinded judge-vote collection with CLI judges (#4415, #4444), and calibration authority with a frozen split and an insufficient-evidence verdict (#4455).
+
+### Changed
+
+- **Devin uses its native paths.** `aiwg use --provider devin` writes Devin Desktop's own `.devin/` locations; `windsurf` stays an alias, and older `.windsurf/` installs are migrated (#4448).
+- **Antigravity:** project MCP servers are written as a native plugin (`.agents/plugins/aiwg/plugin.json` and `mcp_config.json`) with the canonical `url` key, and an existing flat `.agents/mcp_config.json` is carried over and kept unchanged with a warning (#4507). Antigravity now gets the discovery-first startup and a native `PreInvocation` prompt hook in `.agents/hooks.json` (#4506). Its provider contract, reload policy, firewall rule paths and tool map match agy 1.5.17 (#4507).
+- **An explicit "no tools" request is respected.** When your turn explicitly says "without running any tools", "don't run anything" or "answer from what you already have", the skill-discovery rule, startup text and prompt hook let the agent answer from loaded context and say in one line that it skipped discovery. Asking whether a capability exists still requires discovery (#4519).
+- **Claude Code built-in names:** AIWG's steward skill deploys to Claude as `aiwg-steward-routing` (`steward` remains a discover/show alias), and the `steward` and `babysit` folders are reserved for Claude's PR Steward (#4384). `schedule` and `run` deploy as `aiwg-schedule` and `aiwg-run`, and a catalog check compares AIWG names with Claude Code's built-ins (#4445).
+- aiwg-dev devkit creation skills alias the canonical utilities (#4491), and `aiwg use dev` is no longer misrouted (#4414).
+- Jev decision offload keeps its 0.8 confidence threshold, with a documented caveat that confidence may not transfer to reworded questions (#4401, #4463).
+
+### Fixed
+
+- The issue policy no longer requires authorization for text that only describes env vars or names context files such as `AGENTS.md`; real requests to print secrets or read, paste or overwrite those files stay gated (#4513, #4518). `aiwg issues comment` and `create` now enforce the policy plan with `--authorize-policy`, like `aiwg issue new` (#4513), and stop warning about bug-report sections on feature requests and comments (#4517).
+- Doctor no longer flags every Antigravity skill for flagship inheritance (#4505), honors the flagship allowlist for model wrappers (#4452), and audits deployed delegation flagship inheritance (#4389).
+- Cursor workers can read the desktop login, and qualification fails clearly when they can't (#4446); incomplete Cursor qualification is reported accurately (#4388).
+- Worker routing skips an account that hit its usage limit (#4400), records Muse runtime evidence and explains unaccepted models (#4411), and explains refused delivery checks that embed their arguments (#4410). Ralph launches providers that have no tier catalog (#4490).
+- Environment drift after qualification is reported precisely, ignoring the D-Bus guid (#4466); model refresh JSON is bounded (#4399).
+- Grok Build native capabilities bind to captured contracts (#4406); Codex adopts settled legacy prompts (#4393); discovery shadow runs keep failure receipts and served models (#4392).
+- Packaging: raw report JSON stays out of the package and the corpus digest, and the index budget is raised (#4461, #4464, #4488). New docs pages are registered and `docs:collect --check` guards the composition pilot section (#4412, #4489).
+
+### Security
+
+- Dev-only vite moves to 8.3.8 for GHSA-p4f5-76q4-ffq7 (not in published tarballs) (#4379).
+
+### Testing and CI
+
+- Each test file gets its own HOME, so user-scope deploys stop contending for one lock (#4377); quarantine and doctor-fixture isolation (#4385, #4387).
+- The OMP conformance workflow builds the CLI before the native MCP gate, and its team runs have an explicit tier (#4470, #4485); the T-OG-13 pack includes the routing test (#4471).
+- Release-slow expectations cover native Devin paths and 27 kernel skills (#4504); corpus and discovery snapshots count cicd-complete and launchdarkly (#4457, #4497); Antigravity MCP and UAT coverage (#4508, #4509); Grok CI tree checks no longer spawn ripgrep (#4492).
+- Memory-update controls research notes (#4397, #4451).
+
+## [2026.11.9] - 2026-11-22
+
+### Changed
+
+- **`aiwg use` now indexes by default.** Deploying a framework or addon registers its skills, agents and commands for `aiwg discover` / `aiwg show` instead of copying them into provider folders. Use `aiwg use <bundle> --copy` (or `--copy-all`) when you want provider copies; existing copies are kept until you review `aiwg remove <bundle> --dry-run`. `aiwg new` accepts the same `--copy` / `--copy-all` flags. Bundled extension safety rules (net, sys, sec, it, dev, stream) are still delivered for index-only deployments, and provider trust/acceptance next steps stay the last line of `aiwg use` output (#4279, #4343, #4340).
+- **Windsurf is now presented as Devin.** User-facing names, help, docs and status say Devin / Devin Desktop and `devin` is the canonical provider id. `--provider windsurf` remains a deprecated alias that deploys the same files, pre-buyout Windsurf installs are still detected, and AIWG keeps writing the `.windsurf/` paths Devin Desktop 3.14 still imports (rules, skills, `~/.codeium/windsurf/mcp_config.json`) (#4347). Native `.devin/` output is planned (#4359).
+- Grok Build follows the index-only default: `--copy` / `--copy-all` compile AIWG agents into `.grok/agents`, model-worker wrappers carry no `model:` (Grok selects models with `-m`), and the direct worker profile is pinned to Grok Build 1.0.77 (#2577).
+- Writing-quality and voice-framework guidance shares tiered structural examples and fixes, campaign reuse rules and a substance requirement for articles and how-tos. It removes manufactured casualness and fragment advice, links the existing dated lexical catalogue with quarterly review, and states punctuation, passive-voice and authorship limits (#4141, #4137).
+
+### Added
+
+- Writing review can confirm semantic structural patterns (mirrored predicates without listed antonyms, colon reveals, three-fragment runs) through the existing decision engine. The rule-based scanners propose candidates; with decision ask enabled, one bounded yes/no judgment per candidate turns confident answers into findings labelled model-assisted with their confidence. With decision ask off, output is unchanged (#4137).
+- Grok Build qualification: Linux and simulated Windows PowerShell/WSL lifecycle tests (install, update, deploy, verify, refresh, uninstall), safe cross-platform home resolution, ACP contract tests replaying a live `grok agent stdio` capture, worktree ownership metadata, secret-gated live smoke tooling, and a credential-free Gitea workflow that enforces the stable-promotion contract and checks upstream drift weekly. Real Windows/WSL hosts and authenticated live qualification remain deferred (#2577, #2580).
+- The Grok Build session importer rejects symlink-escaping `GROK_HOME` roots and fails closed on unknown CLI output (#2578).
+- DeepSeek Harness workers can use an opt-in OpenRouter route through the bundled `dsh-llm-pi-ai` plugin; only the `OPENROUTER_API_KEY` variable name is allowlisted (#4313).
+- A Nix development shell (`flake.nix`) for running builds and tests (#4298).
+- Marketplace search covers public sources with an explicit refresh and a coverage report (#4308).
+
+### Fixed
+
+- `aiwg index query --fulltext` on the default Fortemi Core backend no longer skips files larger than 256 KiB; sync stores full source bodies and reports size omissions. Run `aiwg index sync` to pick up large files in existing indexes (#4352).
+- Cursor workers stay usable after cursor-agent self-updates: builds from 2026.11.13 onward are supported, newer-than-tested builds warn with the re-smoke command, older builds still block (#4306).
+- The Antigravity worker profile works with agy 1.5.10+: effort maps onto agy's effort-suffixed Gemini 4 model ids and stdin uses the structured message envelope (#4348).
+- The Factory worker profile recognizes droid 1.0.0's `completion` terminal event (#4362).
+- DeepSeek Harness worker patches always activate a matching permission preset (#4313).
+- On Windows, doctor's discovery self-probes and the refresh health check work when Node is installed under a path with spaces such as `C:\Program Files\nodejs` (GitHub #437).
+- `aiwg status` and its probe agree on deployment health, include a staleness check against the running version, stop counting `.aiwg-manifest.json` as an artifact, and list every configured provider including muse (#4316, #4317, #4318, #4319).
+- `aiwg refresh` restamps current managed agents and commands to the running version (#4320).
+- The duplicate prompt-hook warning fires only for a global loader that does not defer, and only for Claude (#4324, #4315).
+- Doctor counts only the Claude skills that are listed, and muse can clear its flagship-inheritance warning (#4314, #4325).
+- Discovery ranks a skill first when the request names it, including long, typo-filled requests and project-local skills (#4321, #4301).
+- The steward agent reads the active provider from `runtime-info`, and `aiwg issues --help` prints real help (#4322, #4323).
+- `aiwg new` is safe to probe, and config and workspace-context help is documented (#4278).
+- Doctor scopes blocking group diagnostics to the CLI passed with `--cli` (#4296); repository access reads itops workspace specs (#4303); release notes that name context files are treated as descriptive by the security scanner (#4299).
+
+### Security
+
+- hono and @hono/node-server bumped to clear Dependabot alerts; the unpatched picomatch ReDoS is accepted with an expiring baseline entry (#4294, #4292).
+
+### Testing and CI
+
+- Test isolation fixes so results do not depend on host load: workspace-command fixtures out of the source tree, Cursor probe records and `aiwg new` copy-flag temp files out of the temp root, and offload snapshot tests no longer race the intentional recording deadline (#4346, #4361, #4344, #4247).
+- New Gitea workflow `grok-build-qualification.yml` (free; no secrets or paid calls).
+
+## [2026.11.8] - 2026-11-17
+
+### Added
+
+- Cursor Agent is a qualified direct worker alongside Codex and Muse. Worker qualification runs `cursor-agent --list-models` through the bounded runner, approves only exact listed models (never `auto`), and `aiwg models refresh` caches the result. Context limits come from trusted sources only: a display name with a standalone `1M` token, or an operator-declared `parallelism.clis.<cli>.modelLimits` entry in the governed config schema, which overrides the name; with neither, resolution refuses and names the key to set. Cursor's bundled direct-shell renderer is trusted like Codex's under a strict exact-argv check (native sandbox, never-approval, exact model, absolute workspace). A live AIWG worker hand-off on CLI 2026.11.13 wrote its artifact and a strict workerClaims final at the declared path (#2903, #3005, PR #4254, PR #4255, PR #4256).
+
+- `aiwg use all --provider cursor` installs the prompt-discovery hook in `.cursor/hooks.json` under `beforeSubmitPrompt`, answering with `continue` and `additional_context` kept under 600 characters; operator hooks are preserved and `aiwg refresh` reports missing registrations and missing, stale or edited scripts. Headless `cursor-agent -p` (CLI 2026.11.13) does not run project hooks, so headless runs rely on the deployed rules, which still put discovery first (#4251, PR #4275).
+
+### Changed
+
+- Generated bootstrap guidance (the agents bridge, the workspace context header, the rules index and Codex/Muse rule hooks) tells harnesses to run `aiwg discover` as the first information-gathering call on every new directive, before the project and framework context, and states that this order does not change policy precedence. It also says never to open `.agents/skills/**` or `agentic/code/**` for AIWG lookup, including a discovered skill's mirror file or a template, and to use `aiwg show` and its drill-ins instead. In a live check from a fresh deploy, Codex, Muse and Antigravity each started with `aiwg discover` and loaded skills through `aiwg show` (#4234, #4235, PR #4273).
+
+- Cursor's catalog roles use the models the 2026.11.13 CLI lists (reasoning `claude-opus-5-thinking-high`, coding `gpt-5.3-codex-high`, efficiency `composer-2.5`), rendered as `--model <id>`; the bracketed effort form is no longer emitted (#2903, PR #4254, PR #4265, PR #4286).
+
+- On the outbound maintainer-comment surface, threat assessment treats a sentence that names a context or workflow file as descriptive unless it requests an action on that file, so ordinary bug reports about those files are no longer held for authorization. Inbound issue text is assessed as before (#4253, PR #4277).
+
+### Fixed
+
+- A global Claude deploy no longer injects the discovery context twice per prompt: the user-scope prompt-discovery loader steps aside when the current project registers its own, whichever was installed first, and `aiwg workspace-context doctor` reports `duplicate-prompt-hook` (#4257, PR #4267).
+
+- `aiwg refresh` rewrites existing AIWG-managed relative user hooks (Claude and Muse) left by installs before #4037 to anchored commands, with a backup. It refuses to touch an operator-edited script and reports that as a warning without aborting the refresh (#4258, PR #4267).
+
+- The workspace-context walk prunes nested `.aiwg/.index`, fixture and template trees, so multi-repo workspaces no longer exhaust its directory budget and hide findings; when it stops early it names the limit, the folder and the busiest subtree (#4259, PR #4266).
+
+- Duplicate-directive warnings ignore Markdown structure and canonical bridge lines and only compare sources that share a load scope, so independent sibling repositories no longer trigger them (#4263, PR #4266).
+
+- `aiwg doctor --probe-workers` reports worker groups missing from `models.json` role guidance (blocking) and declared CLIs no group uses, each with the exact edit, and `aiwg models resolve` names the key to add. A qualification invalidated by a config change is reported with the requalify command instead of being skipped silently, and `aiwg config set parallelism.*` prints that command when routing or qualification inputs change (#4261, #4262, PR #4268).
+
+- OpenClaw project deploys place the AIWG agents bridge and steward identity at the project root on first and repeat deploys, where `openclaw agent exec --cwd` looks for startup context; the default-workspace copies remain and a global deploy adds nothing directly to the home folder. A live OpenClaw 2026.11.4 run on an upgraded project loaded both and called `aiwg discover` first (#4264, PR #4270).
+
+- The Codex hook-trust note on a trusted project is shown once per digest of the hook registration and script, returns when either changes, and reports the installed Codex version instead of a fixed one, read by a `codex --version` probe that runs with a cleared environment; untrusted projects keep the warning on every run (#4260, PR #4271, PR #4290).
+
+- Writing scanners report conditional defect reveals, consequence/repair/moral fragment runs, moral endings that quote a scenario name, and short "it doesn't anymore" corrections across the Python scanner, validation and contextual diagnostics, with code, quoted text, lists and definitions protected. Corpus recall rises from 46/56 to 47/56 per surface with zero findings on negative files (#4138, PR #4288).
+
+- The 2026.11.7 announcement describes the template lookup accurately: existing templates are now findable through discovery (PR #4250).
+
+## [2026.11.7] - 2026-11-16
+
+### Added
+
+- Default output templates declare an `outputKind` and short aliases, so template-filtered discovery ranks the matching kind first, including queries ending in “template”; unfiltered discovery retains exact-name priority. Eight new templates cover commit messages, CI failure and flaky-test reports, agent handoffs, stakeholder status reports, security findings, code-review findings, experiment amendments and gate audit records. Producing skills name their templates, manifests list them, and coverage checks protect first-place defaults for common outputs including PR descriptions and worker briefs (#4134, PR #4232).
+
+- Qualified dataset service bindings let `aiwg dataset` select registered source adapters and execution backends through `--binding` using the versioned v1 contract. Registration checks backend identity, version, package digest, capability offers and qualification; selection requires exact negotiated capabilities, refuses missing preservation or graph/membership support before execution without local-record fallback, and binds checkpoint receipts to before/after checkpoints. Bindings use preloaded trusted instances and never import code from dataset input; the built-in route remains the default (#3816, PR #4223).
+
+- Annotated writing-quality corpus fixtures cover machine-sounding structural patterns and legitimate headers, front matter, code, inventories, alt text, list colons, corrections and precise passives. Regression checks reject new misses, false positives and obsolete known-gap entries, so the documented gap baseline can only shrink (#4142, PR #4224).
+
+- Cross-sentence writing checks detect moral or lesson endings, colon reveals, fragment runs, mirrored sentences, repeated phrases and sentences, and shared sentence skeletons across the Python scanner, validation and contextual diagnostics. Campaign review through `--cross` compares repetition across up to 200 documents with indexed comparisons; structural detectors skip ordinary lists, definitions, citations and code. Combined recall reaches 46/56 annotated patterns on the #4142 corpus fixtures, with remaining gaps documented; this measures fixture recall, not real-world precision. The added structural checks produce no findings on the 140 repository documents checked outside that corpus (#4140, #4138, PR #4245).
+
+- Release tag cuts require five package packing runs from clean HEAD snapshots, with separate HOME and npm caches, before signing keys are touched. Per-file SHA-256 comparisons require at least 95% identical files across all five runs for each of the four published packages and overall; reports also compare tarball digests and record runs, commit, tool versions and differing-file classifications under the release evidence directory. The tag route requires a clean tree before its slow lane; replay children use bounded timeouts (#3820, PR #4220, PR #4229).
+
+### Changed
+
+- `aiwg update` shares one immutable provider-input snapshot per corpus across redeploy passes, eliminating repeated corpus copies while retaining per-pass output/config staging and drift checks with byte-identical deployment output. Cleanup preserves the original deployment error; disposal failure after otherwise successful passes prints the framework summary, warns and exits 1, and snapshot/prepare events correlate status and resolved source (#4132, PR #4225).
+
+- Dry-run provider previews read live inputs without creating or pooling corpus snapshots, while still staging outputs to compute the exact plan and writing no deployment changes. Real deployments retain immutable snapshots and drift checks (#4237, PR #4244).
+
+- Conductor guidance names `aiwg doctor --resources` for local host checks and reserves SSH for work on another machine. It requires retries for recoverable refusals within `max_attempts`, typed stops only for real blockers, content checks for every done criterion, event records after actions and final-output files under `.handoff/`; conductors must never write launcher or worker records (#4206, #4207, PR #4209).
+
+- The CI Test job uses the repository-private `aiwg-ci` runner label to avoid the slower shared build01 runner and its timeouts (#4129, PR #4218).
+
+- Writing-quality work #4141/#4137 moves to 2026.11.8; remaining corpus gaps stay documented under #4138.
+
+### Fixed
+
+- Rendered shell worker handoffs carry the exact final-output path and strict workerClaims wrapper on stdin, prompt-file, brief-JSON and adapter-frame routes. A reserved contract-bearing prompt is staged beside the final output and its bytes are rechecked; closed-stdin prompt-file bindings verify the brief digest before reservation, and briefs stay off argv. Artifact-only profiles that require workspace materialization refuse raw shell rendering with a typed error naming the launcher and MCP `worker-invoke` alternatives (#4133, PR #4222).
+
+- Refusals for pre-created worker run directories tell the conductor to supply a nonexistent path so the launcher can create a private directory with mode 0700 (PR #4202).
+
+- Worker publication requests with missing or unknown keys report `PUBLICATION_INVALID` with a remedy for each key; malformed typed stops retain `TYPED_STOP_INVALID`, selected by the request discriminator (#4203, PR #4212).
+
+- Content-check guards reject known-empty grep/rg patterns, `python -m json.tool`, `jq .`/`jq empty`, Node syntax checks, bare existence probes and `wc` without a comparison. Real assertions remain accepted; the guard rejects known-empty forms without certifying content, and the conductor probe now checks delivered bytes (#4204, PR #4212).
+
+- Typed-stop publication refuses with `TYPED_STOP_LAUNCH_MISMATCH` after the MCP session has recorded any worker launch, and directs the conductor to retry the worker or publish a verified artifact (#4205, PR #4212).
+
+- Model configuration merges shipped defaults, user settings and project settings, preserving pinned Claude tiers when a project `models.json` sets only part of the configuration. Invalid null/array/scalar replacements for shipped objects warn with the key and source file; Windsurf uses the shared loader. Doctor hints derive from resolved tiers, hardcoded fallbacks derive from the shipped catalog, Ralph defaults derive the coding pin, and Factory defaults have drift coverage (#4186, #4187, PR #4219).
+
+- Invalid sibling project-local bundles produce warnings without preventing valid bundles from contributing quickrefs or refreshing discovery after deployment (#4191, PR #4211).
+
+- Bundle enum-validation errors show the received and allowed values through a shared safe formatter used by use, list, quickref and doctor; the manifest reference lists allowed platform values (#4192, PR #4211).
+
+- Writing scanners mask non-prose headers, front matter and code and avoid flagging annotated inventories and precise passives. Local contrast/antithesis, negate-then-assert, rather-than, labelled significance, lexical clusters, throat-clearing, engagement bait and rhetorical-triad detectors run on all three surfaces, limit grounding suppression to numbers or reasons within the comparison, and use length-independent scores. This stage raises recall from 0/56 to 30/56 annotated #4142 fixture patterns with no findings on corpus negatives, before the structural checks above (#4139, #4138, PR #4233).
+
+- Regenerated Codex SDLC plugin copies include current canonical skills and output-template references (#4232, PR #4236).
+
+- The installed `@aiwg/cli` package ships the dated writing-pattern catalogue required by diagnostics (#4233, PR #4236).
+
+- Dataset service-binding range validation uses a dependency-free, fail-closed checker instead of importing `semver`, preserving the public entry's AJV-only dependency contract (PR #4229).
+
+- Release artifact retention and same-tag recovery retry download HTTP 404s with bounded backoff of seven attempts over 60 seconds. Persistent 404s name the artifact and attempt count; other transport statuses, digest mismatches and extraction failures still fail immediately (#4201, PR #4215).
+
+- Published governance exports include their TypeScript declarations, fixing TS7016 for consumers; packaging coverage checks every exported `types` target against the package file allowlist (#4208, PR #4215).
+
+- Fortemi shard/session conformance pins the consumer to `e7d114a8`, with compatible pinned PostGIS and poppler-utils packages and updated runtime/session receipts. Legacy Docker builds use a private context with the required executable mode instead of unsupported `COPY --chmod`, reject unexpected COPY/ADD changes and keep the pinned checkout clean (#4200, PR #4210, PR #4213).
+
+- Fortemi session re-export comparisons report bounded canonical removed/added records, compare object-valued JSON canonically and list all failing files together. When the source shard has no embedding data, verification accepts only seeded default infrastructure: at most one default embedding config, at most one system `default` set linked to it and memberships for notes in the shard, with no embeddings; other differences still fail (#4217, #4200, PR #4230, PR #4238, PR #4243).
+
+- Scoped-recovery fake workers use the launch deadline as their ownership-readiness budget, preventing slow process-identity publication from causing premature exits and `FINAL_OUTPUT_INVALID`. Regression coverage delays publication on both launches, preserves failed-run directories and reports exit/process/final/stderr evidence (#4144, PR #4231).
+
+## [2026.11.6] - 2026-11-15
+
+### Added
+
+- CLI architecture with C4 views, five source-linked runtime sequences, an extensibility guide with a runnable bundle example and explicit in-process trust boundary, and provider/deployment and discovery internals. Retire the old architecture overview in favour of the current 2026.11.x map; document addon `cli_commands`, `decision ask` and `config authorization check` in the reference (#4177–#4180, #4184).
+
+- Direct workers can use declared self-hosted open-weight models through a CLI's OpenAI-compatible endpoint. `parallelism.clis.<cli>.localModels` supplies endpoint, model IDs and checkpoint labels, optional environment-based authentication and an explicit host allowlist. Discovery makes bounded, redirect-free `GET /models` requests, records typed unavailability and local-processing observations, and shares the catalog/cache with vendor sources. Existing signed `(cli, model, role)` qualification, resolution, local-only preflight and concurrency limits apply. Presence and locality declarations do not attest checkpoint bytes, backend routing, telemetry or retention; observation and qualification perform no inference (#4193).
+
+- Read-only cached plugin search through `aiwg marketplace search <query> --plugins` and a discoverable plugin-search skill that hands installation off to install-plugin. Results rank configured marketplace manifests and local caches using dated signals and warn about stale data; search does not fetch, install or change configuration. Codex search support remains deferred (#4084, PR #4109).
+
+- Project-local addons can declare `flows`; flow files are indexed for `aiwg discover --type flow`, and addon validation and `aiwg list --project-local` recognize the inventory using the existing flow schema (#4089, PR #4110).
+
+- Enforced conductor delivery through `aiwg ralph-external --run-conductor`: a systemd user unit protects deliverable paths, hides home and masks the service-manager bus. A localhost MCP `worker-verify-deliver` tool publishes only verifier-accepted, digest-rechecked bytes and records signed delivery receipts; delivery-status checks the current digest against its receipt. Hosts without enforced user-unit namespaces refuse the run instead of degrading isolation (#4131, PR #4135).
+
+- Zero-worker refusals can be delivered through `worker-verify-deliver` using a mutually exclusive `typed_stop` request with `denied` or `blocked` status, a code, blocking rule and `launch_count: 0`. The server publishes canonical JSON under the existing placement rules, signs a typed-stop receipt and reports it through delivery-status; typed stops and worker deliveries cannot replace one another at the same path. The CLI package includes the delivery helper (#4166, PR #4175).
+
+### Changed
+
+- Worker briefs carry every done criterion, and conductor verification checks derive from those criteria, including edge and rejection cases; the worker's own tests alone do not establish acceptance. MCP transport diagnostics distinguish an MCP-server worker from a shell worker launched through MCP `worker-invoke` (#2918, #4147, PR #4155).
+
+- Rule 9 documents the enforced delivery path, confined-conductor restrictions, local-only masking and worktree exclusions, content-directed verification, explicit worker-written artifacts, private run-directory creation and zero-worker typed-stop publication (#4116, #4131, #4136, #4147, #4163, #4165–#4169, #4171, PR #4188, PR #4190).
+
+- The default unpacked package budget increases from 83,500 KiB to 85,000 KiB for the intentional 2026.11.6 content growth; packed-size and file-count limits stay unchanged (PR #4111).
+
+### Fixed
+
+- Launcher and handler help share the provider registry listing, including all 20 provider IDs. The help generator now supplies production provider help (#4182).
+- Script-bearing skills dispatch from their declared runtime, entrypoint and CWD, including the existing issue-audit and aiwg-pr native bridge scripts, without skill-specific runner paths (#4183).
+- CLI namespace registrations use project-relative sources for in-project bundles, retain external absolute sources, reject traversal and symlink escapes, and report missing source directories through project-local doctor (#4185).
+
+- Worker delivery requires an explicit artifact distinct from the final-output wrapper, launcher exit evidence, an artifact written before confirmed exit and a digest matching any worker artifact claim. Missing artifacts, post-exit changes and check sets containing only existence/metadata probes or no artifact-directed content check are refused before protected checks; guards repeat against the verifier's pinned descriptor. The CLI package includes the guard helper (#4165, #4167, #4168, PR #4174).
+
+- Worker artifact integration requires accepted verification. The conductor guard rejects unverified copies, moves, installs, rsync, redirections and tee transfers, and edits to worker paths outside the handoff brief. `--verify-worker --deliverable` re-pins the accepted artifact, checks its digest and atomically publishes it outside worker-writable roots; blocked and rejected results do not deliver (#4116, PR #4120).
+
+- Conductor guards allow AIWG's own resolve output to be saved through redirection or tee even when arguments or the current directory name a worker tree. Command names, option flags and descriptor duplication are no longer mistaken for transfer sources; worker-file transfers remain guarded. Pin-mismatch refusals explain that plans must be resolved again from the conductor project directory used by the launcher (#4122, #4125, PR #4123, PR #4126).
+
+- Configured `dataPolicy.localOnlyPaths` are hidden inside confined conductor units and checked before MCP worker dispatch. Launches exposing them through worker trees, MCP workdirs, symlink aliases or planned artifacts refuse with `LOCAL_ONLY_PATH_EXPOSED` unless the selected tuple has qualified local-processing facts. Prepared disposable worker trees remove these paths before context deployment, mark tracked exclusions skip-worktree, reject symlinked components and report `excludedLocalOnlyPaths`, allowing cloud work without including the protected files (#4169, PR #4173, PR #4190).
+
+- Confined conductors can launch and inspect workers through the bearer-authenticated localhost workers MCP listener outside their unit. MCP launches create or accept launcher-owned run directories, pass them through verified delivery, and deploy context project-locally for the selected provider. `--bind-ro` exposes CLI installation directories read-only; artifact-write remains disabled on the listener (#4136, PR #4143).
+
+- Stopping a confined conductor's wrapper also stops its named systemd unit, preventing supervisor termination from leaving the conductor running. `--max-runtime-seconds` supplies a unit-level runtime cap that also holds if the wrapper is killed (#4145, PR #4146).
+
+- `--launch-worker` refuses inside a confined conductor with `OG_CONFINED_LAUNCH_REFUSED` before starting a worker and points to MCP `worker-invoke`, avoiding a nested sandbox failure (#4163, PR #4164).
+
+- Verification sandboxes bind granted paths as well as marking them writable, so worktrees and scratch directories remain available when home and temporary directories are hidden. Protected checks retain write, home-read, temporary-directory and network isolation (#4128, PR #4130).
+
+- Tier 0 shell handoffs reserve final and stream paths, refuse existing finals and unresolved predecessor attempts for the same task in that output parent, and use non-clobbering stream capture. Repeated resolved commands cannot overwrite the earlier worker's evidence; brief text stays off argv (#4106, PR #4112).
+
+- The final-output contract includes schema-valid claim, check and claim-evidence examples, distinguishes evidence `{ref,digest}` from artifact `{path,digest}` items, and states that limitations are strings, preventing workers from copying invalid item shapes (#4113, #4115, PR #4114, PR #4117).
+
+- MCP `worker-invoke` loads worker inputs without a bare resolve subcommand, fixing the `Missing role` error on real launches (#4148, PR #4149).
+
+- Shell worker final files containing plain workerClaims JSON are parsed directly instead of as vendor JSONL events, including systemd owned captures. Vendor-shaped output still uses the selected driver's extractor (#4151, #4158, PR #4152, PR #4160).
+
+- Worker context deployment keeps its temporary data/cache index outside the worker tree and removes the scratch directory afterwards, preventing a generated index from exceeding the verifier's tree digest limits (#4150, PR #4152).
+
+- Legacy MCP shell launches receive the launcher's final-output contract through stdin or an atomically materialized prompt file on the worker tree's filesystem. Attached systemd owner launches clear inherited stdin/stdout/stderr capture paths; unobservable legacy exits report `OG_WORKER_EXIT_UNOBSERVED` with the owned `run_dir` remedy instead of a contract error (#4156, #4157, PR #4159).
+
+- Successfully collected systemd worker units count as an empty cgroup only with the required exit evidence, allowing owned capture to confirm termination. Cleanup recognizes `LoadState=not-found` as already collected instead of an ownership mismatch (#4158, #4170, PR #4160, PR #4172).
+
+- MCP worker invocation creates missing run-directory parents inside the conductor project with mode 0700 and rejects symlinked or non-directory components. Missing parents outside the project still refuse (#4171, PR #4172).
+
+- Missing worker briefs report `OG_CONFIG_REFERENCE` with `brief_missing` at `/request/brief` rather than an unqualified-adapter error. Adapters that can build preparatory plans without a brief retain that behavior; real driver failures remain adapter errors (#4161, PR #4162).
+
+- OpenCode workers qualify on both npm `opencode-ai` versions `>=1.18.0 <2.0.0` and official-installer versions `>=2.0.26 <3.0.0`. The qualified installation version selects `--variant <effort>` on 1.x or the `provider/model#<effort>` selector on 2.x; existing permission, model and sandbox checks remain (#4193).
+
+- Managed Ralph identity capture allows a 2-second sampling window and checks child exit on each pass, avoiding false launch failures on loaded hosts; the liveness-chaos fixture's hang allowance increases within its test timeout (#4153, PR #4154).
+
+- Release retention verification retries artifact listings with bounded backoff during API visibility lag, while still rejecting missing, duplicate, expired or mismatched retained artifacts (#4104, PR #4107).
+
+- Socket post-publication audits retry pending third-party components within the existing bounded wait, retaining completed findings, quota pacing and status rules (#4105, PR #4108).
+
+- Public doc staging rewrites links to existing pages excluded from the docsite to repository URLs while keeping missing-page links invalid. The project-local manifest reference is registered under Customization, fixing strict-link failures introduced by the architecture documentation (PR #4189, PR #4194).
+
+- Test reliability: pinned-handle release checks compare directory identity and tolerate descriptor reuse; shell handoffs and shared-runner waits gain bounded headroom and useful failure diagnostics; local-only worktree child processes receive explicit timeouts. Doctor fixture children keep TMPDIR/TMP/TEMP inside their disposable fixture root, preventing installed host CLIs from leaking scratch files into the test lane (#4081, #4195, PR #4119, PR #4121, PR #4124, PR #4127, PR #4194).
+
+## [2026.11.5] - 2026-11-11
+
+### Added
+
+- Bring-your-own-key (BYOK) guidance in the steward and provider capability matrix. Ask to use your own provider key with a harness to get its settings, model selector and verification steps. Hermes, OpenCode, Copilot and Factory guidance includes observed routes; Codex and Muse compatibility remains unverified. Guidance keeps credentials in a child environment or secret-store command, out of configuration and logs, and requires approval before paid verification. A reply alone does not verify the selected provider or model (#4054, PR #4066).
+
+### Changed
+
+- Grok Build deployments now write ordinary AIWG agents and model-worker wrappers to `.grok/agents/*.md`, with native name/description frontmatter and body prompts, and preserve them during cleanup. Grok Build 1.0.77 ignores agent `model:` frontmatter, so deployment omits those pins; role/tier intent is informational and worker model selection stays explicit on CLI `-m`. User-agent discovery and other uncaptured live surfaces remain experimental (#2577, PR #4100).
+
+### Fixed
+
+- Deploying one addon scopes deployment, rule replacement and stale pruning to that bundle's owned outputs. Other bundles' payloads and receipts survive, including the critical `sys-hardware-safety` and `sys-interactive-gate` rules that a single project-local addon deployment could previously delete. Critical rule retirement reports its reason. Shared Flue skill imports still regenerate from all selected bundles, and managed hook scripts still refresh (#4087, PR #4094).
+
+- Project-local addon manifests accept the typed addon flags and inventories required by validation, and new-bundle starters satisfy that contract. Invalid manifests report their validation error instead of becoming an unexplained unknown target. Project-local skills, including their references, deploy to native provider skill roots such as `.claude/skills/<name>/`, where Claude Code loads them, and survive bundled-kernel cleanup (#4085, #4086, PR #4097, PR #4098).
+
+- Factory BYOK model discovery reads bounded custom-model selection fields from Droid's own settings, drops credential fields during parsing and records observations with the probed Droid version, configured account scope and actual endpoint provider. Built-in plan models remain static. The configured `maxContextLimit` becomes the observed input context limit with provenance; an absent limit remains unknown and blocks resolution. Custom models omit unsupported reasoning effort, with documented role settings for opting into not-applicable effort (#3976, PR #4072, PR #4079).
+
+- Factory custom model selectors use Droid 1.0.0's `custom:<normalized-display-name>-<occurrence>` form. The suffix counts earlier matching names rather than the settings array index; ambiguous normalized names are rejected. The invocation boundary rejects the invalid unsuffixed form that previously stopped a qualified BYOK worker before inference. Qualification reports missing Droid, missing Factory/BYOK model configuration or missing current observations before confirmation or writes. Absent CLIs only fail explicitly targeted qualification, and the compact hook-trust notice checks for a real commit (#3976, PR #4068, PR #4080).
+
+- Worker installation loading ignores recorded approvals for CLIs the current project does not configure, preventing another project's policy drift from blocking its selected worker; stdin framing loads only its bound CLI. Qualified direct adapters resolve through the configured provider's worker/health binding, including `providers:factory`, and the Claude adapter identifies itself as `claude-direct`. Selected installations retain signature, digest, trust, drift and workspace checks (#4073, #4076, PR #4075, PR #4078).
+
+- Copilot CLI 1.0.106 workers receive briefs through stdin without `-p` or Markdown `--attachment`, keeping request text off argv. Final extraction reads the last settled `assistant.message.data.content`, requires terminal turn events and no pending tool requests, and rejects malformed, error or unsuccessful output before strict worker-claims validation. The profile targets 1.0.106, allows the documented BYOK environment variables and replays sanitized captures with a fake CLI. Process termination and existing qualification requirements remain in place (#4088, PR #4092).
+
+- Grok Build worker commands pre-allow only `Bash(aiwg discover *)`, allowing discover-first startup in AIWG projects without the headless approval cancellation that could return exit zero. They also pair `--no-subagents` with `--disallowed-tools workflow`, because the workflow tool could still spawn children with the first flag alone. Captured ACP initialize/session/end-turn usage/cancel frames and standalone worktree ownership listings have offline replay coverage; permission defaults and explicit deny rules stay in force (#2577, #4093, PR #4071, PR #4099).
+
+- Experimental Grok Build 1.0.77 native session imports preserve same-ID resumes, explicit fork parent/time metadata and exposed parent-side subagent relationships. Retained update logs preserve text-turn identities across compaction without combining them with rewritten chat history. ACP and TUI compaction records are supported; validated TUI checkpoints contribute checkpoint IDs and prompt indexes without opening referenced files. Prefix digests support deterministic replay and appended turns while rejecting changed, truncated or malformed histories. Missing session kinds stay unknown. Exact-version opt-in, CLI-export fallback and privacy limits remain; compacted tool sessions, attachment/snapshot bytes and other uncaptured live features stay deferred (#2578, PR #4070, PR #4101).
+
+- Free-text discovery queries containing `/` stay lexical instead of supplying path context and activating unrelated path rules. Explicit governed paths still activate their rules. Agent titles use frontmatter names, and the extractor revision forces indexes to refresh (#4082, PR #4095).
+
+- Missing repository-access manifests now name the canonical `.aiwg/aiwg.config` workspace/repos blocks, legacy YAML fallbacks and `aiwg repo-access add` recovery command. The guide explains that registration writes to an existing canonical config (#4083, PR #4096).
+
+- Detached workers that exit before process-group identity capture can be confirmed terminated only when detached-spawn evidence, an empty process group and a bounded descendant scan agree. This permits an authorized retry after an uncaptured exit while still blocking retries when descendants may remain (#4077, PR #4090).
+
+- Allowance-ledger admissions reuse pinned directory handles rather than repeatedly traversing every ancestor, retaining traversal protection, entry checks, exclusive creation, fsync and bounded rescans. The 65-of-70 admission assertion stays intact. Handle-release tests compare directory identity instead of assuming a closed descriptor path cannot be reused, including deterministic descriptor reuse coverage (#4081, PR #4091, PR #4102).
+
+- Socket post-publication audits distinguish `not-queried` components after an early failing batch from missing responses, with counts and explanations in JSON and Markdown; both still count as unavailable. The reviewed `@aiwg/cli` license-score baseline is 0.7, matching `aiwg` and their existing Fortemi dependency. The licensing boundary record clarifies the operator's MIT intent for AIWG and the concrete products' copyleft obligations; no dependency version or license changes (#4064, PR #4069, PR #4074).
+
+- Deployment test shards are rebalanced, Codex reconciliation cases have their own file, and unrelated doctor probes are isolated from reconciliation fixtures, retaining the original assertions while reducing shared-runner timeout pressure (#4063, PR #4067).
+
+### Security
+
+- Hermes prompt-discovery hooks use the fingerprint-checked loader. Deployment names the pending hook-acceptance step, and doctor reads Hermes's allowlist to explain acceptance options without granting consent. Changed managed scripts require acceptance again before Hermes runs them (#4055, PR #4065).
+
+## [2026.11.4] - 2026-11-09
+
+### Added
+
+- Saved approvals through signed authorization grants. In an MCP client with form confirmation, review and confirm a bounded scope once; supported rules, skills, mission approvals and flow gates check for a matching grant before asking again and record a receipt when it applies. Grants stay bound to the repository, workspace, resources, actions, environment, lifetime and use limits. Secret, destructive, production and policy-override actions still require review, and unavailable or unverifiable grants keep the human prompt. `aiwg config authorization` adds list, show, search, explain, revoke and verify, with read-only MCP inspection and status/doctor health reports. Revocation takes effect at the next check. Mission approval prompts remain synchronous when no host authorization binding is configured (#4000, #4001, #4002, #4003, #4004, PR #4013, PR #4014, PR #4015, PR #4016, PR #4022, PR #4023, PR #4024, PR #4038, PR #4039).
+
+- Grok Build support preview based on Linux CLI 1.0.77 captures. Headless output readers handle plain, JSON and both streaming formats, including errors, stop reasons, usage and truncated streams. Session list, search, export and import use the public CLI; an experimental native reader requires an exact 1.0.77 opt-in and falls back to CLI export, whose tool-output omission is recorded. New provider guides, an opt-in inspection smoke and local CLI/schema comparison explain the supported paths. Stable promotion remains deferred pending Windows PowerShell/WSL checks and remaining native-surface captures, including ACP, compaction, resumed/forked lineage, subagents, attachments/snapshots, native headless stores and cross-version drift. Grok Bot and Grok web Build remain separate products (#2577, #2578, #2580, PR #4057, PR #4058, PR #4059).
+
+### Changed
+
+- Rules can declare precedence and whether projects may override them. Optional `rules.precedence` project settings reorder named overridable rules; attempts to override protected rules fail by name. Show, discovery and generated guidance expose the ordering and declared-subject conflict warnings so users can understand which rule applies. Existing enforcement metadata is also validated (#3986, PR #4006).
+
+- Hermes can receive prompt-discovery context through an opt-in hook bridge. Copilot and Grok Build receive discover-first startup guidance because they have no documented prompt-context hook. Copilot's registered rule location now matches its native `.github/instructions` deployment path. The shared harness audit checks these delivery paths alongside OpenCode and the other providers (#3996, #3993, PR #4007, PR #4008).
+
+### Fixed
+
+- Windows deployments accept CRLF agent frontmatter and normalize core-rule bodies before size checks, keeping the existing size limits. Provider staging and worker-owner locks use junctions without requiring symlink privileges, with hard-link publication for lock generation records. These four fixes came from GitHub contributor @GoryGrey (GitHub PR #410, GitHub PR #411, GitHub PR #412, GitHub PR #413; PR #4017, PR #4018, PR #4019, PR #4020).
+
+- Codex sandbox commands no longer stall on synchronous stdin pipes: bounded subprocesses ignore unused stdin and pass input through private temporary files. If temporary storage is unavailable, they fail promptly instead of falling back to the hanging pipe. Codex startup instructions now agree with discover-first guidance, and deployment, doctor and the hook guide explain the saved folder and hook trust required by Codex 0.167, including worker worktrees. AIWG does not grant that trust (#4032, #4035, #4036, PR #4043, PR #4048, PR #4049).
+
+- Discovery ranks explicitly named commands and skills above generic task words, and prompt hooks show only strong matches. Handoff requests route to the checkpoint skill, the handoff template has a useful description, and unfilled placeholders no longer appear as capabilities (#4034, #4053, PR #4045, PR #4060).
+
+- Upgrades adopt unchanged AIWG Codex prompts from 2026.10.x without `--force` when they exactly match the recorded output; edited and unknown prompts stay protected (#4031, PR #4047).
+
+- Global-only user-scope installations are recognized by `aiwg status --probe`, deployment checks and doctor, avoiding false not-configured and half-deployed reports (#4028, PR #4046).
+
+- `aiwg init --jev decline` no longer starts guided planning. Only the documented `--scope`, `--intent` and `--credential` selectors choose that mode (#4029, PR #4044).
+
+- `aiwg use` preserves dangling symlinks and junctions in provider homes instead of reporting a false input-change error. Sockets, FIFOs and other special files are treated as opaque entries and never copied; real changes during deployment still stop promotion (#4025, #4026, PR #4041).
+
+- `aiwg show` reads packaged bodies from the AIWG installation instead of the current project, and skill cards such as `issue-create` render by name without crashing on a non-list relation (#4027, #4030, PR #4040).
+
+- The generic provider now deploys portable Markdown through the shared lifecycle, with the host responsible for loading `AGENTS.md`. OpenClaw declares and writes both `AGENTS.md` and `SOUL.md`, including kernel-only installs. Muse and Grok Build share their adapters' actual bulk-skill roots so registry paths match deployed files (#3997, #3995, #3994, PR #4011, PR #4010, PR #4009).
+
+- Test and CI reliability: align bound-rule and process-metric expectations, exercise Windows lock publication on Linux, centralize Windows simulation with automatic restoration, and check pushed commit identity and signatures in CI (#3986, #4020, #4032, #4050, #3838, PR #4012, PR #4021, PR #4051, PR #4052, PR #4056).
+
+### Security
+
+- Managed Claude, Codex and Muse hook commands load scripts from anchored project or provider-home paths and verify their SHA-256 before execution. User-scope hooks work from any directory, Codex requires another review after script changes, and refresh/doctor detect stale registrations (#4033, #4037, PR #4042).
+
+- Socket audit matching preserves npm package scopes, so scoped findings match their reviewed baseline entries. Two existing Flue runtime findings now have accepted-risk reviews expiring January 7, 2027, with revalidation on relevant dependency changes: the MCP client OAuth CVE on a path AIWG does not use, and the tslib ownership alert for a listed Microsoft maintainer. Dependency versions are unchanged (#3809, PR #3999, PR #4005).
+
+## [2026.11.3] - 2026-11-08
+
+### Added
+
+- Milestone delivery mode for `address-issues`. Ask for `--milestone <name> --dispatch workers` to triage the milestone, give workers bounded tasks, independently verify their changes, and follow the repository's delivery, issue closure and post-merge CI policy. Worker-brief and verification-checklist templates keep acceptance checks explicit. `--dry-run` previews the plan without launching workers or changing the repository or tracker (#3916, PR #3989).
+
+- Read-only firewall exposure analysis and host hardening assessment skills. They relate listeners, Docker published ports and firewall captures, flag missing port bind addresses, and report findings and recommendations without changing host rules or services. Incomplete or unsupported evidence stays unknown instead of proving a port closed (#3884, PR #3990).
+
+- Jev runtime credentials can use a `decision.jev.credential` OpenBao reference resolved at call time over verified HTTPS, with AppRole IDs in the native secret store and the session token kept in memory. Environment credentials take precedence, followed by the reference and then the existing file. An unavailable reference returns `credential-unavailable`; doctor reports the source and path without the value (#3871, PR #3983).
+
+- Factory/droid deployment and doctor now explain when project hooks need folder trust or a git repository with at least one commit. The checks are read-only and leave granting trust and creating commits to the user (#3976, PR #3984).
+
+### Changed
+
+- Planning cards and examples, intake options, regression and research gap reports, investigation plans, and media-marketing-kit templates now ask for scope, roles, passes, prerequisites and acceptance gates in place of time and effort estimates. Fields recording observed chronology or operator commitments remain (#3957, PR #3982).
+
+- This repository's context now explains that local artifact mode keeps payload in `.aiwg`, while `.aiwg-location` and `AIWG_ARTIFACTS_PATH` select an external root. Cached model observation context was also refreshed (PR #3980).
+
+### Fixed
+
+- `aiwg dataset status` rejects a missing run ID before looking up a run, instead of looking up `undefined` and returning `DATASET_RUN_NOT_FOUND`. The guide now shows `status <run-id>` (#3815, PR #3992).
+
+- `aiwg use` validates `--provider` and `--platform` before initializing configuration, so comma lists and unknown providers no longer leave an invalid provider entry behind. Comma-list errors point to `--providers`; project-local adapters are still supported (#3958, PR #3981).
+
+- The Claude direct-worker profile accepts CLI versions `>=2.1.295 <2.2.0` at both version checks, so a patch update such as 2.1.319 no longer fails the exact 2.1.295 pin (#3845, PR #3988).
+
+- The Socket audit baseline now records the review of the already-shipped glob 14.0.2 artifact, so its expected filesystem access and bundled in-memory cache calls no longer fail the post-publication audit against an older 13.0.6 review. Dependency versions are unchanged (#3979, PR #3985).
+
+- Test reliability: add an offline discovery-bootstrap and refresh audit across all 18 named harnesses, with a documented capability matrix and remaining gaps, and record runner headroom before coverage checks to help diagnose load-related failures (#3935, #3977, PR #3991, PR #3987).
+
+## [2026.11.2] - 2026-11-07
+
+### Added
+
+- Session handoff documents through `aiwg checkpoint create --handoff`. Add `--scope`, repeatable `--todo` and `--constraint`, and related `--artifact` paths to save a handoff and a short next-session prompt beside the checkpoint. Missing details stay marked for completion. `list` marks handoffs, and `recover` prints the prompt and document paths without changing files. Checkpoint records are validated on write and load; 2026.11.1 records still load. The updated checkpoint skill also ships in the plugin copy (#3903, PR #3920, PR #3922).
+
+- Discoverable bug, feature, tester and imported-report templates, plus a PR description template. Issue, comment and PR skills now point to their output templates, and the packaged CLI includes the helper needed to ship the issue-template copies (#3931, PR #3933, PR #3934).
+
+- Template links in `aiwg show`, `aiwg discover` and prompt-time suggestions. A component shows its Templates, a template shows Used by, and discovery lists up to three related templates. These links ship in the prebuilt package and work without a local index. Template and flow references are indexed across supported path forms, missing template targets fail mention lint, and broken references are corrected, including new custody-log, evidence-manifest and artist-profile templates. Bare filename mentions resolve only to sibling files, avoiding unrelated template matches. Package size budgets account for the added template links (#3929, #3930, PR #3937, PR #3938, PR #3941).
+
+- `aiwg discover` builds a missing or empty project index on first use and then answers from it. It prints a short notice when building. Prompt-hook lookups and `--no-build` stay read-only (#3890, PR #3893).
+
+### Changed
+
+- The output policy now requires issues, comments, PRs, reports and workflow artifacts to use their discovered template and fill every required section. Issue composition and PR delivery warn about missing required headings without blocking; optional sections stay optional (#3932, PR #3936).
+
+- Issue progress templates report acceptance criteria met and pending, verification, blockers and dependencies. They no longer request percentage-complete, effort or timeline estimates; observed timestamps remain (#3944, PR #3956).
+
+- Prompt-discovery instructions now ask for discovery as the first tool call and require a lookup before declining weak matches. Long requests give more weight to the leading intent and less to incidental words and code spans, so weak matches no longer appear certain. A fallback search restricts the component type only when the request asks for one, and hooks skip harness notifications and system turns (#3889, #3952, PR #3894, PR #3899, PR #3959, PR #3961).
+
+- Generated workspace guidance describes the resolved artifact location: repository-local `.aiwg` holds payload when no external root is configured, while `.aiwg-location` and `AIWG_ARTIFACTS_PATH` select an external root. This repository's provider context was also regenerated with the no-attribution rule, current providers and Muse's efficiency-only role scope (#3870, PR #3950, PR #3904).
+
+### Fixed
+
+- Codex prompt discovery now uses project `.codex/hooks.json` with the event names and context format Codex 0.165 reads. The packaged CLI supplies the hook, its launcher works from nested project directories without embedding an absolute project path, and managed-block repair preserves user sections. Deployment and workspace checks explain that the project must be trusted and the hook reviewed in Codex; AIWG does not grant trust or change global Codex settings (#3888, #3901, PR #3896, PR #3955).
+
+- Factory/droid hooks now live in `.factory/hooks.json` in droid's top-level event-map format. Refresh reads both the old and new shapes, migrates managed settings entries while preserving user hooks, and detects missing or outdated hooks. Interactive droid receives prompt discovery and a refresh preflight. Because `droid exec` runs no prompt hooks, its startup instruction calls for discovery first and reading the output template; the request travels safely through stdin. The direct-worker profile targets droid 1.0.0, passes an available `OPENROUTER_API_KEY` to custom-model workers, and uses supported model IDs instead of the rejected heavy/medium/light aliases. Custom-model overrides remain available (#3942, #3946, #3969, PR #3945, PR #3947, PR #3948, PR #3971, PR #3972, PR #3973).
+
+- Discovery-hook instructions send request text through `aiwg discover --stdin` using a quoted heredoc, so backticks and shell substitutions in a request stay data. Rules-index summaries tell the assistant to fetch a full rule when the task or discovered component needs it, after discovering the request, instead of opening every rule first (#3946, #3900, PR #3953).
+
+- Refresh detects missing or outdated managed hook registrations, hook script bytes and rule versions, names the affected items, and preserves recorded operator edits. Refresh after `aiwg use all` also keeps composed deployment ownership instead of releasing managed Claude hooks and the framework manifest (#3887, #3898, #3924, PR #3895, PR #3925, PR #3954).
+
+- Discovery can answer from an existing index when storage is read-only, with one warning and `stale: true` in JSON. Without a usable index it fails with guidance naming the writable location to set, instead of an uncaught permission error (#3902, PR #3907).
+
+- Source-git installs check the prebuilt index's package version and source digest, so an older index is reported as stale. Doctor and refresh, including quiet JSON output, give the checkout-specific rebuild command (#3914, PR #3963).
+
+- Shared setgid workspaces retain group access to non-secret configuration, receipts and firewall baselines, and decision journals accept group permissions when the group matches. Replacements preserve the original mode, secret files stay private, and doctor offers a permission report and explicit repair. The earlier ACL-probe implementation and its bounded-process follow-up were reverted; the replacement uses filesystem metadata without spawning subprocesses on the write path (#3912, #3869, PR #3923, PR #3926, PR #3928, PR #3960).
+
+- Context-firewall checks compare recorded source hashes for provider-transformed artifacts and read kernel-skill receipts, so refreshed managed skills verify and edited copies report stale (#3913, PR #3962).
+
+- Context checks ignore truncated, redacted and placeholder credential examples while retaining real-token detection. Doctor and migration refusals locate findings as path and line. Findings confined to nested repositories or AIWG projects are advisory for the parent workspace; root-scope findings keep their severity (#3868, #3891, PR #3951, PR #3897).
+
+- Compact bound-rule pointers and trimmed `security-auditor` and `rlm-agent` definitions keep those deployed Codex agents below the 16 KiB dispatch ceiling. Size lint measures deployed bytes, and doctor names oversized source renders instead of recommending a refresh that would write the same oversized definition (#3910, PR #3927).
+
+- Managed worker briefs name the exact final-output path and include a minimal `workerClaims` example. Invalid output reports whether the file is missing, misplaced, malformed or contains an invalid artifact, and lists possible root-level output filenames without trusting their contents. Launch refusals explain unsupported options and non-empty run directories, including how to correct the command (#3882, #3883, PR #3918, PR #3917).
+
+- Doctor resolves worker readiness using each role's mapped task class and existing qualification records. A role blocked only by premium authorization is a warning rather than a false not-ready error. Policy mismatches behind `OG_ADAPTER_UNQUALIFIED` name the changed policy, worker tree and recovery command. The worker installation loader also keeps the managed launcher's ESM-only import path loadable (#3906, #3851, PR #3919, PR #3967, PR #3970).
+
+- Issue queries and creation explain missing initialization, empty results and tracker authentication failures instead of silently succeeding or showing a raw 401. External queries do not fall back to local storage, and issue skills explain filing from mapped workspaces (#3915, PR #3964).
+
+- Defensive credential reports that merely name protected files need authorization under the balanced profile instead of being rejected as exfiltration. Actual credential-access or exfiltration instructions remain rejected, and blocked output lists the triggering statements (#3867, PR #3966).
+
+- Doctor reports delivery-branch availability as information in non-git workspaces and when the branch exists only remotely. Delivery configuration warnings remain (#3911, PR #3965).
+
+- Test reliability: isolate discovery indexes, align deployment lanes and Factory and prebuilt-index fixtures, split doctor cases, and stabilize group-cycle, redaction-growth and tmux-delivery checks under load. The npm mirror verification job checks out the repository before running its scripts (#3908, #3906, #3942, #3866, #3863, #3849, #3806, PR #3909, PR #3939, PR #3940, PR #3943, PR #3949, PR #3968, PR #3974, PR #3975, PR #3892).
+
+## [2026.11.1] - 2026-11-06
+
+### Added
+
+- Prompt-time discovery hook. When a new request arrives in Claude Code or Muse, a read-only `aiwg discover` runs and the top 3 matching skills, plus the steps to load them, are added to the model's context. It skips short acknowledgements, option picks and slash commands, gives up silently after 1.5 s (`AIWG_PROMPT_DISCOVERY_TIMEOUT_MS`), and can be turned off with `AIWG_PROMPT_DISCOVERY=0`. Codex and Hermes are not covered yet (#3858, PR #3877).
+
+- Delivery settings for PRs and merges. `aiwg run skill aiwg-pr` opens and merges pull requests. `delivery.merge` chooses `local-signed`, `local` or `tracker` (default `tracker`), and tracker actors can reference a credential by store name or environment variable. Signed merges stay optional: with signing configured and no merge route set, a merge stops and asks the Steward to set one (#3862, PR #3876).
+
+- `aiwg checkpoint create`, `list` and `recover` store lightweight checkpoint records under the artifact root's `checkpoints/` folder. `create` takes `--name`, `--phase`, `--step`, repeatable `--artifact` and `--note`, and records the working directory and git HEAD when available. `list` shows the newest first (`--json` for machine output). `recover` reports where to resume and never changes the repository (#3860, PR #3873).
+
+- Opt-in conductor guard for worker-written code. Set `defaults.workerSelection.guards.denyConductorWorkerExecution: true` in `models.json` and redeploy Claude. The conductor hook then denies shell commands that run or import code from a worker tree, and points to `aiwg ralph-external --verify-worker`. Reads of worker diffs stay allowed. The guard is off by default (#3833, PR #3841).
+
+### Changed
+
+- The kernel skill-discovery rule now requires `aiwg discover` for every new directive, not only requests that mention AIWG, a framework, or words such as skill or workflow. Continuations of a directive already discovered are exempt (#3861, PR #3875).
+
+- `aiwg discover` is faster, quieter and ranks results better (#3859, PR #3874). A lookup took about 2.8 s under load and now takes about 1 s; the 500 ms target is not yet met. The stale relationship-table notice no longer prints on every call (it shows with `--verbose`, and real index errors still appear). A single shared trigger word no longer scores as a full match. Deployed skills are reported as installed. Session-continuity and test-repair intents are recognized. A usable prebuilt index is kept as shipped, so `aiwg use` no longer writes a per-root framework index beside it.
+
+- Address-issues status and escalation comments no longer end with an "Automated by AIWG" footer (#3819).
+
+### Fixed
+
+- Worker termination under load: a fast-exiting worker is confirmed as stopped instead of reported as uncertain, and transient unreadable-process checks are retried within the existing 2 s budget. A process group whose members are all zombies counts as terminated, and unreaped zombies no longer count as running outside spawn-time identity capture. The reason a termination proof stays unconfirmed is kept in the exit record (#3835, #3840, #3842, #3854).
+
+- A flagless relaunch of a task is refused while that task's earlier attempt is unconfirmed, and the refusal names the open predecessor (`OPEN_TASK_PREDECESSOR`). A brief or group change after a failed attempt goes through `--retry-correction`, which requires owned-stop proof and records the old and new brief and group digests (#3831, #3836).
+
+- Each worker attempt's stdout, stderr and output files are copied into a read-only `.captures-<run>` directory, and their digests are recorded in `exit.json`. A retry or launch that would reuse an earlier attempt's capture or output path is refused, even after the old files are deleted (#3832, #3843).
+
+- `aiwg ralph-external --launch-worker` rejects a relative `--invocation`, `--run-dir` or `--retry-of-run-dir` when parsing the command, and the error names the flag. Before, the launch created a run folder and then failed with an unnamed stack trace (#3857, PR #3865).
+
+- `aiwg models resolve` no longer blocks every group with "free disk not detectable" when the final-output folder does not exist yet. It checks free space on the nearest existing folder the output will land on (#3856, PR #3864).
+
+- `parallelism.max_parallel_subagents` counts only this workspace's workers and unattributed ones, so workers from other projects no longer use up this project's ceiling. `max_workers` and tuple caps still count every worker (#3848, PR #3850).
+
+- Workers are attributed to their workspace and group. Workers from other projects count only against host capacity, and workers from another group count only against that group, so they stop taking this workspace's review slot. A blocked admission reports `OG_HOST_ATTRIBUTION` or `OG_HOST_CAPACITY` and lists the counted workers (#3779, PR #3824).
+
+- Parallel `aiwg use` runs from different projects serialize writes to shared user-home provider paths. A waiting run reports that it is waiting and gives up after 120 seconds. A multi-provider deployment continues after one provider fails and reports each provider's result (#3802, PR #3823).
+
+- `aiwg update all` no longer runs out of memory when the project root is the home directory. Ownership snapshots keep file bytes only where they are needed, and other provider data is recorded by file metadata (#3846, PR #3847).
+
+- Ralph loops keep running through unreadable snapshot files, which are recorded as partial-snapshot warnings, and through setup failures before the worker starts, which are retried once. A loop stops on a repeated identical failure. Prompt templates now ship in the npm package (#3792, PR #3818).
+
+- The Node Flue example no longer crashes at startup in package mode. Its skills load through generated imports (#3822, PR #3828).
+
+- Index-mode upgrades remove stale flat artifacts by their recorded bundle owner. Upgrading verbalized-sampling removes its unchanged old `content-diversifier` agent even while writing-quality still ships that name, so manual deletion is no longer needed for unchanged, recorded copies. A shared name survives while any recorded owner still ships it. Edited, operator-owned, unrecorded and copy-mode files are kept (#3807, PR #3830).
+
+### Dependencies
+
+- `@aiwg/flue` requires MCP client 2.3.0. The Flue example apps override the MCP client, MCP SDK, MCP server and undici to fixed releases (client and server 2.3.0, SDK 1.32.0, undici 7.30.1) for the Flue 2.3.0 dependency advisories. The setup guide documents the overrides an app needs (#3821, PR #3829).
+
+- `@aiwg/flue` declares `@earendil-works/pi-ai` and `@earendil-works/pi-agent-core` peers at `~1.4.0`. Flue 2.3.0 fails to load with pi 1.5.0 (released 2026-11-02), so fresh installs of `@aiwg/flue` 2026.11.0 broke with "does not provide an export named 'Type'". A fresh install now resolves pi 1.4.x (#3885).
+
+- `@fortemi/core` now uses AIWG's zod 4.6.7 through an npm override, which fixes GHSA-mrhx-c7xc-m3w5 (memory exhaustion on oversized constrained collections) in the zod 3 copy it carried. No `@fortemi/core` release supports zod 4 yet; the override goes once one does (#3774, PR #3880).
+
+- The CLI and VS Code extension move to glob 14 and minimatch 11, which fixes GHSA-3g3m-2fjr-6pw4 and GHSA-g3hv-75wg-m249. Sub-project lockfiles now get the 7-day release-age gate (#3855).
+
+### Documentation
+
+- The workspace guide states the signed local merge policy for this repository and records the one accepted exception (#3839).
+
+- The workspace guide describes the tag-push release route that publishes to npm.
+
+- The worker attribution guide links to the Install, Connect, and Verify onboarding page, which fixes the documentation audience check on main (#3826).
+
+### CI/Testing
+
+- The worker launch tests' fake worker waits for ownership up to the launcher's hard timeout instead of a fixed 2 s, and reports the last record it saw when it gives up (#3878, PR #3879).
+
+- Package file budget raised from 8,000 to 8,800 files, because the shipped discovery corpus includes blog posts. Packed and unpacked size limits are unchanged. The crash marker used by the default tests is now written atomically (#3811).
+
+- The provider deployment test lane runs in two serial shards in CI, so each shard stays under the hang-report limit (#3812).
+
+- Package-install tests reuse the packaging job's npm cache (#3814).
+
+- The Gitea npm mirror exempts the four first-party packages from the release-age gate at their exact released version, so a mirror fetch right after a release no longer fails with ETARGET (#3813).
+
+- Bundle reconciliation CLI tests run in about 275 s instead of about 1,100 s on titan, with the same 15 cases (#3810, closes #3808).
+
+- The root-run unit suite asserts that capture-seal tampering is detected, since root ignores the read-only permissions (#3844).
+
+- The ENS-RUN-04 decision tests keep their non-timeout cases off the 10 ms real-time deadline (#3834).
+
+- The T-OG-13 registry pins the ralph resilience tests (#3825).
+
+## [2026.11.0] - 2026-11-01
+
+### Added
+
+- Cloudflare-target Flue generation with Worker-bound remote tools, a pinned
+  package-mode example, and local workerd qualification for skills, delegation,
+  project-bound artifacts, restart/resume, abort and authentication, plus a
+  manual-only deployed check (`npm run test:flue-cloudflare-deployed`, never in
+  CI). One manual deployed run passed all seven cases on Cloudflare (#3127).
+
+- MIT `@aiwg/flue` peer-only package: static bundle skills, manifest-selected
+  specialist factories, remote and Node MCP helpers. Flue `use --package`
+  imports package skills and persists the mode across update/refresh (#3122).
+
+- Authenticated, project-bound Streamable HTTP MCP transport through
+  `aiwg mcp serve --transport http`, with a restricted tool surface, rotating
+  token files, bounded sessions, Host/Origin validation and cancellation.
+  Flue 2.3.0 remote client coverage and setup guide: `docs/providers/flue-remote.md`
+  (#3124). Stdio remains the default.
+
+### Changed
+
+- Experimental Flue deployments now honor per-provider bundle declarations,
+  include standard-tier skills, and generate static skill imports and manifest-selected
+  specialists. `aiwg-utils` is now opt-in for Flue. `use`/`remove --declare` edit
+  intent without changing files; update and refresh deploy pending entries and
+  prune undeclared bundles while preserving operator edits (#3801). Additive
+  framework passes remain expected. Per-provider copy mode persists across
+  refresh/update and keeps files until an explicit removal.
+- The verbalized-sampling addon's agent is now `verbalized-content-diversifier`.
+  It previously shared the name `content-diversifier` with the writing-quality
+  agent, so installing both addons made one overwrite the other.
+  An existing `.claude/agents/content-diversifier.md` (or the matching file for
+  your provider) that came from verbalized-sampling is not removed automatically;
+  delete it after updating unless writing-quality is installed.
+- Copy-mode deployments now remove a skill's old-tier copy when it moves between
+  the kernel and standard tiers, but only if the copy is unchanged; edited copies
+  stay with a warning. Index mode again deletes stale skills that carry only the
+  legacy `.aiwg-managed` marker.
+
+### Fixed
+
+- Existing `.aiwg/aiwg.config` files with older or partial `installed` records
+  load again; strict checks apply only to newly written records.
+- The post-publish Socket audit now waits, with bounded backoff, for Socket to
+  finish scanning the just-published AIWG packages instead of reporting
+  `unavailable` minutes after publish. Blocking alerts, score regressions and
+  validation errors still fail immediately.
+
+### Dependencies
+
+- The VS Code extension lockfile resolves `@azure/msal-node` 7.1.2 through
+  `@azure/identity` 4.14.1, closing a high Dependabot alert (#3774). This used a
+  one-time, operator-authorized exception to the 7-day release-age gate. The
+  nested `zod` 3 under `@fortemi/core` stays until a `@fortemi/core` release
+  supports zod 4.
+
+## [2026.10.19] - 2026-10-31
+
+### Added
+
+- Experimental Flue 2.3.0 **Node app target** through
+  `aiwg use <framework> --provider flue`. Kernel skills deploy to
+  `.agents/skills/<name>/SKILL.md` through existing copy and platform
+  transforms, with Flue frontmatter validation. Composed WORKSPACE.md and
+  AIWG.md context and core rules are inlined into cwd `AGENTS.md`, because
+  Flue reads its bytes without following links. Operator text outside AIWG
+  markers survives redeployment. The provider is registered in provider
+  definitions, the capability matrix, doctor and docs; it is an app target,
+  not an orchestration worker CLI (#3121, architecture #3120).
+- Generated `src/aiwg/tools.ts` exposes exactly `aiwg_discover`, `aiwg_show`
+  with governing-rule drill-in, and `aiwg_artifact_write`. Strict Valibot
+  input schemas mirror the authoritative MCP tool schemas. The tools use
+  the MCP SDK 2.0.0 stdio client to reach AIWG's existing MCP server as an
+  app child process, with no network listener. Flue's trusted-code
+  `createMcpConnection` route builds HTTP/SSE transport and cannot carry
+  stdio. Artifact writes go through AIWG's artifact tool and remain
+  contained to the configured artifact root (#3123, #3124).
+- Generated `src/aiwg/specialists.ts` supplies exactly **Code Reviewer** and
+  **Test Engineer** delegates from canonical sdlc-complete agent bodies,
+  using the existing transforms. They mount only the three AIWG tools and
+  inherit the app model unless the operator pins one. A fixed exported
+  roster owns this slice; it introduces no new configuration. Ownership
+  receipts cover the module, removal and preservation of operator edits
+  (#3122).
+- A conventional `db.ts` selects durable SQLite state at
+  `.flue-state/state.db`, with `.flue-state/` added to `.gitignore`. State
+  stays outside `.flue/`, whose presence changes Flue's app source root and
+  can hide `src/`. Existing operator database modules are reported and
+  preserved. Deployment outputs have ownership receipts; removal undoes
+  generated output while retaining operator files (#3121, #3125).
+- `examples/flue-node/` provides a minimal Flue 2.3.0 app pinned to the lab
+  lockfile. Its assistant imports deployed AIWG tools and specialists and
+  reads the model id from the environment. Run
+  `aiwg use sdlc --provider flue` before starting it. Prompt-first onboarding
+  in `docs/providers/flue.md`, linked from the provider inventory, states
+  verified versions and scope. Artifacts land in the project's AIWG artifact
+  store, for example `.aiwg/reviews/example.md` (#3126).
+
+### Changed
+
+- Flue deployment follows the accepted Node-only architecture (#3120).
+  Cloudflare (#3127), sandboxes, approval hooks, a network MCP gateway,
+  user scope and the importable `@aiwg/flue` package are outside this
+  experimental slice. The #3124 transport work is limited to local stdio;
+  it does not ship a remote gateway. The delegate roster is fixed rather
+  than configurable (#3121, #3122, #3123, #3124).
+- Every workflow running release-slow, including the npm publish job,
+  provisions the example's locked dependencies first. The lane-inventory
+  test pins the added deployment and release-slow files (#3126).
+
+### Fixed
+
+- A first `aiwg use sdlc` now retains the framework's rules through addon
+  projection passes; previously the last addon projection dropped them
+  until a second run. `use` forwards the requested deployment mode as
+  internal `--rule-selection-mode` to every pass. The projector augments
+  its configuration snapshot in memory, without writing installation
+  metadata early. Existing installation records and operator pins retain
+  precedence. Logic lives in `tools/agents/use-rule-selection.mjs` behind
+  a small change to the existing handler (#3786).
+- Citation title resolution now blocks on a runner-up only when it is within
+  0.25 of the winning score. `Extremely randomized trees (2006)` resolves
+  with a 1.000 winner against a 0.711 wrong-year runner-up. An exact title
+  one year off receives `year_mismatch` only with corroboration: merged
+  source evidence of both preprint and venue versions (arXiv id and
+  published DOI), a verified supplied identifier, or a matching supplied
+  first author. An arXiv id alone is insufficient. Other year
+  contradictions produce `year_conflict`, naming both years and requiring
+  review, rather than `title_ambiguous` and a request for an author.
+  Non-integer years are ignored; merged records preserve source lists.
+  `Planning-oriented autonomous driving (2023)` resolves to arXiv
+  2212.10156 / DOI 10.1109/cvpr52729.2023.01712 with `year_mismatch`
+  (#3794, follow-up to #3780).
+- Flue MCP initialization now has a 10-second bound and honors abort,
+  instead of hanging forever when a started child never answers
+  `initialize`. The transport always closes so a silent child is reaped
+  (#3123, #3124).
+- Flue removal explicitly reports preservation of edited generated files
+  with stale receipts. Database discovery follows `.flue/`, then `src/`,
+  then the project root. Static config inspection recognizes only a
+  top-level `db` entry in the exported configuration, without evaluating
+  app code, and checks all Flue 2.3.0 config filenames and extensions in
+  their priority order. An explicit operator database produces a warning
+  and suppresses database generation and ignore changes; nested `db:` keys
+  no longer suppress generation. Ignore-line normalization handles leading
+  and trailing slashes, `/*` and `.flue-state/**` without duplicates.
+  The receipt schema references optional file preimages while remaining
+  compatible with legacy manifests (#3121).
+
+### Testing
+
+- First and second deployments have matching rule sources, bytes and
+  indexes: `use sdlc` 77/77, `use all` 37/37 and `use all --copy-all`
+  98/98. Removal still retires framework rules (#3786).
+- Citation regressions reject different works with the same title one year
+  apart, retain all #3780 cases and distinguish year findings. Four
+  safeguard mutations fail tests, and an additional mutation catches the
+  permissive arXiv-only one-year tolerance (#3794).
+- Flue tool schema parity checks exact required-field sets and nested
+  `additionalProperties`; unit tests reject non-strict Valibot objects.
+  Receipt fixtures cover valid, invalid and legacy preimage manifests
+  (#3121, #3123, #3124).
+- The offline release-slow end-to-end test copies the example and uses a
+  scripted model provider, with 600 seconds per child deployment. It checks
+  public deploy/remove, discovery, show with rules, skill activation,
+  delegation to both shipped specialists, contained artifact writing and
+  byte-identical preservation of the example's own files on removal
+  (#3122, #3126).
+- All eight durability checks now run in release-slow against provisioned
+  example dependencies, extending the manual lab smoke. Flue 2.3.0 tests
+  inject a scripted provider through Flue `setProvider` and Pi
+  `createProvider`; they check restart/resume, observable abort mid-tool,
+  later reconciliation, rival owner/dispatch fencing and absence of writes
+  under `node_modules/.cache`. Rival dispatch uses the same conversation
+  and asserts fencing in a separate scenario because admission fences the
+  original writer. These checks do not establish active-active ownership
+  (#3125, #3126).
+- The commit record reports a live OpenRouter / Claude Haiku 4.5 run
+  completing the full Node flow, with its artifact at the project's AIWG
+  artifact root (#3126).
+
+### Dependencies
+
+- The Node example pins Flue 2.3.0 through the lab lockfile; the AIWG tools
+  use the MCP SDK 2.0.0 stdio client (#3123, #3124, #3126).
+- Dependency remediation #3774 remains deferred. The msal-node fix through
+  `@azure/identity` 4.14.1 becomes eligible on **2026-11-05**. The zod fix
+  waits for an upstream Fortemi release on zod 4. Neither fix ships here.
+
+## [2026.10.18] - 2026-10-30
+
+This release also carries everything prepared as 2026.10.17, which was tagged
+but never published (its publish gate stopped on a hosted-runner timeout).
+
+### Added
+
+- Deploys record every artifact and settings contribution through the existing
+  ownership receipts: agents, commands, rules, skills, hooks, settings keys and
+  MCP entries, with SHA-256 content digests and shared ownership. Redeploys
+  are idempotent. Existing deployments keep working; unresolved owners are
+  reported rather than reconstructed by guessing (#3769).
+- `aiwg doctor --resources` and resolve admission include collection time,
+  evaluation time and snapshot age. The new positive dispatch threshold
+  `max_snapshot_age_seconds` defaults to 300 seconds (5 minutes), combines
+  across layers by MIN and cannot be loosened above that default. Older
+  snapshots are `stale`; missing, malformed or future-dated collection times
+  and missing required signals are `unavailable`. Both states refuse launch
+  admission with a named reason. Host snapshots no longer reuse the model
+  resolver's 168-hour observation window. Local collection uses the report's
+  clock; supplied snapshots retain their source collection time. The config
+  schema, frozen mission-v1 fragment and manifest digest are updated together
+  with a documented disposition (#3301).
+- `aiwg mc summary --ledger <path> [--json]` reads an existing Mission
+  conductor ledger without synchronization, writes or a new store. It
+  separates accepted work (a codec-valid accepted worker result with retained
+  independent review rounds and non-empty evidence references), completed
+  work (an executed checkpoint or bound execution result without acceptance),
+  failed checkpoints and unknown work. Routed-only, plan-only and
+  checkpoint-only cycles never count as accepted or completed. Unrecognized
+  string execution modes are accepted by the CLI guard and classify every
+  cycle as unknown with the mode in the reason (#3772).
+
+### Changed
+
+- The artifact query engine is split from its 2,833-line implementation into
+  12 focused modules for corpus, entries, index, matching, options, rules,
+  scoring, discover, discover output, show, show card and show load. The
+  existing facade and public API remain; code moves preserve logic, exports
+  and dependencies, with each new module under 500 lines (#3768).
+- Deployment provider code now sits behind the existing base facade in
+  focused `base-*.mjs` modules; option, support and command-mirror handling
+  moves into `deploy-*.mjs` helpers. Command mirrors keep their prior set,
+  run when `deployCommands` or `commandsOnly` is set even without a policy,
+  and retain the original CLAUDE.md hook order. Removal handlers and Mission
+  Control handlers are split behind their existing facades. The regenerated
+  mission inventory follows behavior code into `base-behaviors.mjs`
+  (#3769, #3772).
+- Thirteen pending documentation sections enter the docsite through the
+  existing manifest and collector, covering agent-loop, aiwg-utils,
+  auto-memory, decision-engine, media-curator, research-complete, rlm,
+  sdlc-complete, testing-quality and voice-framework. Task sections lead with
+  assistant requests before command references. The Media Curator archival
+  section is preserved in its canonical source; unpublished voice-page links
+  use GitHub URLs, and six stale plugin copies are regenerated (#2528).
+- The first-class gates ADR documents shipped ownership, artifact models,
+  inheritance, project policy, evaluation, insufficiency and refusal,
+  HeldoutFrozen and signed first access (refs #3747), D29 adoption and limits,
+  and proposed migrations. The operator accepted its ownership and trust
+  boundary on 2026-10-30. Acceptance authorizes neither live runs, promotion
+  nor default activation. Stale shipped-status claims and a contradictory
+  CLI paragraph in the gates guide are corrected. D23 and D17 migrations
+  follow; #2836 and #2837 remain alternates (#2825, #2834, #2835).
+- D23 comparative replay derives a GateBinding from its existing
+  preregistration and uses the shipped evaluator for non-inferiority,
+  error-bound, reviewer and integrity criteria. Slice, support, budget and
+  reproduction checks, reviewer-pending HOLD and compromise ROLLBACK remain.
+  The offline writer retains the derived binding and report beside the
+  unchanged comparative report; frozen evidence is untouched. The
+  non-inferiority margin is a binding parameter, and GatePack.v1alpha1
+  `marginBps` additively accepts a parameter reference or integer. Plans with
+  paired/error methods other than frozen Newcombe-10/Wilson are refused.
+  Per-slice failures are deduplicated; registry code is split into composition,
+  tightening, validation and observation modules under 500 lines (#2834).
+- D17 diagnostic thresholds move from duplicated protocol, scorer and schema
+  constants into one binding policy evaluated by the shipped evaluator.
+  Protocol validation still requires exact canonical equality against a
+  private frozen v1 snapshot; mutating the exported protocol cannot redefine
+  thresholds. D17 keeps its original integrity ceiling and independent
+  never-PROMOTE ceiling, including when a binding returns PROMOTE or the
+  separate calibrated D09 route runs. Empty native measurements are unknown.
+  Retained fixture parity and provenance are registered with a disposition
+  (#2835, refs #2825, #2834).
+- Repository tooling: `tools/git/push-origin-as-roctinam.sh` refuses to
+  push a commit with the wrong author or committer identity, a missing or
+  foreign signature, or an attribution line.
+
+### Fixed
+
+- `aiwg remove <framework>` now undoes a recorded deploy's files, settings
+  and hook entries. Dry runs and removal use the same receipts and report
+  the same preserved files. Agents, commands, rules and skills are deleted
+  only when owned by that framework and their current digest matches.
+  Edited files, shared files and files without receipts are kept and
+  reported; shared files lose only the departing owner. Contradictory or
+  duplicate receipts block deletion of the path. Deletions, receipt updates
+  and the `aiwg.config` write form one backed-up transaction that rolls back
+  on failure. Legacy deployments without receipts are kept and reported;
+  historical provider-wide `deployedTo` counts are not treated as framework
+  ownership (#3769).
+- Removal restores only settings keys and hook entries still owned by the
+  framework. Receipts retain shared ownership and pre-deploy bytes; operator
+  edits to the same keys or hook arrays are kept and reported, shared values
+  stay with remaining owners, and stacked `mode` values restore in either
+  removal order. Partial removals retain unresolved contributions for retry.
+  Original bytes are restored only while the file still matches deploy
+  output, preserving comment-only YAML and TOML edits. Deploys still write
+  `aiwg.mode` only when creating `.claude/settings.json`, and record that
+  creation for undo; `--no-attribution` deploys do not touch settings.
+  User-scope agent, command, rule and behavior removal checks recorded
+  digests and remaining framework names. Legacy user records without a
+  digest retain name-based removal with an explicit report. Legacy skill
+  sidecars are no longer misreported as operator files (#3769).
+- CLI and MCP `discover` and `show` agree on kernel-pinned bound rules.
+  Delivery mode filters ambient query-derived matches only; rules explicitly
+  bound by a component or projected flow remain in required checks and bound
+  rules, marked with activation `kernel` when pinned (#3768, refs #2313).
+- `aiwg models resolve --format shell` collects and deduplicates the plan's
+  existing blocking diagnostics, including excluded-candidate diagnostics.
+  A refused launch prints its reasons on stderr, exits 2 and leaves stdout
+  empty instead of returning an empty diagnostics array. JSON output remains
+  unchanged (#3770).
+- The VS Code extension watches `.aiwg/aiwg.config` and the legacy
+  `.aiwg/aiwg.config.json` through one pattern. Create, change and delete each
+  refresh the sidebar once; the watcher belongs to the activation context.
+  The initialization prompt checks the canonical file first with the legacy
+  name as fallback, preventing an init offer for an initialized project
+  (#3771).
+- VS Code deactivation drains registered subscriptions and clears module
+  references. Reactivation retains exactly one listener set, fixing the leak
+  found by real-entry-point lifecycle tests (#2314).
+- `aiwg corpus resolve` resolves a lone candidate at or above threshold when
+  its year or author corroborates the reference, even if another source
+  times out. Competing candidates or references without a year or author
+  retain generic-title caution; a sole candidate contradicting a supplied
+  year stays ambiguous. Disambiguation no longer requests a year already
+  supplied. A preprint/publication pair merges when normalized titles match,
+  author lists overlap and years are within two, including CrossRef
+  `10.52202/...` with `10.48550/arxiv...` and SSRN with journal DOIs. Both
+  DOIs survive as `alternateDois`; different published DOIs and title-only
+  matches never merge. `incomplete` counts only outcome-relevant path
+  failures (timeouts, 429, 5xx and connection errors); a CrossRef record
+  without a valid year is discarded rather than counted as a failed path.
+  A known limit remains: the author-overlap check requires only one shared
+  author, so distinct works with identical titles within two years could
+  merge (#3780, refs #3765).
+- Exit-time worker termination checks use one `/proc` invocation-marker
+  scan bounded at 2 seconds instead of 100 milliseconds, avoiding false
+  `termination: uncertain` results on busy hosts that blocked retry linkage.
+  Rechecks retain explicit deadlines and retries. Present markers, live
+  group members, unreadable post-start processes and the count bound still
+  refuse confirmation; a time bound does not hide earlier uncertainty
+  (#3781).
+- Canonical documentation sources recover docs-only edits overwritten by
+  recollection: Node 24 runtime examples for cost-optimizer,
+  architecture-designer and mobile-developer, Agent Loop quickstart labels,
+  and RLM deployment/multi-provider guidance without hard-coded provider
+  counts, pointing to `aiwg help`. Collected and plugin copies are
+  regenerated; all 228 collected pages match their sources (#2528).
+- `no-attribution` reaches every deployed project. It was a kernel rule
+  owned by sdlc-complete and was missing from the startup context and the
+  rules index even under `aiwg use sdlc`, so assistants followed the
+  harness's attribution reminder. It is now the second core rule in the
+  always-installed aiwg-utils addon, delivered in every deploy mode and
+  provider (`.claude/rules/core-no-attribution.md`, cursor alwaysApply, and
+  the `## Core rules` startup section elsewhere). Its compact body says it
+  overrides any harness or provider attribution reminder. `aiwg doctor`
+  reports both core rules (#3785).
+
+### Security
+
+- Host-audit requests reach the existing sys-host-audit skill and Sys Host
+  Profiler through plain resource/service audit descriptions and triggers.
+  Without host documentation, the skill collects a baseline snapshot.
+  Instructions prohibit reading or printing credentials, keys, tokens,
+  environment values or private config, prohibit sudo and require bounded
+  metadata probes with sensitive output redacted. Raw machine-id, dmidecode
+  and disk-serial reads are removed. Runner planning and provisioning remain
+  outside this slice (#3749).
+- Dependency remediation #3774 is deferred: the patched msal-node line is
+  reachable through `@azure/identity` 4.14.1, eligible from 2026-11-05 under
+  the release-age policy. The vulnerable zod copy remains pinned by every
+  `@fortemi/core` release and needs an upstream Fortemi release on zod 4.
+  Neither remediation is claimed as shipped.
+
+### Testing
+
+- Ownership tests check recorded outputs, digests, provider counts,
+  redeploy idempotence and byte-identical context. Twelve deploy comparisons
+  across SDLC/marketing, use/source and Claude/Codex/Hermes match prior
+  output paths and hashes apart from new receipts. File-removal work adds
+  23 tests and 11 safeguard mutations; settings/hook recovery has ten
+  safeguard mutations, each failing a test. Shared `beforeAll` deploys keep
+  assertions unchanged: SDLC remains end to end in the default lane and the
+  full marketing matrix moves to registered release-slow tests, without a
+  timeout increase. The ownership file drops from 298 to 66 seconds; the
+  integration commit records 868 integration, 265 release-slow and 29
+  deployment passes. Command-mirror tests read the extracted declarations
+  with five unchanged parity passes. Shared JSONC parser tests cover plain
+  JSON, comments, comment markers inside strings, escaped quotes,
+  unterminated comments, non-string input and invalid JSON (#3769).
+- Query-engine extraction checks 120 byte-identical CLI/MCP output pairs
+  under a fixed clock and identical suite counts. The packed kernel-pin
+  parity case previously skipped under #3768 is enabled with unchanged
+  assertions; a new unit regression reproduces the divergence. Compound
+  discovery now asserts bound-rule inclusion and kernel activation
+  (#3768, refs #2313).
+- Injected clocks and synthetic remote snapshots cover freshness at four
+  and six minutes, a 60-second tightening and the 300-second upper bound;
+  all 11 safeguard removals fail tests. Resource fixtures use their tests'
+  fixed collection clock without changing assertions (#3301).
+- Resolve diagnostics tests cover unauthorized premium, unknown task class,
+  conflicting role, zero host slots, JSON preservation and non-mutation
+  (#3770). Termination tests confirm a 180 ms scan and retain uncertainty
+  beyond 2 seconds (#3781).
+- Extension-host tests under Xvfb cover canonical config create/change/delete
+  with one refresh each, canonical/legacy/absent init cases and real
+  activate/deactivate/reactivate cleanup. A deliberately leaked listener
+  fails both lifecycle tests (#3771, #2314).
+- Runner ownership inventories nested package/extension sources, package
+  scripts and CI reachability through nested npm calls. Fifteen Cockpit web
+  suites use their existing CI runner; the extension records its
+  Electron/display/Xvfb requirement, six opt-in UAT lanes state why CI does
+  not run them, and the Droid bridge script aliases CI-owned Node tests.
+  Python `test_*.py` and `*_test.py` files require a lane or an explicit
+  unavailable reason; the native-extension Python mutation fixture is
+  recorded accordingly, without adding pytest to CI. A CI-reachable lane
+  cannot also be unavailable. Synthetic trees cover missing and unavailable
+  lanes; the final follow-up records 682 passes and 1,720 owned sources
+  (#2317).
+- Host-audit discovery fixtures cover eight audit phrasings and two unrelated
+  controls; “audit host” and “host disk usage” must rank first, while looser
+  phrasings retain top-three checks (#3749).
+- Mission ledger fixtures cover every summary class, routed-only work,
+  review without evidence and unknown execution modes. Scheduler-trace
+  evidence anchors follow the split MC callers with assertions unchanged;
+  the integration commit records 56 evidence passes (#3772).
+- Research fixtures cover the resolve regressions, matching/contradicting
+  years and restored safeguards against resolving arbitrary lone candidates
+  (#3780, refs #3765).
+- All 600 retained D23 cases keep identical decisions and the historical
+  report reproduces exactly; margin/threshold mutations flip PROMOTE to
+  HOLD, and decision/gates conformance passes. Retained D17 fixtures keep
+  identical verdicts and statistics digests, with a separate test for the
+  independent never-PROMOTE ceiling (#2834, #2835).
+- Documentation checks report zero pending collection sections, passing
+  plugin-copy/link checks and strict docsite builds without broken links;
+  runtime-policy checks and a 228-page source comparison cover restored
+  documentation (#2528, #2825).
+- Offline estimator correction #2772 and wording-shift assessment #2872 move
+  to alternates because retained TV-12 and D17-MF evidence is unavailable.
+  Neither is reconstructed or approximated; both await that evidence.
+- The release ownership matrix gives each full-copy deploy a 600 s bound.
+  On a GitHub-hosted runner, the marketing deploy took more than the 180 s
+  default-lane bound, which stopped the 2026.10.17 publish run before
+  anything was published. The default lane keeps 180 s (#3769).
+- `aiwg remove` round-trip tests run in the serial deployment lane, after
+  they hit their spawn bound in a parallel default shard. Each real deploy
+  there gets 600 s, and the lane 30 minutes, because the shared CI runner
+  is several times slower than a workstation (#3769).
+
+### Dependencies
+
+- The VS Code extension's Mocha 12 dependency resolves serialize-javascript
+  7.1.4 in the lockfile. Published 2026-10-23, it clears the seven-day
+  release-age policy on 2026-10-30. The extension typechecks, compiles,
+  packages and passes extension-host tests under Xvfb. This completes #3763;
+  its Vite portion shipped in 2026.10.16, and GitHub Dependabot #392 is
+  superseded.
 
 ## [2026.10.16] - 2026-10-30
 

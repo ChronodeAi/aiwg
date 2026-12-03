@@ -151,6 +151,107 @@ aiwg version
 
 ---
 
+## PR Steward repository guidance
+
+Claude Code's built-in `/steward` watches an open PR, fixes CI failures, conflicts
+and review feedback, and can commit and push as the user. It never merges; only
+a user-typed command starts it. AIWG does not start or drive it.
+
+Claude deployment and refresh project the loaded delivery policy into
+`.claude/skills/steward/SKILL.md`, with an `.aiwg-managed` stamp and ownership
+receipt. This watcher input is recorded separately from AIWG kernel skills.
+`aiwg use all --provider claude` enables this when delivery-policy is
+loaded. Set `delivery.pr_steward_guidance: false` to opt out; refresh removes
+unchanged managed guidance. `aiwg remove` uses the same ownership and hash checks.
+Existing unmanaged or operator-edited guidance is preserved and reported, even
+with force. Old generated `/steward` command wrappers are retired when their
+receipt hashes match; edited wrappers are kept with a rename notice. No
+`babysit` or user-scope guidance is generated.
+
+The guidance includes installed no-attribution instructions, the installed
+`aiwg-pr` discovery preflight, and required headings from its PR description
+template. Uninstalled frameworks contribute no instructions. Project CI gates
+come from npm lint/test/typecheck/build commands declared in `.gitea/workflows/ci.yml`
+or `.github/workflows/ci.yml` (also `.yaml`). The WORKSPACE.md CI timing policy is
+preserved, including local verification and post-merge CI for projects without PR CI.
+The generated body is capped at 16 KiB; shorten project declarations if it exceeds
+that limit. PR Steward never merges or force-pushes, regardless of broader delivery permissions.
+
+Identity, signing, delivery mode, force-push and CI policy come from `delivery`.
+For checks and protected paths, declare bullet lists under the exact headings
+`## PR Steward verification commands` and `## PR Steward off-limits paths` in
+`WORKSPACE.md`. For example:
+
+```markdown
+## PR Steward verification commands
+- `npm run typecheck`
+
+## PR Steward off-limits paths
+- `.github/workflows/`
+```
+
+Commands are copied as instructions, never executed by deployment. Missing lists or signing metadata
+produce a note and omit the corresponding section; commands are never inferred from package scripts alone.
+Commit and reply instructions prohibit AI attribution.
+
+The forge note uses `remotes.issue_provider`. GitHub PR checks, review threads
+and mergeability are GitHub-oriented; Gitea permits only git-state watching here.
+An undeclared forge never implies GitHub tooling is available.
+
+Claude Code 2.1.332 excludes folders read by bundled skills from the startup
+"Not loaded" shadow check. Live startup and `/steward terms` checks remain
+operator verification; deployment never launches the watcher.
+
+This input file is unrelated to AIWG's `aiwg-steward-routing` skill, which routes
+AIWG capabilities, or `aiwg-steward-quickref`, which routes its feature domains.
+The old `steward-quickref` name remains a discovery alias. Refresh migrates managed
+copies, retaining original bytes in `.aiwg-backup-steward-quickref` and preserving
+operator edits; unmanaged copies remain untouched. Other skills and commands still cannot use Claude's reserved
+`steward` or `babysit` names.
+
+## Check catalog names after Claude Code upgrades
+
+Run the offline catalog check from the repository root:
+
+```bash
+node tools/check-claude-catalog-names.mjs
+```
+
+It compares deployable skill folders and command filenames (including native
+frontmatter names) against `test/fixtures/providers/claude/builtin-names.json`.
+The report separates bundled skills, unshadowable built-in commands, reserved
+folders, and local commands with unverified blocking behaviour. It exits nonzero
+when a blocking collision is neither renamed nor rejected by the deployment guard.
+`--root <catalog-root>` and `--fixture <name-list.json>` select alternate inputs.
+
+Claude Code 2.1.331 rejects the bundled skill names `schedule` and `run`.
+AIWG deploys them as `aiwg-schedule` and `aiwg-run` on Claude; other providers
+keep their source names. Neither skill is in either command mirror policy.
+`steward` retains its `aiwg-steward-routing` alias, and `steward`/`babysit`
+remain reserved folders. The local-command names `config`, `skills`, `install`,
+`update`, `export`, `checkpoint`, `session`, and `feedback` are reported without
+renaming until live verification establishes whether they block custom names.
+
+After upgrading an installed Claude Code binary, explicitly refresh the fixture:
+
+```bash
+node tools/check-claude-catalog-names.mjs --refresh-from-claude
+# Optional: select the installed binary rather than finding claude on PATH.
+node tools/check-claude-catalog-names.mjs --refresh-from-claude --claude-binary /path/to/claude
+```
+
+Refresh reads the installed bundle offline without executing Claude or making a
+model call. It recognizes Claude 2.1.x literal local-command headers and bundled
+skill registrations; an unsupported format fails before writing. It retains
+reviewed categories, adds observed bundled skills, and records newly observed
+local commands as unverified. It preserves old names conservatively and records
+the bundle digest. Review the fixture diff and verify conditional availability,
+unshadowable flags, reserved folders, and local-command blocking behaviour
+manually before updating `tools/agents/providers/claude-builtins.json`. A static
+scan cannot establish those runtime behaviours. Rerun the offline check after
+updating the guard. Tests and CI use the checked-in fixture and never pass the
+refresh flag.
+
 ## Context Window Defaults
 
 AIWG-launched Claude sessions default `CLAUDE_CODE_DISABLE_1M_CONTEXT=1` when the variable is unset. This removes Claude Code's 1M-context model variants from `/model` for AIWG-launched sessions.

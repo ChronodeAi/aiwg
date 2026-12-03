@@ -30,6 +30,15 @@ beforeAll(async () => {
 afterAll(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); fs.rmSync(isolated, { recursive: true, force: true }); });
 
 describe('full corpus relationship golden', () => {
+  it('ships issue-update templates and their reverse ownership without a local index', async () => {
+    const selected = relations.selectPrebuiltRelations(corpus).reader!;
+    const skill = entries.find(entry => entry.type === 'skill' && entry.name === 'issue-update')!;
+    const templates = selected.templatesForTarget('skill', relationId(skill)).map(id => selected.index.templates![id]);
+    expect(templates.filter(template => template.path.includes('/issue-comments/')).map(template => template.name).sort())
+      .toEqual(['blocker-found', 'feedback-needed', 'progress-update', 'task-completed']);
+    for (const template of templates) expect(selected.targetsForTemplate(template.path)).toContainEqual({ type: 'skill', id: relationId(skill) });
+  });
+
   it('validates the full corpus sidecar against its registered schema', () => {
     const ajv = new Ajv2020({ strict: true, allErrors: true });
     addFormats(ajv);
@@ -81,7 +90,7 @@ describe('full corpus relationship golden', () => {
           const shown = JSON.parse(String(log.mock.calls.at(-1)?.[0]));
           const expected = rulesBoundTo(entries, target).map(rule => {
             const name = rule.name ?? path.basename(rule.path, '.md');
-            return { name, activation: rule.activation ?? null, enforcement: rule.ruleEnforcement ?? null, summary: rule.ruleSummary ?? '', show_command: `aiwg show ${rule.type} ${name} --body` };
+            return { name, activation: rule.activation ?? null, enforcement: rule.ruleEnforcement ?? null, precedence: rule.rulePrecedence ?? 'medium', overridable: rule.ruleOverridable ?? true, precedence_source: 'rule', project_context: false, summary: rule.ruleSummary ?? '', show_command: `aiwg show ${rule.type} ${name} --body` };
           });
           expect(shown.bound_rules, target.path).toEqual(expected);
         }

@@ -13,7 +13,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { mkdtemp, mkdir, writeFile, readFile, rm, lstat, symlink, chmod, readdir, truncate, link, unlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, lstat, symlink, chmod, readdir, truncate, link, unlink } from 'node:fs/promises';
+import { rm } from '../../helpers/worker-capture-cleanup.mjs';
 import * as fsPromises from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 // #2915 round 8 review 8 (C8): a mostly-transparent passthrough mock of
@@ -45,6 +46,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { loadRecoveryModuleGraph } from '../../helpers/recovery-module-graph.mjs';
 import { reapedWorkerSpawn as directSpawn } from '../../helpers/reaped-worker-spawn.mjs';
+import { slowIdentityPublication, finalCaptureEvidence } from '../../helpers/scoped-recovery-evidence.mjs';
 import { workerResolutionFixture } from '../../fixtures/worker-resolution.js';
 import { systemdClientFixture } from '../../fixtures/systemd-client.js';
 import { parseLedgerReleaseArgs } from '../../../tools/ralph-external/index.mjs';
@@ -2620,7 +2622,7 @@ describe('S1 direct-dispatch integration (offline, fake CLI binary)', () => {
     profile.health = { version: 1, handshake: 'process-only', outputFraming: 'jsonl', signalParser: 'fixture:jsonl',
       sessionLogLocator: null, progressEvidence: [], stopEvidence: 'fixture:wait-only', fixtureRef: 'fixture:one-shot',
       qualifiedAt: f.request.now, statusOperation: null, cancelOperation: null };
-    f.snapshot.config.parallelism.health = { hardTimeoutSeconds: 5, terminateGraceSeconds: 1 };
+    f.snapshot.config.parallelism.health = { hardTimeoutSeconds: 20, terminateGraceSeconds: 1 }; // ceiling, not a latency check: 5 s expired on a loaded CI runner (run 123910)
     // #2915 review 4 (finding 8): this fixture deliberately retries the
     // exact SAME task (role/task/group/brief content, so the same stable
     // task-chain digest) across many real attempts to exercise the
@@ -2897,7 +2899,8 @@ describe('S1 direct-dispatch integration (offline, fake CLI binary)', () => {
       attempt += 1;
       return launcher.launchWorker({
         scopedBreaker: breaker,
-        invocationPath: await fx.freshPlan(), runDir: path.join(fx.root, `leak-run-${attempt}`),
+        // Independent task captures share the recovery scope, not retry lineage.
+        invocationPath: await fx.freshPlan(), runDir: path.join(await mkdtemp(path.join(fx.root, 'leak-task-')), `leak-run-${attempt}`),
         inputs: { snapshot: fx.f.snapshot, drivers }, now: fx.f.request.now,
         checkDispatch: () => ({ enabled: true, ok: true, failures: [] }),
         isolation: { mode: 'degraded', reason: 'synthetic unavailable manager' }, allowDegraded: true,
@@ -3361,7 +3364,7 @@ describe('allowance ledger (#2915 round 8, exclusive-create slots)', () => {
     profile.health = { version: 1, handshake: 'process-only', outputFraming: 'jsonl', signalParser: 'fixture:jsonl',
       sessionLogLocator: null, progressEvidence: [], stopEvidence: 'fixture:wait-only', fixtureRef: 'fixture:one-shot',
       qualifiedAt: f.request.now, statusOperation: null, cancelOperation: null };
-    f.snapshot.config.parallelism.health = { hardTimeoutSeconds: 5, terminateGraceSeconds: 1 };
+    f.snapshot.config.parallelism.health = { hardTimeoutSeconds: 20, terminateGraceSeconds: 1 }; // ceiling, not a latency check: 5 s expired on a loaded CI runner (run 123910)
     f.snapshot.config.parallelism.retry = { maxAttempts };
     const driver = { qualification: { adapter, adapterId: adapter.id, cliVersion: '1.0.0',
       boundary: { kind: 'os', identity: 'fixture:boundary', digest: qualificationDigest('boundary'), controls: ['sandbox'] } },
@@ -4753,7 +4756,8 @@ describe('allowance ledger: cross-instance probes', () => {
     } finally {
       await rm(root, { recursive: true, force: true });
     }
-  }, 60_000);
+    // ~0.4 s on titan; the shared build01 runner took over 60 s (CI run 104028: imports 126 s for the file).
+  }, 180_000);
 });
 
 // ---------------------------------------------------------------------------
@@ -4829,7 +4833,7 @@ async function equivFixtureRoot() {
     profile.health = { version: 1, handshake: 'process-only', outputFraming: 'jsonl', signalParser: 'fixture:jsonl',
       sessionLogLocator: null, progressEvidence: [], stopEvidence: 'fixture:wait-only', fixtureRef: 'fixture:one-shot',
       qualifiedAt: f.request.now, statusOperation: null, cancelOperation: null };
-    f.snapshot.config.parallelism.health = { hardTimeoutSeconds: 5, terminateGraceSeconds: 1 };
+    f.snapshot.config.parallelism.health = { hardTimeoutSeconds: 20, terminateGraceSeconds: 1 }; // ceiling, not a latency check: 5 s expired on a loaded CI runner (run 123910)
     const driver = { qualification: { adapter, adapterId: adapter.id, cliVersion: '1.0.0',
       boundary: { kind: 'os', identity: 'fixture:boundary', digest: qualificationDigest('boundary'), controls: ['sandbox'] } },
       buildInvocation: async (input) => ({ argv: [process.execPath, path.resolve('test/fixtures/ralph-worker-cli.mjs'),
@@ -4850,15 +4854,17 @@ async function equivFixtureRoot() {
       const attemptFinal = path.join(root, `final-${planSeq}.json`);
       const configPath = path.join(root, `fake-${planSeq}.json`);
       const recordPath = path.join(root, `record-${planSeq}.json`); // unconditionally written by ralph-worker-cli.mjs
-      // Keep the real worker alive until ownership is recorded, even under load.
-      await writeFile(configPath, JSON.stringify({ scenario, recordPath, waitForIdentity: path.join(root, `run-${planSeq}`, 'process.json'), ...(forgeRealExitCode !== undefined ? { forgeRealExitCode } : {}) }));
+      // Baseline/branch trials have independent capture inventories (#3831).
+      const capture = await mkdtemp(path.join(root, 'comparison-'));
+      // Readiness uses the launcher's hard deadline; the fixture's 2 s default can expire under load (#4144).
+      await writeFile(configPath, JSON.stringify({ scenario, recordPath, waitForIdentity: path.join(capture, `run-${planSeq}`, 'process.json'), waitForIdentityMs: f.snapshot.config.parallelism.health.hardTimeoutSeconds * 1000, ...(forgeRealExitCode !== undefined ? { forgeRealExitCode } : {}) }));
       const request = { role: 'coding', task: 'implementation', group: 'workers', brief, workdir: cwd, final_output: attemptFinal };
       const resolve = side === 'baseline' ? resolveWorkerInvocationBaseline : resolveWorkerInvocation;
       const plan = await resolve(f.snapshot, request, drivers, f.request.now);
       expect(plan.invocation, JSON.stringify({ diagnostics: plan.diagnostics })).toBeDefined();
       const invocationPath = path.join(root, `plan-${planSeq}.json`);
       await writeFile(invocationPath, JSON.stringify(plan));
-      return { invocationPath, configPath, runDir: path.join(root, `run-${planSeq}`) };
+      return { invocationPath, configPath, runDir: path.join(capture, `run-${planSeq}`) };
     };
     return { f, root, drivers, freshPlan };
   }
@@ -4929,10 +4935,10 @@ describe('baseline equivalence (#2915 round 8, D6): frozen 8c812250d6 vs the bra
           // which the algorithm itself legitimately folds in).
           expect(baselineInvocation.taskDigest).toBe(qualificationDigest(baselineSaved.request));
           expect(branchInvocation.taskDigest).toBe(qualificationDigest(branchSaved.request));
-          expect(Object.keys(branchInvocation).sort()).toEqual(Object.keys(baselineInvocation).sort());
+          expect(Object.keys(normalizeMarkerRunRecord('invocation.json', baselineInvocation, branchInvocation)).sort()).toEqual(Object.keys(baselineInvocation).sort());
           const baselineExit = JSON.parse(await readFile(path.join(baseline.runDir, 'exit.json'), 'utf8'));
           const branchExit = JSON.parse(await readFile(path.join(branch.runDir, 'exit.json'), 'utf8'));
-          expect(Object.keys(branchExit).sort()).toEqual(Object.keys(baselineExit).sort());
+          expect(Object.keys(normalizeMarkerRunRecord('exit.json', baselineExit, branchExit)).sort()).toEqual(Object.keys(baselineExit).sort());
           // Never gated: no #2915 field, on either side.
           expect('attemptOutcome' in branchExit).toBe(false);
           expect('attemptOutcome' in baselineExit).toBe(false);
@@ -5078,6 +5084,7 @@ describe('baseline equivalence (#2915 round 8, D6): frozen 8c812250d6 vs the bra
   // baseline run on an independent `SessionLauncherBaseline` instance.
   it('a gated launch followed by a not-gated launch on the SAME reused instance matches the frozen baseline: listeners, handles, metadata and callback arguments', async () => {
     const fx = await equivFixtureRoot();
+    let passed = false;
     try {
       const sigtermBefore = process.listenerCount('SIGTERM');
       const sigintBefore = process.listenerCount('SIGINT');
@@ -5123,6 +5130,7 @@ describe('baseline equivalence (#2915 round 8, D6): frozen 8c812250d6 vs the bra
       vi.stubEnv('AIWG_FAKE_WORKER_CONFIG', notGatedAttempt.configPath);
       const notGatedResult = await launcher.launchWorker({
         invocationPath: notGatedAttempt.invocationPath, runDir: notGatedAttempt.runDir,
+        publishRecord: slowIdentityPublication(notGatedAttempt.configPath), // #4144: ownership arrives after the fixture's old 2 s limit.
         inputs: { snapshot: fx.f.snapshot, drivers: fx.drivers }, now: fx.f.request.now,
         checkDispatch: () => ({ enabled: false, ok: true, failures: [] }),
         isolation: { mode: 'degraded', reason: 'synthetic unavailable manager' }, allowDegraded: true,
@@ -5154,6 +5162,7 @@ describe('baseline equivalence (#2915 round 8, D6): frozen 8c812250d6 vs the bra
       vi.stubEnv('AIWG_FAKE_WORKER_CONFIG', baselineAttempt.configPath);
       const baselineResult = await baselineLauncher.launchWorker({
         invocationPath: baselineAttempt.invocationPath, runDir: baselineAttempt.runDir,
+        publishRecord: slowIdentityPublication(baselineAttempt.configPath),
         inputs: { snapshot: fx.f.snapshot, drivers: fx.drivers }, now: fx.f.request.now,
         checkDispatch: () => ({ enabled: false, ok: true, failures: [] }),
         isolation: { mode: 'degraded', reason: 'synthetic unavailable manager' }, allowDegraded: true,
@@ -5166,7 +5175,11 @@ describe('baseline equivalence (#2915 round 8, D6): frozen 8c812250d6 vs the bra
       // shape is IDENTICAL to the independent frozen baseline's --
       // genuinely proving the earlier gated run left no residue, not just
       // that `Object.keys()` happens to match.
-      expect(normalizeResult(notGatedResult)).toEqual({ ...normalizeResult(baselineResult), termination: 'confirmed', descendants: 'none' });
+      const evidence = await finalCaptureEvidence(notGatedAttempt, baselineAttempt);
+      expect([notGatedResult, baselineResult], evidence).toEqual([
+        expect.objectContaining({ exitCode: 0, errorCode: null }), expect.objectContaining({ exitCode: 0, errorCode: null }),
+      ]);
+      expect(normalizeResult(notGatedResult), evidence).toEqual({ ...normalizeResult(baselineResult), termination: 'confirmed', descendants: 'none' });
       expect(baselineLauncher.lastAttemptResult).toBeUndefined(); // origin/main never had this field at all
       // GH #366 adds exactly one launch option, `workerGroup`, so the
       // launcher can re-check the native-sandbox opt-in.
@@ -5185,8 +5198,10 @@ describe('baseline equivalence (#2915 round 8, D6): frozen 8c812250d6 vs the bra
       expect(keysAfterNotGatedOnSameInstance).toEqual(Object.keys(baselineLauncher).sort());
       expect(keysAfterGatedLaunch).toEqual(keysAfterNotGatedOnSameInstance); // unchanged across the second (not-gated) call
       expect(keysAfterGatedLaunch).not.toEqual(keysBeforeAnyLaunch); // sanity: a launch DOES add base keys (workerLaunchPending)
+      passed = true;
     } finally {
-      await rm(fx.root, { recursive: true, force: true });
+      if (passed) await rm(fx.root, { recursive: true, force: true });
+      else console.error(`#4144 failed comparison evidence retained at ${fx.root}`);
     }
   });
 
@@ -5345,6 +5360,7 @@ describe('baseline equivalence (#2915 round 8, D6), follow-up scenarios', () => 
   async function compareRunDirectories(dirA, dirB) {
     const [namesA, namesB] = await Promise.all([readdir(dirA), readdir(dirB)]);
     expect(namesB.sort(), `file set mismatch: ${dirA} vs ${dirB}`).toEqual(namesA.sort());
+    const branchExit = namesB.includes('exit.json') ? JSON.parse(await readFile(path.join(dirB, 'exit.json'), 'utf8')) : null;
     for (const name of namesA) {
       const [statA, statB] = await Promise.all([lstat(path.join(dirA, name)), lstat(path.join(dirB, name))]);
       expect(statB.mode & 0o777, `mode mismatch for ${name}`).toBe(statA.mode & 0o777);
@@ -5361,7 +5377,7 @@ describe('baseline equivalence (#2915 round 8, D6), follow-up scenarios', () => 
       ]);
       let parsedA; let parsedB; let bothJson = true;
       try { parsedA = JSON.parse(bytesA); parsedB = JSON.parse(bytesB); } catch { bothJson = false; }
-      if (bothJson && parsedA?.descendants === 'stopped') parsedA.descendants = 'none'; if (bothJson) expect(stripVolatile(normalizeMarkerRunRecord(name, parsedA, parsedB)), `JSON content mismatch for ${name}`).toEqual(stripVolatile(parsedA));
+      if (bothJson && parsedA?.descendants === 'stopped') parsedA.descendants = 'none'; if (bothJson) expect(stripVolatile(normalizeMarkerRunRecord(name, parsedA, parsedB, branchExit)), `JSON content mismatch for ${name}`).toEqual(stripVolatile(parsedA));
       else expect(bytesB, `byte content mismatch for ${name}`).toBe(bytesA);
     }
   }
@@ -5417,6 +5433,8 @@ describe('baseline equivalence (#2915 round 8, D6), follow-up scenarios', () => 
       ['CANCELLED', 'HARD_DEADLINE', 'clean-close'].map(winner => ({ mode, winner }))))(
       '$mode preserves $winner when finalization crosses the deadline', async ({ mode, winner }) => {
         const fx = await equivFixtureRoot();
+        // Fake timers: the race offsets below assume the original 5 s deadline; host load cannot affect them.
+        fx.f.snapshot.config.parallelism.health = { hardTimeoutSeconds: 5, terminateGraceSeconds: 1 };
         try {
           const attempt = await fx.freshPlan();
           vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'hrtime'] });
@@ -5905,7 +5923,7 @@ describe('baseline equivalence (#2915 round 8, D6), follow-up scenarios', () => 
   // with the same refusal -- never reaching admitDirectWorker on EITHER
   // side, so "per-CLI-off equals base" needs no separate launcher-level
   // proof.
-  it('per-CLI disablement is refused by revalidateWorkerInvocationPlan itself, identically, before admitDirectWorker is ever reached', async () => {
+  it('per-CLI disablement keeps the same typed refusal before admitDirectWorker, with named drift inputs', async () => {
     const fx = await equivFixtureRoot();
     try {
       const attempt = await fx.freshPlan({ scenario: 'success' });
@@ -5922,7 +5940,9 @@ describe('baseline equivalence (#2915 round 8, D6), follow-up scenarios', () => 
       const baseline = await run(SessionLauncherBaseline);
       const branch = await run(SessionLauncher);
       expect(baseline.threw).toBe(true);
-      expect(branch).toEqual(baseline);
+      // #4618 intentionally improves the diagnostic while preserving refusal/code.
+      expect(branch).toEqual({ ...baseline, message: expect.stringContaining('changed inputs: configDigest') });
+      expect(branch.message).toContain('resolve again from the conductor project directory you launch from');
     } finally {
       await rm(fx.root, { recursive: true, force: true });
     }

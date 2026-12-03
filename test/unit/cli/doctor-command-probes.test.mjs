@@ -1,18 +1,25 @@
+import { usePlatformSimulation, withPlatform } from '../../helpers/windows-simulation.mjs';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const mocks = vi.hoisted(() => ({ execFile: vi.fn(), spawn: vi.fn(), version: vi.fn(), copies: vi.fn() }));
+const simulatePlatform = usePlatformSimulation({ afterEach });
+
+const mocks = vi.hoisted(() => ({ execFile: vi.fn(), spawn: vi.fn(), version: vi.fn(), copies: vi.fn(), freshness: vi.fn(), packageRoot: vi.fn(), realSpawn: null }));
+vi.mock('../../../src/cli/services/deployment-staleness.js', () => ({ configuredDeploymentStaleness: mocks.freshness }));
 vi.mock('../../../src/process/bounded-child-process.mjs', async importOriginal => ({
   ...await importOriginal(), boundedExecFileSync: mocks.execFile,
 }));
-vi.mock('node:child_process', async importOriginal => ({
-  ...await importOriginal(), execFileSync: mocks.execFile, execSync: mocks.execFile, spawnSync: mocks.spawn,
-}));
+vi.mock('node:child_process', async importOriginal => {
+  const original = await importOriginal();
+  mocks.realSpawn = original.spawnSync;
+  return { ...original, execFileSync: mocks.execFile, execSync: mocks.execFile, spawnSync: mocks.spawn };
+});
 vi.mock('../../../src/channel/manager.mjs', async importOriginal => ({
   ...await importOriginal(), getVersionInfo: mocks.version,
-  loadConfig: async () => ({}), resolveMcpServerEntrypointPath: root => join(root, 'missing-server.mjs'),
+  loadConfig: async () => ({}), getPackageRoot: mocks.packageRoot,
+  resolveMcpServerEntrypointPath: root => join(root, 'missing-server.mjs'),
 }));
 vi.mock('../../../src/installation/manager.mjs', async importOriginal => ({
   ...await importOriginal(), inspectInstallation: () => ({ state: 'aligned', drift: [] }),
@@ -35,7 +42,9 @@ afterAll(() => { vi.unstubAllEnvs(); rmSync(root, { recursive: true, force: true
 
 describe('doctor command probe behavior', () => {
   beforeEach(() => {
+    mocks.freshness.mockResolvedValue([]);
     mocks.copies.mockReturnValue([]);
+    mocks.packageRoot.mockReturnValue(root);
     vi.spyOn(process, 'cwd').mockReturnValue(root);
     vi.spyOn(process, 'exit').mockImplementation(() => {});
     vi.spyOn(console, 'log').mockImplementation(() => {});
@@ -49,6 +58,124 @@ describe('doctor command probe behavior', () => {
     mocks.spawn.mockReturnValue({ status: 0, stdout: '{}', stderr: '' });
   });
   afterEach(() => { vi.restoreAllMocks(); });
+
+  it.each([false, true])('keeps deployment freshness findings advisory (unreadable: %s)', async unreadable => {
+    if (unreadable) mocks.freshness.mockRejectedValue(new Error('unreadable deployment'));
+    else mocks.freshness.mockResolvedValue([{ message: 'Stale deployment: old rule', remediation: 'aiwg refresh' }]);
+    await runDoctor();
+    const output = console.log.mock.calls.map(([line]) => String(line)).join('\n');
+    expect(output).toContain('⚠ Deployment freshness:');
+    expect(output).toContain(unreadable ? 'Unable to check: unreadable deployment' : 'old rule — aiwg refresh');
+  });
+
+  it.each(['entrypoint', 'package'])('passes all four win32 discovery probes with spaces via %s (#437)', async via => {
+    const fixture = mkdtempSync(join(tmpdir(), 'aiwg-doctor-spaces-'));
+    const nativePlatform = process.platform;
+    const nativeNode = process.execPath;
+    const node = join(fixture, 'Program Files', 'nodejs', 'node.exe');
+    const packageRoot = join(fixture, 'Install Prefix');
+    const launcher = join(packageRoot, 'bin', 'aiwg.mjs');
+    mkdirSync(join(fixture, 'Program Files', 'nodejs'), { recursive: true });
+    mkdirSync(join(packageRoot, 'bin'), { recursive: true });
+    if (nativePlatform === 'win32') copyFileSync(nativeNode, node);
+    else symlinkSync(nativeNode, node);
+    writeFileSync(launcher, 'console.log(JSON.stringify({ results: [{ name: "aiwg-doctor" }] }));');
+    simulatePlatform('win32');
+    vi.spyOn(process, 'execPath', 'get').mockReturnValue(node);
+    vi.spyOn(process, 'argv', 'get').mockReturnValue([node, via === 'entrypoint' ? launcher : 'doctor.mjs', '--no-budget-check']);
+    mocks.packageRoot.mockReturnValue(packageRoot);
+    // Execute with the host's shell rules while exercising doctor's win32 branch.
+    mocks.spawn.mockImplementation((file, args, options) => withPlatform(nativePlatform,
+      () => mocks.realSpawn(file, args, options)));
+    try {
+      await runDoctor();
+      const output = console.log.mock.calls.map(([line]) => String(line)).join('\n');
+      for (const command of ['discover', 'show', 'index', 'runtime-info']) {
+        expect(output).toContain(`✓ Discovery: aiwg ${command}:`);
+      }
+      expect(mocks.spawn).toHaveBeenCalledTimes(4);
+      for (const [file, args, options] of mocks.spawn.mock.calls) {
+        expect(file).toBe(node);
+        expect(args[0]).toBe(launcher);
+        expect(options.shell).toBe(false);
+      }
+    } finally { rmSync(fixture, { recursive: true, force: true }); }
+  });
+
+  it.each(['linux', 'win32'])('keeps PATH-only discovery launchable on %s (#437)', async platform => {
+    simulatePlatform(platform);
+    mocks.spawn.mockReturnValue({ status: 0, stdout: '{"results":[{"name":"aiwg-doctor"}]}', stderr: '' });
+    await runDoctor();
+    const probes = mocks.spawn.mock.calls.filter(([, args]) => ['discover', 'show', 'index', 'runtime-info'].includes(args[0]));
+    expect(probes).toHaveLength(4);
+    for (const [file, , options] of probes) {
+      expect(file).toBe('aiwg');
+      expect(options.shell).toBe(platform === 'win32');
+    }
+    const output = console.log.mock.calls.map(([line]) => String(line)).join('\n');
+    for (const command of ['discover', 'show', 'index', 'runtime-info']) {
+      expect(output).toContain(`✓ Discovery: aiwg ${command}:`);
+    }
+  });
+
+  it('clears unrelated caller state from discovery child launches (#437)', async () => {
+    const names = ['AIWG_TEST_PROVIDER_SECRET', 'NODE_OPTIONS', 'NODE_DEBUG'];
+    const previous = names.map(name => process.env[name]);
+    vi.stubEnv('AIWG_TEST_PROVIDER_SECRET', 'synthetic-sensitive-value');
+    vi.stubEnv('NODE_OPTIONS', '--trace-warnings');
+    vi.stubEnv('NODE_DEBUG', 'child_process');
+    try {
+      await runDoctor();
+      const probes = mocks.spawn.mock.calls.filter(([, args]) => ['discover', 'show', 'index', 'runtime-info'].includes(args[0]));
+      expect(probes).toHaveLength(4);
+      for (const [, , options] of probes) {
+        expect(options.env).toEqual(expect.objectContaining({ HOME: process.env.HOME }));
+        expect(options.env).not.toHaveProperty('AIWG_TEST_PROVIDER_SECRET');
+        expect(options.env).not.toHaveProperty('NODE_OPTIONS');
+        expect(options.env).not.toHaveProperty('NODE_DEBUG');
+      }
+    } finally {
+      names.forEach((name, index) => {
+        if (previous[index] === undefined) delete process.env[name];
+        else process.env[name] = previous[index];
+      });
+    }
+  });
+
+  it.each([
+    { state: 'non-git workspace', inside: null, branchExists: false, status: 'info', message: 'not a git repository; branch check skipped' },
+    { state: 'bare repository', inside: 'false\n', branchExists: false, status: 'info', message: 'not a git worktree; branch check skipped' },
+    { state: 'remote-only default branch', inside: 'true\n', branchExists: false, status: 'info', message: "default_branch 'main' not found locally" },
+    { state: 'existing local default branch', inside: 'true\n', branchExists: true, status: 'ok', message: 'default_branch=main' },
+    { state: 'non-git workspace with invalid mode', inside: null, branchExists: false, mode: 'invalid', status: 'warn', message: 'mode=invalid' },
+  ])('reports Delivery Policy for a $state (#3911)', async ({ inside, branchExists, mode, status, message }) => {
+    const configPath = join(root, '.aiwg', 'aiwg.config');
+    writeFileSync(configPath, JSON.stringify({ delivery: { default_branch: 'main', mode } }));
+    mocks.execFile.mockImplementation((file, args) => {
+      if (file === 'git' && args.includes('--is-inside-work-tree')) {
+        if (inside === null) throw Object.assign(new Error('not a git repository'), { status: 128 });
+        return inside;
+      }
+      if (file === 'git' && args.includes('--verify')) {
+        if (!branchExists) throw Object.assign(new Error('missing local branch'), { status: 1 });
+        return 'synthetic-commit\n';
+      }
+      return '';
+    });
+    mocks.execFile.mockClear();
+    try {
+      await runDoctor();
+      const policy = console.log.mock.calls.map(([line]) => String(line))
+        .filter(line => line.includes('Delivery Policy:')).at(-1);
+      expect(policy).toContain(`${{ info: '○', ok: '✓', warn: '⚠' }[status]} Delivery Policy:`);
+      expect(policy).toContain(message);
+      const branchProbes = mocks.execFile.mock.calls.filter(([file, args]) => file === 'git' && args.includes('--verify'));
+      expect(branchProbes).toHaveLength(inside === 'true\n' ? 1 : 0);
+      if (branchProbes.length) expect(branchProbes[0][1]).toEqual(['-C', root, 'rev-parse', '--verify', '--quiet', 'main']);
+    } finally {
+      writeFileSync(configPath, JSON.stringify({ remotes: { primary: 'origin' } }));
+    }
+  });
 
   it.each([undefined, 'systemd-unit', 'native-sandbox'])(
     'reports native-sandbox isolation only for opted-in groups (%s), in text and JSON', async launchMode => {
@@ -129,7 +256,7 @@ describe('doctor command probe behavior', () => {
   });
 
   it.each(['linux', 'win32'])('runs both version and PATH probes with working %s launch arguments', async platform => {
-    vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
+    simulatePlatform(platform);
     vi.stubEnv('PATH', root);
     mocks.version.mockRejectedValue(new Error('version unavailable'));
     await runDoctor();
@@ -139,6 +266,10 @@ describe('doctor command probe behavior', () => {
       encoding: 'utf-8', stdio: ['pipe', 'pipe', 'ignore'],
     });
     expect(mocks.execFile).toHaveBeenCalledWith(file, [...prefix, '--version'], 'quick', { stdio: 'ignore' });
+    expect(mocks.spawn).toHaveBeenCalled();
+    for (const [, , options] of mocks.spawn.mock.calls) {
+      expect(options.stdio).toEqual(['ignore', 'pipe', 'pipe']);
+    }
     expect(console.log).toHaveBeenCalledWith(expect.stringContaining('AIWG Version: aiwg 1.0.0'));
     expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining('aiwg installed but may not be in your PATH'));
     expect(console.log).not.toHaveBeenCalledWith(expect.stringContaining('Installation Copies:'));

@@ -56,7 +56,7 @@ aiwg doctor            # workspace health snapshot (helpful)
 
 And — also required — the **provider** (the AIWG harness you were running): one
 of `claude-code`, `codex`, `copilot`, `cursor`, `factory`, `hermes`, `muse`, `opencode`,
-`openclaw`, `grokbot`, `openhuman`, `omp`, `pi`, `warp`, or `windsurf`.
+`openclaw`, `grokbot`, `openhuman`, `omp`, `pi`, `warp`, or `devin`.
 
 > **Why these three (AIWG version + OS + provider) are non-negotiable:**
 > - **AIWG version**: a bug you're hitting may already be fixed in `main` but not yet in the version you installed. Without the version, the first triage step is asking you for it.
@@ -88,6 +88,13 @@ Good:
 - `imported: <original title> (<source>#<number>)` for imports
 
 Vague titles ("doesn't work", "broken") get bumped back.
+
+Gitea can strip angle-bracket text from titles: `.captures-<run>` may be saved
+as `.captures-`. For a configured Gitea tracker, `aiwg issue plan` and
+`aiwg issues create` warn on stderr when the title contains `<...>`. Replace
+the brackets with backticks or use plain wording such as `.captures-RUN`.
+The warning never blocks creation or changes the title. Other trackers,
+local issues, and angle brackets in the body do not trigger this warning.
 
 ### Acceptance criteria
 
@@ -173,5 +180,5 @@ mcp__git-gitea__issue_write method=create owner=roctinam repo=aiwg title='<title
 For general issue backlog processing, use `issue-audit` / `audit-issues` for read-only audit and triage, or `address-issues` for implementation loops. `aiwg-*` capabilities are AIWG product/workspace capabilities, not the generic issue-processing surface.
 - **PR companion**: [filing pull requests](./filing-pull-requests.md)
 - **Templates**: [`.gitea/ISSUE_TEMPLATE/`](https://git.integrolabs.net/roctinam/aiwg/src/branch/main/.gitea/ISSUE_TEMPLATE/), [`.github/ISSUE_TEMPLATE/`](https://github.com/jmagly/aiwg/blob/main/.github/ISSUE_TEMPLATE/)
-- **Rules**: [`delivery-policy`](https://github.com/jmagly/aiwg/blob/main/agentic/code/addons/aiwg-utils/rules/delivery-policy.md), [`no-attribution`](https://github.com/jmagly/aiwg/blob/main/agentic/code/frameworks/sdlc-complete/rules/no-attribution.md), [`ops-issue-tracking`](https://github.com/jmagly/aiwg/blob/main/agentic/code/frameworks/ops-complete/rules/ops-issue-tracking.md)
+- **Rules**: [`delivery-policy`](https://github.com/jmagly/aiwg/blob/main/agentic/code/addons/aiwg-utils/rules/delivery-policy.md), [`no-attribution`](https://github.com/jmagly/aiwg/blob/main/agentic/code/addons/aiwg-utils/rules/no-attribution.md), [`ops-issue-tracking`](https://github.com/jmagly/aiwg/blob/main/agentic/code/frameworks/ops-complete/rules/ops-issue-tracking.md)
 - **Origin**: #1269 (templates infrastructure), #1264–#1268 (tester report sweep that codified this pattern)

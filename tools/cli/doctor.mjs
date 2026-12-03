@@ -1,6 +1,10 @@
 #!/usr/bin/env node
+import { loadModelConfig } from '../agents/providers/base-models-platforms.mjs';
+import { checkAuthorizationHealth } from './authorization-health.mjs';
 import { runResourceDoctor } from './doctor-resources.mjs';
 import { parseDoctorArgsOrExit } from './doctor-args.mjs';
+import { deliveryBranchInfo } from './doctor-delivery-branch.mjs';
+import { claudeSkillRemediation } from './doctor-skill-remediation.mjs';
 /**
  * AIWG Doctor Command
  * Checks installation health and diagnoses common issues
@@ -17,7 +21,7 @@ import { importImpl } from '../_resolve-impl.mjs';
 import { isMain } from '../_is-main.mjs';
 
 const { boundedExecFileSync } = await importImpl(import.meta.url, 'process/bounded-child-process.mjs');
-const { cliCommand } = await importImpl(import.meta.url, 'process/cli-command.mjs');
+const { cliCommand, helperEnvironment, DEPLOYMENT_HELPER_ENV_ALLOWLIST } = await importImpl(import.meta.url, 'process/cli-command.mjs');
 const { resolveAiwgProbeCommand, probeNotOnPathDetail } = await importImpl(import.meta.url, 'process/aiwg-probe-command.mjs');
 import { scanStartupContext,
   subagentDispatchHeadroom,
@@ -29,6 +33,7 @@ import { checkContextMemoryFirewall } from './doctor-context-firewall.mjs';
 import { runWorkerApprovalManagement, runWorkerProbe, toWorkerProbeRecord, WORKER_PROBE_EMPTY_MESSAGE } from './doctor-worker-probe.mjs';
 
 const { measureDeployedCoreRules } = await importImpl(import.meta.url, 'rules/activation.mjs');
+const { homeDeploymentReceipts } = await importImpl(import.meta.url, 'config/user-registry.js');
 
 const { getFrameworkRoot, getPackageRoot, getVersionInfo, loadConfig, resolveMcpServerEntrypointPath } = await importImpl(
   import.meta.url,
@@ -95,6 +100,7 @@ const { validateArtifactOutputs } = await importImpl(
   import.meta.url,
   'artifacts/output-policy.js'
 );
+import { createAgentSourceSizeCheck } from './doctor-agent-sizes.mjs';
 const { collectPackagedAgentInventory, diagnoseOversizedAgent } = await importImpl(
   import.meta.url,
   'agents/packaged-agent-inventory.js'
@@ -146,11 +152,12 @@ const PROVIDER_LABELS = {
   cursor:   'Cursor',
   opencode: 'OpenCode',
   warp:     'Warp',
-  windsurf: 'Windsurf',
+  devin: 'Devin Desktop',
   openclaw: 'OpenClaw',
   openhuman: 'OpenHuman',
   omp: 'Oh My Pi',
   pi: 'Pi Coding Agent',
+  flue: 'Flue (experimental)',
   hermes:   'Hermes',
   grokbot:  'Grok Bot',
   'grok-build': 'Grok Build',
@@ -169,7 +176,7 @@ const PROVIDER_AGENT_DIRS = {
   cursor:   '.cursor/agents',
   opencode: '.opencode/agent',
   warp:     '.warp/agents',
-  windsurf: '.windsurf/agents',
+  devin: '.devin/agents',
   openhuman: '.agents/agents',
   omp: '.omp/agents',
   pi: '.pi',
@@ -245,7 +252,8 @@ async function resolveClaudeListingBudget() {
   const override = await readClaudeBudgetOverride();
   const fraction = override?.value ?? CLAUDE_DEFAULT_BUDGET_FRACTION;
   return {
-    budgetTokens: Math.floor((ctx * fraction) / CHARS_PER_TOKEN),
+    // The context window is already in tokens; convert only listing characters.
+    budgetTokens: Math.floor(ctx * fraction),
     ctx,
     ctxDirective,
     fraction,
@@ -330,13 +338,13 @@ function mergeSkillMeasurements(measurements) {
   };
 }
 
-async function checkTotalDeployedSkillBudgetForProvider(provName, label, provider) {
+async function checkTotalDeployedSkillBudgetForProvider(provName, label, provider, remediation = []) {
   const paths = new Set();
   if (provider?.kernelSkillsPath) paths.add(provider.kernelSkillsPath);
-  // Codex only scans the native kernel directory at startup. Standard-tier
+  // Claude and Codex only scan the native kernel directory at startup. Standard-tier
   // skills remain available through `aiwg discover`/`aiwg show`, but adding
   // their hidden storage path here produces a false over-budget warning.
-  if (provName !== 'codex' && provider?.paths?.skills) paths.add(provider.paths.skills);
+  if (!['claude', 'codex'].includes(provName) && provider?.paths?.skills) paths.add(provider.paths.skills);
   if (paths.size === 0) return;
 
   const measurements = [];
@@ -356,7 +364,7 @@ async function checkTotalDeployedSkillBudgetForProvider(provName, label, provide
       check(
         `${label} Deployed Skill Count`,
         'warn',
-        `${stats.count} deployed skills estimate ${stats.totalTokens.toLocaleString()} tokens, above Claude Code's ${budgetLabel} (${budgetTokens.toLocaleString()} tokens at ${(fraction * 100).toFixed(2)}%). Run \`aiwg use all\` for workspace-aware filtering or \`aiwg list --deployed\` to inspect include/exclude reasons. Refs #1609.`,
+        `${stats.count} deployed skills estimate ${stats.totalTokens.toLocaleString()} tokens, above Claude Code's ${budgetLabel} (${budgetTokens.toLocaleString()} tokens at ${(fraction * 100).toFixed(2)}%). ${remediation.join(' | ')}. Refs #1609.`,
       );
     } else if (override) {
       check(
@@ -374,7 +382,7 @@ async function checkTotalDeployedSkillBudgetForProvider(provName, label, provide
   }
 }
 
-async function checkSkillBudgetForProvider(provName, label, skillsPathRel) {
+async function checkSkillBudgetForProvider(provName, label, skillsPathRel, remediation = []) {
   if (!skillsPathRel || skillsPathRel === 'native' || skillsPathRel === true) {
     // Not a deployable skill path on this provider.
     return;
@@ -404,15 +412,15 @@ async function checkSkillBudgetForProvider(provName, label, skillsPathRel) {
       ? `${(fraction * 100).toFixed(2)}% × ${ctx.toLocaleString()} ctx (override in ${override.source.replace(os.homedir(), '~')})`
       : `${(fraction * 100).toFixed(2)}% × ${ctx.toLocaleString()} ctx (default)${ctxDirective ? ` — ctx from ${ctxDirective.source}` : ''}`;
     if (usage > budget) {
-      // Round up to next 1% step, capped at 10%.
-      const needed = (usage * CHARS_PER_TOKEN) / ctx;
-      const recommendedFraction = Math.min(0.1, Math.ceil(needed * 100) / 100);
+      // Round token usage up to a sufficient whole-percent fraction.
+      const needed = usage / ctx;
+      const recommendedFraction = Math.ceil(needed * 100) / 100;
       const verb = override ? 'raise' : 'set';
-      recommendations.push(
+      if (recommendedFraction <= 1) recommendations.push(
         `${verb} skillListingBudgetFraction to ${recommendedFraction} (~${Math.round(recommendedFraction * 100)}%) in ~/.claude/settings.json`,
       );
-      recommendations.push('or remove unused frameworks (e.g. aiwg remove media-marketing)');
-      recommendations.push('see docs/skills-budget-guide.md for full options');
+      recommendations.push(...remediation);
+      recommendations.push('see $AIWG_ROOT/docs/skills-budget-guide.md for full options');
     }
   } else if (provName === 'codex') {
     budget = CODEX_LISTING_CHAR_CAP;
@@ -584,13 +592,13 @@ function resolveProviderPath(p) {
 }
 
 async function detectDeployedProviders(config) {
-  const detected = [...(config?.providers ?? [])];
+  const detected = [...new Set((config?.providers ?? []).map(name => ['windsurf', 'devin-desktop', 'devin-local', 'cascade'].includes(name) ? 'devin' : name))];
   for (const [name, dir] of Object.entries(PROVIDER_AGENT_DIRS)) {
     if (!detected.includes(name) && await fileExists(path.join(process.cwd(), dir))) detected.push(name);
   }
-  // Aggregated providers (Windsurf / Hermes) leave a project-root AGENTS.md.
-  if (await fileExists(path.join(process.cwd(), 'AGENTS.md')) && !detected.includes('windsurf')) {
-    detected.push('windsurf');
+  // Aggregated providers (Devin Desktop / Hermes) leave a project-root AGENTS.md.
+  if (await fileExists(path.join(process.cwd(), 'AGENTS.md')) && !detected.includes('devin')) {
+    detected.push('devin');
   }
   return detected;
 }
@@ -605,15 +613,6 @@ function hasSigningMaterial(signing) {
 
 function hasTrackerRemote(remotes) {
   return Boolean(remotes && (remotes.issue_tracker || remotes.primary));
-}
-
-function childProcessSucceeded(err) {
-  // err.code !== 'ETIMEDOUT' guards the same pattern as #3062 B/C finding
-  // 13: a surviving descendant holding the pipe can produce ETIMEDOUT
-  // with status 0 (the direct child itself exited fine) — status alone
-  // would then read a real timeout as the sandbox-EPERM-but-really-fine
-  // case this function exists to recognize.
-  return Boolean(err && err.code !== 'ETIMEDOUT' && err.status === 0);
 }
 
 async function fileExists(filePath) {
@@ -736,8 +735,12 @@ export async function runDoctor() {
   }
 
   if (options.resources) return runResourceDoctor(process.cwd(), options);
+  if (jsonMode && !probeWorkers && !options.decisionOffload) {
+    const { reportDoctorModels } = await import('./doctor-delegation-inheritance.mjs');
+    return reportDoctorModels(process.cwd(), AIWG_ROOT, providerArg, detectDeployedProviders);
+  }
   if (options.decisionOffload) {
-    const decisionOffload = await collectDecisionOffloadReport(process.cwd());
+    const decisionOffload = await collectDecisionOffloadReport(process.cwd(), { fix: options.fix });
     const warnings = await readNativeSandboxWarnings(process.cwd()).catch(() => []);
     if (jsonMode) console.log(JSON.stringify({ decisionOffload, nativeSandboxWarnings: warnings }, null, 2));
     else {
@@ -985,6 +988,11 @@ export async function runDoctor() {
   } catch {
     workerSectionsConfigFailed = true;
   }
+  const { configuredDeploymentStaleness } = await importImpl(import.meta.url, 'cli/services/deployment-staleness.js');
+  try {
+    for (const item of await configuredDeploymentStaleness(process.cwd(), AIWG_ROOT, workerSectionsConfig)) check('Deployment freshness', 'warn', `${item.message} — ${item.remediation}`);
+  } catch (error) { check('Deployment freshness', 'warn', `Unable to check: ${error.message}`); }
+  const userDeployments = await homeDeploymentReceipts(process.cwd());
   for (const warning of nativeSandboxWarnings(workerSectionsConfig, process.cwd())) {
     check('Native sandbox isolation', 'warn', warning.message);
   }
@@ -1020,6 +1028,7 @@ export async function runDoctor() {
   for (const provName of providersToCheck) {
     const provider = await loadProvider(provName);
     const label = PROVIDER_LABELS[provName] || provName;
+    const checkAgentSourceSize = createAgentSourceSizeCheck(AIWG_ROOT, process.cwd(), provName, packagedAgentInventory);
     if (!provider || !provider.paths) {
       // #270: under installation identity drift the provider inventory comes
       // from the stale canonical install, so name the drift instead of
@@ -1037,7 +1046,7 @@ export async function runDoctor() {
     // is reported instead of rendering as healthy.
     // Deployment receipts describe the selected surface, including kernel-only
     // installs. Source/index inventory is not a count of deployed agent files.
-    const deployments = Object.entries(workerSectionsConfig?.installed ?? {})
+    const deployments = [...Object.entries(workerSectionsConfig?.installed ?? {}), ...userDeployments]
       .filter(([, entry]) => entry?.deployedTo?.[provName]);
     const claimingAgents = deployments
       .filter(([, entry]) => entry.deployedTo[provName].agents > 0);
@@ -1081,10 +1090,12 @@ export async function runDoctor() {
               const fstat = await fs.stat(path.join(agentsPath, f));
               if (fstat.isFile() && fstat.size > AGENT_DEF_CEILING) {
                 const content = await fs.readFile(path.join(agentsPath, f), 'utf8');
+                const sourcePaths = await checkAgentSourceSize(f, content);
                 oversized.push({
+                  sourcePaths,
                   name: f,
                   size: fstat.size,
-                  diagnosis: diagnoseOversizedAgent(
+                  diagnosis: sourcePaths.length ? 'at-source' : diagnoseOversizedAgent(
                     f,
                     content,
                     packagedAgentInventory,
@@ -1106,6 +1117,8 @@ export async function runDoctor() {
             const staleDeployment = oversized.filter(o => o.diagnosis === 'stale-deployment').length;
             const unmanagedLocal = oversized.filter(o => o.diagnosis === 'unmanaged-local').length;
             const diagnoses = [];
+            const atSource = oversized.flatMap(o => o.sourcePaths);
+            if (atSource.length) diagnoses.push(`over the 16 KB ceiling at source: ${[...new Set(atSource)].join(', ')} (fresh deployment produces identical bytes; externalize examples or shorten source)`);
             if (currentPackage > 0) {
               diagnoses.push(
                 `${currentPackage} also exceed the ceiling in current packaged sources (current upstream packaging issue; externalize examples to the catalog)`,
@@ -1240,8 +1253,10 @@ export async function runDoctor() {
     // and don't count against the budget.
     if (!noBudgetCheck) {
       const budgetPath = provider.kernelSkillsPath || provider.paths.skills;
-      await checkSkillBudgetForProvider(provName, label, budgetPath);
-      await checkTotalDeployedSkillBudgetForProvider(provName, label, provider);
+      const remediation = provName === 'claude'
+        ? await claudeSkillRemediation(resolveProviderPath(budgetPath), deployments) : [];
+      await checkSkillBudgetForProvider(provName, label, budgetPath, remediation);
+      await checkTotalDeployedSkillBudgetForProvider(provName, label, provider, remediation);
       await checkStartupContextBudget(provName, label);
       checkCoreRulesSlice(provName, label, provider);
       await checkSubagentDispatchHeadroom(provName, label);
@@ -1545,13 +1560,16 @@ export async function runDoctor() {
   const probeCommand = (name, args, expectStdout = null, validateStdout = null) => {
     try {
       const r = spawnSync(aiwgProbe.file, [...aiwgProbe.prefix, ...args], {
+        env: helperEnvironment(process.env, DEPLOYMENT_HELPER_ENV_ALLOWLIST),
+        stdio: ['ignore', 'pipe', 'pipe'],
         encoding: 'utf-8',
         // Framework discovery can legitimately take longer than ten seconds
         // while the release suite is concurrently packing and rebuilding
         // provider indices. Keep the probe bounded, but align it with the
         // integration runner budget so doctor does not report a false outage.
         timeout: 30_000,
-        shell: process.platform === 'win32',
+        // Node executables and launcher paths may contain spaces (#437).
+        shell: process.platform === 'win32' && !['entrypoint', 'package'].includes(aiwgProbe.via),
         killSignal: 'SIGKILL',
       });
       if (r.error || r.status !== 0) {
@@ -1949,24 +1967,12 @@ export async function runDoctor() {
 
         // default_branch existence — best effort, only when in a git repo
         const defaultBranch = d.default_branch || 'main';
-        try {
-          boundedExecFileSync('git', ['-C', projectDir, 'rev-parse', '--verify', '--quiet', defaultBranch], 'quick', {
-            stdio: 'pipe',
-          });
-        } catch (err) {
-          if (childProcessSucceeded(err)) {
-            // Some sandboxes surface a spawn EPERM even when git returned
-            // status 0 and stdout. Treat that as success; keep real failures.
-          } else {
-          // Branch may not exist locally on a fresh clone; downgrade to info, not error
-            issues.push(`default_branch '${defaultBranch}' not found locally (may be remote-only — this is informational)`);
-          }
-        }
+        const branchInfo = deliveryBranchInfo(projectDir, defaultBranch);
 
         if (issues.length === 0) {
           const mode = d.mode || 'pr-required';
           const merge = d.merge_style || 'rebase-merge';
-          check('Delivery Policy', 'ok', `mode=${mode} merge=${merge} default_branch=${defaultBranch}`);
+          check('Delivery Policy', branchInfo ? 'info' : 'ok', branchInfo ?? `mode=${mode} merge=${merge} default_branch=${defaultBranch}`);
         } else {
           check('Delivery Policy', 'warn', issues.join('; '));
         }
@@ -2312,16 +2318,21 @@ export async function runDoctor() {
       'model-capabilities.v1.json',
     );
     const registry = JSON.parse(await fs.readFile(registryPath, 'utf-8'));
+    const tiers = loadModelConfig(AIWG_ROOT).claude;
     const PINNED_MAP = {
-      sonnet: 'claude-sonnet-5',
-      opus:   'claude-opus-5',
-      haiku:  'claude-haiku-4-5',
+      sonnet: tiers?.coding?.model,
+      opus: tiers?.reasoning?.model,
+      haiku: tiers?.efficiency?.model,
     };
     for (const provName of providersToCheck) {
       const capability = registry.providers?.[provName];
       if (!capability) continue;
       const provider = await loadProvider(provName);
       const label = PROVIDER_LABELS[provName] || provName;
+      if (provName === 'claude' && Object.values(PINNED_MAP).some(id => typeof id !== 'string' || !id.trim())) {
+        check(`${label} Model Policy`, 'warn', 'Claude tiers cannot be resolved; check claude reasoning/coding/efficiency model values in models.json');
+        continue;
+      }
       const dir = resolveProviderPath(provider?.paths?.agents);
       const aliases = [];
       let modeled = 0;
@@ -2565,24 +2576,28 @@ export async function runDoctor() {
     // Non-fatal — never break doctor on the durable-index probe.
   }
 
+  await checkAuthorizationHealth(process.cwd(), check);
+
   // 13c. Fortemi Core prebuilt framework index (#1697) — release packages
   // should include this cache so Fortemi-backed discovery can answer framework
   // queries without forcing a local rebuild first.
   try {
     const local = getFortemiCoreSyncStatus(process.cwd(), 'framework');
     const prebuilt = getFortemiCorePrebuiltStatus('framework');
+    const { fortemiCorePrebuiltRepairHint } = await importImpl(import.meta.url, 'artifacts/fortemi-core-prebuilt-freshness.js');
+    const repairHint = fortemiCorePrebuiltRepairHint(path.resolve(prebuilt.location, '../../..'));
     if (prebuilt.built && !prebuilt.stale) {
       const executable = getFortemiCoreExecutableSkillStatus('framework');
       if (executable.missing.length > 0) {
-        check('fortemi-core-index', 'warn', `prebuilt framework index is missing executable metadata for ${executable.missing.length} source skill(s): ${executable.missing.slice(0, 5).join(', ')} — run "npm run release:fortemi-index" before release packaging`);
+        check('fortemi-core-index', 'warn', `prebuilt framework index is missing executable metadata for ${executable.missing.length} source skill(s): ${executable.missing.slice(0, 5).join(', ')} — ${repairHint}`);
       } else {
         const localNote = local.built && !local.stale ? '; local cache also ready' : '';
         check('fortemi-core-index', 'ok', `prebuilt framework index present (${prebuilt.itemCount ?? 0} items; ${executable.packagedExecutableCount}/${executable.sourceExecutableCount} executable skills preserved${localNote})`);
       }
+    } else if (prebuilt.optedIn && prebuilt.stale) {
+      check('fortemi-core-index', 'warn', `${prebuilt.reason ?? 'prebuilt framework index is stale'} — ${repairHint}`);
     } else if (local.built && !local.stale) {
       check('fortemi-core-index', 'ok', `local framework cache ready (${local.itemCount ?? 0} items); prebuilt package index not present`);
-    } else if (prebuilt.optedIn && prebuilt.stale) {
-      check('fortemi-core-index', 'warn', `${prebuilt.reason ?? 'prebuilt framework index is stale'} — run "npm run release:fortemi-index" before release packaging`);
     } else {
       check('fortemi-core-index', 'info', 'no prebuilt framework index packaged; Fortemi discovery will require "aiwg index sync --backend fortemi-core --graph framework"');
     }
@@ -2629,7 +2644,9 @@ export async function runDoctor() {
     const msg = `${errors} error(s), ${warnings} warning(s), ${pass} passed`;
     console.log(isTTY ? chalk.red(`  ✗ ${msg}`) : `  FAIL ${msg}`);
     console.log('');
-    process.exit(1);
+    // Let pipe writes drain before exiting; large reports otherwise lose the summary under load.
+    process.exitCode = 1;
+    return 1;
   } else if (warnings > 0) {
     const msg = `${warnings} warning(s), ${pass} passed`;
     console.log(isTTY ? chalk.yellow(`  ⚠ ${msg}`) : `  WARN ${msg}`);

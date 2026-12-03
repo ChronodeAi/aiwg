@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -28,7 +29,7 @@ const PROVIDERS = [
   { id: 'factory', root: (project: string) => join(project, '.factory/skills'), standardRoot: (project: string) => join(project, '.factory/.aiwg/skills') },
   { id: 'opencode', root: (project: string) => join(project, '.opencode/skill'), standardRoot: (project: string) => join(project, '.opencode/.aiwg/skill') },
   { id: 'warp', root: (project: string) => join(project, '.warp/skills'), standardRoot: (project: string) => join(project, '.warp/.aiwg/skills') },
-  { id: 'windsurf', root: (project: string) => join(project, '.windsurf/skills'), standardRoot: (project: string) => join(project, '.windsurf/.aiwg/skills') },
+  { id: 'devin', root: (project: string) => join(project, '.devin/skills'), standardRoot: (project: string) => join(project, '.devin/.aiwg/skills') },
   { id: 'grokbot', root: (_project: string, home: string) => join(home, 'configured-grokbot-skills'), standardRoot: (_project: string, home: string) => join(home, 'configured-grokbot-skills/.aiwg/skills') },
   { id: 'hermes', root: (_project: string, home: string) => join(home, '.hermes/skills'), standardRoot: (_project: string, home: string) => join(home, '.hermes/skills/.aiwg') },
   { id: 'openclaw', root: (_project: string, home: string) => join(home, '.openclaw/skills/aiwg'), standardRoot: (_project: string, home: string) => join(home, '.openclaw/.aiwg/skills') },
@@ -41,20 +42,29 @@ const PROVIDERS = [
 ] as const;
 
 function skillDirs(parent: string): string[] {
-  try {
-    return readdirSync(parent)
-      .map(name => join(parent, name))
-      .filter(candidate => statSync(candidate).isDirectory())
-      .filter(candidate => {
-        try {
-          return statSync(join(candidate, 'SKILL.md')).isFile();
-        } catch {
-          return false;
-        }
-      });
-  } catch {
-    return [];
-  }
+  let entries: string[];
+  try { entries = readdirSync(parent); } catch { return []; }
+  return entries.map(name => join(parent, name))
+    .filter(candidate => statSync(candidate).isDirectory())
+    .filter(candidate => {
+      try { if (!statSync(join(candidate, 'SKILL.md')).isFile()) return false; }
+      catch { return false; }
+      const receiptFile = join(candidate, '.aiwg-manifest.json');
+      const receipt = existsSync(receiptFile) ? JSON.parse(readFileSync(receiptFile, 'utf8')) : null;
+      if (receipt?.managed?.['SKILL.md']?.kind === 'pr-steward-guidance') {
+        expect(candidate).toContain('/.claude/skills/steward');
+        expect(readFileSync(join(candidate, '.aiwg-managed'), 'utf8')).toBe('aiwg-pr-steward-guidance-v1\n');
+        const stat = lstatSync(join(candidate, 'SKILL.md'));
+        expect(stat.isFile()).toBe(true);
+        expect(stat.nlink).toBe(1);
+        const body = readFileSync(join(candidate, 'SKILL.md'), 'utf8');
+        expect(body).toContain('Never merge');
+        expect(body).toContain('never force-push');
+        expect(Buffer.byteLength(body)).toBeLessThanOrEqual(16 * 1024);
+        return false; // A bundled watcher input is not an AIWG kernel skill.
+      }
+      return true;
+    });
 }
 
 /** Bulk deploys skip explicit-install and contributor-only addons, so the kernel inventory does too. */
@@ -88,6 +98,17 @@ function canonicalKernelNames(): string[] {
 }
 
 const EXPECTED_KERNEL = canonicalKernelNames();
+// Keep expected names independent of the deployer while honoring Claude's namespace.
+const claudeBuiltins = JSON.parse(readFileSync(join(REPO_ROOT, 'tools/agents/providers/claude-builtins.json'), 'utf8'));
+const CLAUDE_SKILL_DEPLOY_NAMES: Record<string, string> = {
+  steward: 'aiwg-steward-routing',
+  ...claudeBuiltins.skillDeployNames,
+};
+function kernelNamesFor(provider: string): string[] {
+  return EXPECTED_KERNEL.map(name => provider === 'claude'
+    ? CLAUDE_SKILL_DEPLOY_NAMES[name] ?? name : name).sort();
+}
+
 const CODEX_LISTING_CHAR_CAP = 8_000;
 const DEPLOY_CHILD_TIMEOUT_MS = 60_000;
 const SINGLE_DEPLOY_TEST_TIMEOUT_MS = DEPLOY_CHILD_TIMEOUT_MS + 15_000;
@@ -154,7 +175,9 @@ afterAll(() => {
 
 describe('kernel deployment conformance', () => {
   it('has a non-empty, unique canonical kernel inventory', () => {
-    expect(EXPECTED_KERNEL.length).toBe(27);
+    expect(EXPECTED_KERNEL.length).toBe(29);
+    expect(EXPECTED_KERNEL).toContain('cicd-quickref');
+    expect(EXPECTED_KERNEL).toContain('ux-quickref');
     expect(EXPECTED_KERNEL).toContain('film-production-quickref');
     // pm-os is explicit-install: `aiwg use pm-os` ships its quickref, `aiwg use all` does not.
     expect(EXPECTED_KERNEL).not.toContain('pm-os-quickref');
@@ -182,7 +205,7 @@ describe('kernel deployment conformance', () => {
           .map(dir => dir.split('/').at(-1)!)
           .sort();
 
-        expect(deployed).toEqual(EXPECTED_KERNEL);
+        expect(deployed).toEqual(kernelNamesFor(provider.id));
         expect(existsSync(join(deployedRoot, 'harness-memory-maintenance', 'SKILL.md'))).toBe(false);
         expect(existsSync(join(provider.standardRoot(project, home), 'harness-memory-maintenance', 'SKILL.md'))).toBe(false);
         for (const name of deployed) {
@@ -207,7 +230,7 @@ describe('kernel deployment conformance', () => {
         const fullRoot = provider.root(fullDeploy.project, fullDeploy.home);
         const fullStandardRoot = provider.standardRoot(fullDeploy.project, fullDeploy.home);
         expect(existsSync(join(fullStandardRoot, 'voice-apply', 'SKILL.md'))).toBe(true);
-        for (const kernelName of EXPECTED_KERNEL) {
+        for (const kernelName of kernelNamesFor(provider.id)) {
           expect(
             existsSync(join(fullRoot, kernelName, 'SKILL.md')),
             `${provider.id}/${kernelName}`,
@@ -233,8 +256,8 @@ describe('kernel deployment conformance', () => {
     expect(existsSync(stale)).toBe(false);
     expect(existsSync(operator)).toBe(true);
     expect(skillDirs(root).map(dir => dir.split('/').at(-1)!).filter(name =>
-      EXPECTED_KERNEL.includes(name)
-    ).sort()).toEqual(EXPECTED_KERNEL);
+      kernelNamesFor('claude').includes(name)
+    ).sort()).toEqual(kernelNamesFor('claude'));
   }, DOUBLE_DEPLOY_TEST_TIMEOUT_MS);
 
   for (const provider of PROVIDERS) {
@@ -254,8 +277,8 @@ describe('kernel deployment conformance', () => {
       expect(existsSync(join(repairedStandardRoot, 'voice-apply'))).toBe(false);
       expect(existsSync(operator)).toBe(true);
       expect(skillDirs(repairedKernelRoot).map(dir => dir.split('/').at(-1)!).filter(name =>
-        EXPECTED_KERNEL.includes(name)
-      ).sort()).toEqual(EXPECTED_KERNEL);
+        kernelNamesFor(provider.id).includes(name)
+      ).sort()).toEqual(kernelNamesFor(provider.id));
 
       if (provider.id === 'codex') {
         const stats = codexListingStats(repairedKernelRoot);
@@ -314,11 +337,11 @@ describe('kernel deployment conformance', () => {
   }, DOUBLE_DEPLOY_TEST_TIMEOUT_MS);
 
   it('matches the command mirror policy for every deployable provider', () => {
-    const commandProviders = ['factory', 'opencode', 'warp', 'windsurf', 'copilot', 'codex', 'openclaw'];
+    const commandProviders = ['factory', 'opencode', 'warp', 'copilot', 'codex', 'openclaw'];
     // #236: muse deploys skills natively (no command translation; writers land
     // agents/commands/rules as indexed-only), so it mirrors the native-only
     // peers (hermes/openhuman/grokbot).
-    const nativeOnlyProviders = ['claude', 'cursor', 'grokbot', 'hermes', 'openhuman', 'pi', 'muse'];
+    const nativeOnlyProviders = ['claude', 'cursor', 'devin', 'grokbot', 'hermes', 'openhuman', 'pi', 'muse'];
     expect(PROVIDERS.map(provider => provider.id).sort()).toEqual(
       [...commandProviders, ...nativeOnlyProviders].sort(),
     );

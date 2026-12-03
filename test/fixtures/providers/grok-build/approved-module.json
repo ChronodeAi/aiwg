@@ -7,7 +7,7 @@
     "packageVersion": "1",
     "modulePath": "lib/grok-build-adapter.mjs",
     "interfaceVersion": 1,
-    "sha256": "sha256:e271edaac40b5265e89c734c2dca7bab3913dd41dfaac063ba04964754e29ada",
+    "sha256": "sha256:72289eea18bbccc464e8e8efb74c8f7d5a8605eeb7e24151beb15854e344c91a",
     "adapterIds": ["grok-build"],
     "platforms": ["linux"]
   }

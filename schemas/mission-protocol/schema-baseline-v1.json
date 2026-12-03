@@ -278,6 +278,436 @@
     }
   },
   "$defs": {
+    "missionLoopV1": {
+      "type": "object",
+      "description": "Opt-in bounded Ralph body inside one mission task or flow step (revision 1).",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "criterion",
+        "maxIterations"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "criterion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "\\S"
+        },
+        "maxIterations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      }
+    },
+    "missionLoopResultV1": {
+      "type": "object",
+      "description": "Node-local loop outcome. Verifier diagnostics are bounded to 4096 characters.",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "criterion",
+        "maxIterations",
+        "iterations",
+        "status"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "criterion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096,
+          "pattern": "\\S"
+        },
+        "maxIterations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        },
+        "iterations": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "status": {
+          "enum": [
+            "passed",
+            "exhausted",
+            "failed"
+          ]
+        },
+        "lastVerifierOutput": {
+          "type": "string",
+          "maxLength": 4096
+        }
+      }
+    },
+    "missionGrowthPolicyV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "mode",
+        "taskCap"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "mode": {
+          "const": "evaluate-then-grow"
+        },
+        "maxRounds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "taskCap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "missionGrowthEvidenceV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "cycleId",
+        "resultDigest"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "cycleId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "resultDigest": {
+          "$ref": "#/$defs/missionCycleIdentityV1"
+        },
+        "inputIdentity": {
+          "$ref": "#/$defs/missionCycleIdentityV1"
+        }
+      }
+    },
+    "missionGrowthDecisionV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "reason",
+        "evidence",
+        "cycles"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/missionGrowthEvidenceV1"
+          }
+        },
+        "cycles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "runtime",
+              "prompt",
+              "dependsOn"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "runtime": {
+                "type": "string",
+                "minLength": 1
+              },
+              "loop": {
+                "$ref": "#/$defs/missionLoopV1"
+              },
+              "prompt": {
+                "type": "string",
+                "minLength": 1
+              },
+              "dependsOn": {
+                "type": "array",
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/missionCycleInputsV1/$defs/jsonValue"
+            }
+          }
+        }
+      }
+    },
+    "missionGrowthLedgerV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "maxRounds",
+        "taskCap",
+        "initialCycleIds",
+        "rounds",
+        "decisions",
+        "status"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "maxRounds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "taskCap": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "initialCycleIds": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "version",
+              "reason",
+              "evidence",
+              "cycles",
+              "round",
+              "disposition"
+            ],
+            "properties": {
+              "version": {
+                "const": 1
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 4096
+              },
+              "evidence": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "$ref": "#/$defs/missionGrowthEvidenceV1"
+                }
+              },
+              "cycles": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "id",
+                    "runtime",
+                    "prompt",
+                    "dependsOn"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "runtime": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "loop": {
+                      "$ref": "#/$defs/missionLoopV1"
+                    },
+                    "prompt": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "dependsOn": {
+                      "type": "array",
+                      "uniqueItems": true,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "additionalProperties": {
+                    "$ref": "#/$defs/missionCycleInputsV1/$defs/jsonValue"
+                  }
+                }
+              },
+              "round": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "disposition": {
+                "enum": [
+                  "appended",
+                  "complete",
+                  "budget-exhausted"
+                ]
+              }
+            }
+          }
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "complete",
+            "budget-exhausted",
+            "blocked",
+            "evaluation-failed"
+          ]
+        },
+        "report": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "missionRecoveryPolicyV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "attemptHistory": {
+          "type": "boolean"
+        },
+        "inputIdentity": {
+          "type": "boolean"
+        },
+        "corrections": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "missionRecoveryDetailsV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version"
+      ],
+      "properties": {
+        "version": {
+          "const": 1
+        },
+        "history": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "attempt",
+                "priorError"
+              ],
+              "properties": {
+                "attempt": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "priorError": {
+                  "type": "string",
+                  "maxLength": 2048
+                },
+                "verifierOutput": {
+                  "type": "string",
+                  "maxLength": 4096
+                }
+              }
+            }
+          }
+        },
+        "stale": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "invalidated": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "missionCycleIdentityV1": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "missionCycleInputsV1": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/missionCycleInputsV1/$defs/jsonValue" },
+      "$defs": {
+        "jsonValue": {
+          "anyOf": [
+            { "type": "null" },
+            { "type": "boolean" },
+            { "type": "string" },
+            { "type": "number" },
+            { "type": "array", "items": { "$ref": "#/$defs/missionCycleInputsV1/$defs/jsonValue" } },
+            { "type": "object", "additionalProperties": { "$ref": "#/$defs/missionCycleInputsV1/$defs/jsonValue" } }
+          ]
+        }
+      }
+    },
     "extensions": {
       "type": "object",
       "propertyNames": {

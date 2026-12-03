@@ -12,7 +12,7 @@
  * Pattern matches src/cli/handlers/sdlc-accelerate.ts — same agent-spawn
  * conventions, same provider gating, same --params / --dangerous handling.
  *
- * @architecture @.aiwg/architecture/decisions/ADR-023-contributor-discovery-convention.md
+ * @architecture @docs/contributing/contributor-quickstart.md
  * @issue #943
  */
 
@@ -308,7 +308,7 @@ REPORTING:
 AGENT OPTIONS:
   --provider <name>       Agent system to use (default: claude)
                           Spawnable: ${spawnable}
-                          IDE-integrated (guidance only): copilot, cursor, factory, warp, windsurf
+                          IDE-integrated (guidance only): copilot, cursor, factory, warp, devin
   --dangerous             Enable unrestricted mode (passes provider's native flag).
   --params "<args>"       Pass arbitrary args verbatim to the agent binary.
 

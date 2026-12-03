@@ -52,7 +52,7 @@ export interface GateStatistic {
   bound?: 'upper' | 'lower';
   levelBps?: number | GateParamRef;
   mode?: 'non-inferiority' | 'superiority';
-  marginBps?: number;
+  marginBps?: number | GateParamRef;
   seed?: number;
   resamples?: number;
   bounds?: readonly [number, number];
@@ -184,6 +184,8 @@ export interface GateBinding {
     references: GateReference[];
     metricProviders: GateProviderPin[];
     ceiling?: GateOutcome;
+    /** Versioned retained qualification policy. Structural reports refuse upstream inputs. */
+    integrityPolicy?: 'qualification-release/v1' | 'structural/v1';
     registeredAt: string;
     frozenAt: string;
     /**

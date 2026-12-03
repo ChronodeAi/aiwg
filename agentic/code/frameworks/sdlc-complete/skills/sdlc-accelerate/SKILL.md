@@ -22,7 +22,7 @@ commandHint:
 > aiwg show skill <name> --body
 > ```
 >
-> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `steward`) are directly invokable as slash commands. See [skill-discovery rule](../../../addons/aiwg-utils/rules/skill-discovery.md).
+> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `aiwg-steward-routing` on Claude Code) are directly invokable as slash commands. See [skill-discovery rule](../../../addons/aiwg-utils/rules/skill-discovery.md).
 
 
 # SDLC Accelerate
@@ -38,6 +38,19 @@ When invoked with `/sdlc-accelerate <description> [options]`:
 3. **Handle gates** with focused questions instead of manual workflows
 4. **Track state** for resume capability
 5. **Produce** a Construction Ready Brief at completion
+
+## Natural Language Triggers
+
+Users may say:
+- "sdlc accelerate"
+- "accelerate sdlc"
+- "bootstrap project"
+- "ramp up sdlc"
+- "construction ready"
+- "fast track sdlc"
+- "take this idea to construction"
+- "get us to construction ready"
+- "bootstrap the sdlc for [project description]"
 
 ## Switches
 
@@ -151,11 +164,12 @@ With `--dry-run`: detect entry point, show planned phases with commands to invok
 
 ## References
 
-- @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/flows/ — Phase flow templates
-- @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/ — Artifact templates used in each phase
-- @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/agents/ — Agent catalog for agent dispatch
+- The deployed flow prompts (`flow-concept-to-inception`, `flow-gate-check`, `flow-inception-to-elaboration`, `flow-elaboration-to-construction`) — phase flows; each names the templates it uses
+- The deployed agents — agent catalog for agent dispatch
 - @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/schemas/flows/accelerate-state.yaml — State file schema
 - @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/management/construction-ready-brief-template.md — Final brief template
 - @$AIWG_ROOT/src/cli/handlers/sdlc-accelerate.ts — CLI command handler
 - @$AIWG_ROOT/docs/cli-reference.md — CLI reference entry
 - @$AIWG_ROOT/agentic/code/addons/agent-loop/skills/ralph/SKILL.md — Agent loop pattern (used in doc generation refinement)
+
+<!-- Source of truth: agentic/code/frameworks/sdlc-complete/skills/sdlc-accelerate/SKILL.md. The aiwg-utils copy (agentic/code/addons/aiwg-utils/skills/sdlc-accelerate/SKILL.md) must stay byte-identical; test/unit/frameworks/sdlc-accelerate-consistency.test.ts checks it. -->

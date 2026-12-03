@@ -15,12 +15,13 @@ const NATIVE_CONTROLS: Record<string, WrapperControls> = {
   opencode: { model: 'model' }, omp: { model: 'model', effort: 'thinkingLevel' },
 };
 export const GLOBAL_WRAPPER_SETTINGS: Record<string, string> = {
+  antigravity: 'Antigravity agy --model selects the session model',
   hermes: 'Hermes config.yaml: delegation.model / delegation.effort',
   warp: 'Warp agent run --model <MODEL_ID> (run/profile-wide); effort: unavailable',
   muse: 'Muse --model / --reasoning-effort; $XDG_CONFIG_HOME/muse/settings.json model supplies the model fallback',
   grokbot: 'Grok Bot model: unavailable; effort: unavailable (no verified native setting in the provider catalog)',
 };
-const GLOBAL_ONLY = new Set(['warp', 'hermes', 'grokbot', 'muse']);
+const GLOBAL_ONLY = new Set(['antigravity', 'warp', 'hermes', 'grokbot', 'muse']);
 
 export function wrapperControls(provider: string): WrapperControls {
   return NATIVE_CONTROLS[provider] ?? {};
@@ -63,9 +64,13 @@ export function wrapperModelRisks(provider: string, artifact: DeployedWrapperCon
   const premium = !!state.effectiveModel && (Object.values(catalog.providers)
     .some(entry => matches([entry?.tiers?.premium?.id, entry?.roles.reasoning.id]))
     || (provider === 'claude' && state.effectiveModel === 'opus'));
+  // Muse's explicit session setting elects its sole catalog model without cross-provider pins.
+  const muse = catalog.providers.muse;
+  const museSessionElected = provider === 'muse' && !!muse && !muse.tiers
+    && Object.values(muse.roles).every(entry => entry.id === artifact.inheritedModel);
   // Flagship always needs an operator election, pinned or not. Premium is a normal ladder tier
   // (the reasoning role's default), so it is a risk only when a wrapper inherits it.
-  if ((flagship || (premium && state.model !== 'pinned')) && !flagshipElected(artifact)) {
+  if ((flagship || (premium && state.model !== 'pinned' && !museSessionElected)) && !flagshipElected(artifact)) {
     findings.push('delegation.flagship-inheritance');
   }
   return findings;
@@ -112,11 +117,11 @@ export function wrapperEnforcementReport(provider: string, artifact?: DeployedWr
   const details: Record<string, string> = {
     claude: 'Use AIWG wrappers or an explicit invocation model. Unpinned general-purpose agents inherit; CLAUDE_CODE_SUBAGENT_MODEL supplies a fallback and CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1 can override pins.',
     omp: 'Native model and thinkingLevel fields can pin exact operator role models; configured/* catalog entries are placeholders.',
-    'grok-build': 'Not enforced: native-agent model translation remains gated by #2577; configured selectors do not establish tier enforcement.',
+    'grok-build': 'Grok Build 1.0.77: frontmatter model is ignored; agents inherit the session model. Select worker models with CLI -m; role/tier intent is informational.',
     openclaw: 'Markdown wrapper mirrors do not set native subagents.model or per-spawn overrides.',
     openhuman: 'User harness wrappers carry semantic model hints; project wrappers omit model. Neither is an exact pin.',
-    antigravity: 'Wrapper mirrors do not project native CLI model/effort flags.',
-    windsurf: 'Portable wrapper model selection is unsupported; the main UI session controls selection.',
+    antigravity: 'Wrapper mirrors do not select a session model or effort; per-skill model controls are unsupported. An unknown session model does not establish per-artifact flagship inheritance.',
+    devin: 'Portable wrapper model selection is unsupported; the main UI session controls selection.',
     pi: 'Agents are reference skills; CLI model/thinking flags are separate from deployed wrappers.',
     'deepseek-harness': 'Agent references do not pin the configured Harness route.',
     hermes: 'All delegated workers share the provider delegation configuration.',

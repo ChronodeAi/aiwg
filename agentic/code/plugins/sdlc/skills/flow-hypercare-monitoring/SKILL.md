@@ -182,7 +182,7 @@ Based on your answers, I'll adjust:
    ```
    # Agent 1: Operations Manager
    Task(
-       subagent_type="operations-manager",
+       subagent_type="reliability-engineer",
        description="Create hypercare team roster and on-call rotation",
        prompt="""
        Read ORR team assignments and contacts
@@ -504,7 +504,7 @@ Based on your answers, I'll adjust:
 1. **Generate Daily Standup Report** (automated):
    ```
    Task(
-       subagent_type="operations-manager",
+       subagent_type="reliability-engineer",
        description="Generate daily hypercare standup report",
        prompt="""
        Read daily reports:
@@ -600,7 +600,7 @@ Based on your answers, I'll adjust:
    ```
    # On Day 7, 14, etc.:
    Task(
-       subagent_type="operations-manager",
+       subagent_type="reliability-engineer",
        description="Generate weekly hypercare summary",
        prompt="""
        Read all daily standups for week: .aiwg/deployment/hypercare-standup-*.md
@@ -727,7 +727,7 @@ Based on your answers, I'll adjust:
 1. **Validate Exit Criteria** (on final day or when user requests):
    ```
    Task(
-       subagent_type="operations-manager",
+       subagent_type="reliability-engineer",
        description="Validate hypercare exit criteria",
        prompt="""
        Read all hypercare artifacts
@@ -782,7 +782,7 @@ Based on your answers, I'll adjust:
 2. **Generate Hypercare Exit Report** (comprehensive final report):
    ```
    Task(
-       subagent_type="operations-manager",
+       subagent_type="reliability-engineer",
        description="Generate comprehensive hypercare exit report",
        prompt="""
        Read all hypercare artifacts:
@@ -1208,10 +1208,10 @@ This orchestration succeeds when:
 ## References
 
 **Templates** (via $AIWG_ROOT):
-- Operational Readiness Review: `templates/deployment/operational-readiness-review-template.md`
-- SLO/SLI Definition: `templates/deployment/slo-sli-template.md`
-- Incident Response Runbook: `templates/support/incident-response-runbook-template.md`
-- Support Plan: `templates/support/support-plan-template.md`
+- Operational Readiness Review: `agentic/code/frameworks/sdlc-complete/templates/reliability/operational-readiness-review-template.md`
+- SLO/SLI Definition: `agentic/code/frameworks/sdlc-complete/templates/reliability/slo-sli-template.md`
+- Incident Response Runbook: `agentic/code/frameworks/sdlc-complete/templates/deployment/support-runbook-template.md`
+- Support Plan: `agentic/code/frameworks/sdlc-complete/templates/deployment/support-runbook-template.md`
 
 **Related Flows**:
 - Gate Check: `commands/flow-gate-check.md`

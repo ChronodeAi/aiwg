@@ -1,7 +1,8 @@
 // Synthetic containment evidence exercises the real launcher and retry gate.
 import { trackWorkerProcess, trackWorkerPidFile } from '../../fixtures/ralph-external/worker-process-inventory.mjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { rm } from '../../helpers/worker-capture-cleanup.mjs';
 import { spawn } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -10,7 +11,7 @@ import { resolveWorkerInvocation } from '../../../src/serve/worker-invocation.js
 import { inspectWorkerPath } from '../../../src/serve/worker-invocation-paths.js';
 import { SessionLauncher, verifyRetryPredecessor } from '../../../tools/ralph-external/session-launcher.mjs';
 import { resolveRetryReference } from '../../../tools/ralph-external/lib/worker-launch-cli.mjs';
-import { observeWorkerTermination, recheckWorkerTermination } from '../../../tools/ralph-external/lib/worker-termination.mjs';
+import { observeWorkerTermination, recheckWorkerTermination, sampleGroupStates } from '../../../tools/ralph-external/lib/worker-termination.mjs';
 import { getWorkerIsolationStatus } from '../../../tools/ralph-external/lib/worker-isolation.mjs';
 import { sampleWorkerIdentity } from '../../../tools/ralph-external/process-monitor.mjs';
 import { systemdClientFixture } from '../../fixtures/systemd-client.js';
@@ -24,7 +25,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
-async function fixture(mode = 'degraded', scenario = 'empty', recovery = true) {
+async function fixture(mode = 'degraded', scenario = 'empty', recovery = true, ownedGroup = false) {
   const root = await mkdtemp(join(tmpdir(), 'aiwg-termination-')); roots.push(root);
   const work = join(root, 'work'); await mkdir(work);
   const brief = join(root, 'brief'); await writeFile(brief, 'Synthetic termination task.');
@@ -41,7 +42,7 @@ async function fixture(mode = 'degraded', scenario = 'empty', recovery = true) {
     const child = spawn(options.command, options.args,
       { cwd: options.cwd, env: options.env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     trackWorkerProcess(child.pid);
-    return { mode, child };
+    return { mode, child, ownedGroup };
   };
   const attempt = async (n, extra = {}) => {
     const plan = await resolveWorkerInvocation(f.snapshot, { role: 'coding', task: 'implementation', group: 'workers',
@@ -94,14 +95,39 @@ describe('T-OG-04 confirmed owned containment (#3674)', () => {
     expect(JSON.parse(await readFile(join(f.root, 'run-1/exit.json'), 'utf8')).termination).toBe('uncertain');
   });
 
+  it.each([true, false])('confirms an uncaptured detached worker with empty containment (recovery %s)', async recovery => {
+    const f = await fixture('degraded', 'empty', recovery, true);
+    const first = await f.attempt(1, { sampleIdentity: () => null });
+    expect(first).toMatchObject({ workerTermination: 'confirmed', termination: 'confirmed', descendants: 'none' });
+    expect(JSON.parse(await readFile(join(f.root, 'run-1/process.json'), 'utf8')))
+      .toMatchObject({ worker: null, ownership: 'unknown' });
+    const retryOf = await reference(join(f.root, 'run-1'));
+    expect(await f.attempt(2, { retryOf, sampleIdentity: () => null })).toMatchObject({ termination: 'confirmed' });
+  });
+
+  it.each(['live', 'escaped'])('blocks retry after an uncaptured detached worker leaves a %s descendant', async scenario => {
+    const f = await fixture('degraded', scenario, true, true);
+    const first = await f.attempt(1, { sampleIdentity: () => null });
+    descendants.push(Number(await readFile(join(f.root, 'child.pid'), 'utf8')));
+    expect(first).toMatchObject({ workerTermination: 'confirmed', termination: 'uncertain', descendants: 'unknown' });
+    expect(first.terminationMissing).toContain(scenario === 'live' ? 'signal-0 still finds members' : 'still carries invocation marker');
+    expect(JSON.parse(await readFile(join(f.root, 'run-1/process.json'), 'utf8')))
+      .toMatchObject({ worker: null, ownership: 'unknown' });
+    await expect(f.attempt(2)).rejects.toMatchObject({ code: 'OPEN_TASK_PREDECESSOR' });
+    await expect(f.attempt(3, { retryOf: await reference(join(f.root, 'run-1')) }))
+      .rejects.toMatchObject({ code: 'UNCERTAIN_TERMINATION' });
+  });
+
   it('reconciles historical uncertain empty-group evidence before linking a retry', async () => {
     const f = await fixture();
     const first = await f.attempt(1);
     const file = join(f.root, 'run-1/exit.json');
-    await writeFile(file, JSON.stringify({ ...first, termination: 'uncertain', descendants: 'unknown' }));
+    await writeFile(file, JSON.stringify({ ...first, termination: 'uncertain', descendants: 'unknown',
+      terminationMissing: 'historical uncertain scan', healthEvidence: { ...first.healthEvidence, terminationMissing: 'historical uncertain scan' } }));
     const retryOf = await reference(join(f.root, 'run-1'));
     expect(await f.attempt(2, { retryOf, checkDescendants: true })).toMatchObject({ termination: 'confirmed' });
-    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ termination: 'confirmed', descendants: 'none' });
+    expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ termination: 'confirmed', descendants: 'none', terminationMissing: null,
+      healthEvidence: { terminationMissing: null } });
   });
 
   it.each(['native-sandbox', 'degraded'])('refuses an escaped setsid descendant in %s, including recheck', async mode => {
@@ -111,6 +137,8 @@ describe('T-OG-04 confirmed owned containment (#3674)', () => {
     expect(sampleWorkerIdentity(pid).pgid).toBe(pid);
     expect(first).toMatchObject({ exitCode: 0, workerTermination: 'confirmed', groupMembersRemaining: 0,
       termination: 'uncertain', descendants: 'unknown' });
+    expect(first.terminationMissing).toContain('same-uid process still carries invocation marker');
+    expect(first.healthEvidence.terminationMissing).toBe(first.terminationMissing);
     expect(await readFile(join(f.root, 'child.pid.env'), 'utf8')).toBe(first.invocationId);
     const retryOf = await reference(join(f.root, 'run-1'));
     await expect(f.attempt(2, { retryOf })).rejects.toThrow(/escaped-descendant evidence/);
@@ -129,6 +157,34 @@ describe('T-OG-04 confirmed owned containment (#3674)', () => {
       { ...base, kill: () => { throw Object.assign(new Error(), { code: 'EPERM' }); } },
       { ...base, identity: null }, { ...base, workerExited: false },
     ]) expect(observeWorkerTermination(evidence).confirmed).toBe(false);
+  });
+
+  it('treats a group whose observed members are all zombies as empty, and nothing weaker (#3853)', () => {
+    const supervisor = sampleWorkerIdentity(process.pid);
+    const identity = { ...supervisor, pid: 2147483646, pgid: 2147483646 };
+    const scan = vi.fn(() => ({ confirmed: true, missing: null }));
+    const base = { workerExited: true, identity, supervisor, invocationId: 'synthetic-zombie-invocation', kill: () => {}, scan };
+    expect(observeWorkerTermination({ ...base, groupStates: () => ({ zombies: 2, live: 0, unreadable: 0 }) }).confirmed).toBe(true);
+    expect(scan).toHaveBeenCalledTimes(1);
+    for (const groupStates of [() => ({ zombies: 0, live: 0, unreadable: 0 }), () => ({ zombies: 1, live: 1, unreadable: 0 }),
+      () => ({ zombies: 1, live: 0, unreadable: 1 }), () => null]) {
+      expect(observeWorkerTermination({ ...base, groupStates })).toMatchObject({ confirmed: false, retryable: true });
+    }
+    expect(scan).toHaveBeenCalledTimes(1);
+  });
+
+  it.runIf(process.platform === 'linux')('counts a real unreaped child as a zombie member of its group', async () => {
+    // The shell starts a child, then execs sleep, which never waits for it.
+    const leader = spawn('sh', ['-c', 'sleep 0 & exec sleep 5'], { detached: true, stdio: 'ignore' });
+    trackWorkerProcess(leader.pid);
+    try {
+      let states = null;
+      for (let i = 0; i < 50 && !(states?.zombies > 0); i++) {
+        await new Promise(resolve => setTimeout(resolve, 20));
+        states = sampleGroupStates(leader.pid);
+      }
+      expect(states).toMatchObject({ zombies: 1, live: 1 });
+    } finally { try { process.kill(-leader.pid, 'SIGKILL'); } catch {} }
   });
 
   it('requires unit exit, inactivity and a positively empty cgroup, independent of leader group', () => {
@@ -151,6 +207,17 @@ describe('T-OG-04 confirmed owned containment (#3674)', () => {
     expect(observeWorkerTermination({ mode: 'systemd-unit', workerExited: true, native: status('ActiveState=unknown\n') }).confirmed).toBe(false);
   });
 
+  it('#4158 treats a garbage-collected successful unit as an empty cgroup only with exit evidence', () => {
+    const clients = systemdClientFixture(); roots.push(clients.root); vi.stubEnv('PATH', clients.root);
+    const status = (extra = '') => getWorkerIsolationStatus('synthetic-collected', { spawn: () => ({ status: 0,
+      stdout: `ActiveState=inactive\nResult=success\nMemoryMax=infinity\nLoadState=not-found\nMainPID=0\nControlGroup=\n${extra}` }) });
+    expect(status().cgroupEmpty).toBe(true);
+    expect(observeWorkerTermination({ mode: 'systemd-unit', workerExited: true, native: status() }).confirmed).toBe(true);
+    expect(observeWorkerTermination({ mode: 'systemd-unit', native: status() }).confirmed).toBe(false);
+    expect(status('MainPID=42\n').cgroupEmpty).toBeUndefined();
+    expect(status('TasksCurrent=1\n').cgroupEmpty).toBeUndefined();
+  });
+
   it.each(['empty', 'populated', 'missing', 'denied'])('reads recursive cgroup evidence conservatively: %s', state => {
     const clients = systemdClientFixture(); roots.push(clients.root); vi.stubEnv('PATH', clients.root);
     const native = getWorkerIsolationStatus('synthetic-unit', { spawn: () => ({ status: 0,
@@ -166,7 +233,11 @@ describe('T-OG-04 confirmed owned containment (#3674)', () => {
   it('keeps an exited worker with unknown owned identity uncertain and names the required evidence', async () => {
     const f = await fixture();
     const first = await f.attempt(1, { sampleIdentity: () => null });
-    expect(first).toMatchObject({ exitCode: 0, termination: 'uncertain', descendants: 'unknown' });
+    expect(first).toMatchObject({ exitCode: 0, termination: 'uncertain', descendants: 'unknown',
+      terminationMissing: expect.stringContaining('launcher-owned process group identity') });
+    expect(first.healthEvidence.terminationMissing).toBe(first.terminationMissing);
+    expect(JSON.parse(await readFile(join(f.root, 'run-1/exit.json'), 'utf8')).terminationMissing).toBe(first.terminationMissing);
+    expect(JSON.parse(await readFile(join(f.root, 'run-1/health.json'), 'utf8')).evidence.terminationMissing).toBe(first.terminationMissing);
     await expect(verifyRetryPredecessor(await reference(join(f.root, 'run-1')), { inspect: inspectWorkerPath, checkDescendants: true }))
       .rejects.toThrow(/launcher-owned process group identity.*--check-descendants/);
   });

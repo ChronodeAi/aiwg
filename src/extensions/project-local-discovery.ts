@@ -6,8 +6,8 @@
  * deployment side effects.
  *
  * @implements #1034
- * @architecture .aiwg/architecture/adr-aiwg-directory-layout.md (#1039)
- * @architecture .aiwg/architecture/design-manifest-schema.md (#1044)
+ * @architecture docs/architecture/cli/extending-cli.md (#1039)
+ * @architecture docs/project-local/manifest-reference.md (#1044)
  */
 
 import { readFile, readdir, lstat, stat, access, realpath } from 'fs/promises';
@@ -63,6 +63,30 @@ export interface ProjectLocalDiscoveryResult {
 export interface DiscoveryOptions {
   /** Allow symlinked bundle directories (default false per #1042 T3) */
   allowSymlinks?: boolean;
+}
+
+/** Format rejected target diagnostics using the same roots as discovery. */
+export function formatProjectLocalTargetErrors(
+  projectDir: string,
+  target: string,
+  discovery: ProjectLocalDiscoveryResult,
+): string | undefined {
+  const candidates = resolveProjectLocalSearchRoots(projectDir).flatMap(root =>
+    PROJECT_LOCAL_SCAN_DIRS.flatMap(dir => {
+      const bundlePath = join(root.rootPath, dir, target);
+      return [bundlePath, projectLocalDisplayPath(projectDir, bundlePath, root)];
+    }),
+  );
+  const errors = discovery.errors.filter(error => error.severity === 'error'
+    && (error.bundleId === target || candidates.some(candidate => {
+      const errorPath = error.path.split(sep).join('/');
+      const candidatePath = candidate.split(sep).join('/');
+      return errorPath === candidatePath || errorPath.startsWith(`${candidatePath}/`);
+    })));
+  if (errors.length === 0) return undefined;
+  return `Error: Project-local bundle '${target}' failed manifest validation:\n`
+    + errors.map(error => `  ${error.path}\n    ${error.field}: expected ${error.expected}, got ${error.actual}`
+      + (error.hint ? `\n    hint: ${error.hint}` : '')).join('\n');
 }
 
 /**
@@ -297,7 +321,11 @@ export async function loadAndValidateManifest(
 
   const result = BundleManifestSchema.safeParse(parsed);
   if (!result.success) {
-    return { errors: zodErrorToValidationErrors(result.error, manifestPath, parsed) };
+    const id = BundleManifestSchema.shape.id.safeParse(
+      parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>).id : undefined,
+    );
+    return { errors: zodErrorToValidationErrors(result.error, manifestPath, parsed)
+      .map(error => id.success ? { ...error, bundleId: id.data } : error) };
   }
 
   const manifest = result.data;

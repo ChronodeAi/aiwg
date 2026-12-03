@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { importImpl } from '../../_resolve-impl.mjs';
 import {
   deployEmulatedBehaviors,
   discoverAddons,
@@ -11,7 +12,7 @@ import {
   replaceBoundRulesBlock,
   resolveAiwgRoot,
 } from './base.mjs';
-import { CONTEXT_STAGE_ENV, GENERATED_CONTEXT_NAMES, OPERATOR_CONTEXT_NAMES } from './context-write.mjs';
+import { writeContextFileSync, CONTEXT_STAGE_ENV, GENERATED_CONTEXT_NAMES, OPERATOR_CONTEXT_NAMES } from './context-write.mjs';
 import { captureProviderPathDescriptors, logicalProviderOutputPath, restoreProviderPaths, setStagedProviderPath } from './provider-paths-staging.mjs';
 import {
   collectDeploymentRuleSources,
@@ -43,12 +44,23 @@ import {
   stagedCleanups,
   verifyInputPool,
 } from './rule-deployment-state.mjs';
-import { inlineStartup, projectRules } from './rule-projection.mjs';
+import { ruleRemovalReason, inlineStartup, projectRules } from './rule-projection.mjs';
+const { captureDeploymentOutputs, recordDeploymentOutputs } = await importImpl(import.meta.url, 'providers/deployment-ownership.mjs');
+const { preserveDeploymentOutputs } = await importImpl(import.meta.url, 'providers/deployment-preservation.mjs');
 import { retireInlineStartup } from './rule-startup.mjs';
+import { createStagedDirectoryReference } from './staged-directory-reference.mjs';
+import { measureProviderStaging, sessionInputPool } from './rule-deployment-input-session.mjs';
+import { corpusInputPlan } from './rule-deployment-corpus-inputs.mjs';
 
 /** Stage only provider/context output, never the user's source tree. On failure
  * no staged output (including skills and behaviors) reaches the prior deployment. */
 export async function prepareRuleDeployment(original, provider, deploy) {
+  return measureProviderStaging(original, provider, () => prepareWithInputs({
+    ...original, inputPool: original.dryRun ? undefined : original.inputPool || sessionInputPool(original.srcRoot),
+  }, provider, deploy));
+}
+
+async function prepareWithInputs(original, provider, deploy) {
   const budgetEnv = { ...process.env };
   const ruleDir = path.isAbsolute(provider.paths.rules || '') ? provider.paths.rules : path.join(original.target, provider.paths.rules || `.${provider.name}/rules`);
   const manifestFile = path.join(ruleDir, '.aiwg-manifest.json');
@@ -74,7 +86,8 @@ export async function prepareRuleDeployment(original, provider, deploy) {
   const localSources = Object.values(projectConfig.installed || {}).filter(entry => entry?.localPath)
     .map(entry => path.resolve(original.target, entry.localPath));
   const selectedRules = collectDeploymentRuleSources({ ...original, previousRuleSources: previous.ruleSources || [] });
-  const initialPreimages = [...(pool ? pool.preimages : snapshotPreimages([sourceTree, path.join(corpusRoot, 'prebuilt', 'framework-relations'), path.join(corpusRoot, 'package.json'), path.join(corpusRoot, 'schemas')])), ...snapshotPreimages([path.join(corpusRoot, '.aiwg', '.index'),
+  const corpusInputs = corpusInputPlan(original, corpusRoot, sourceTree, pool);
+  const initialPreimages = [...corpusInputs.preimages, ...snapshotPreimages([path.join(corpusRoot, '.aiwg', '.index'),
     manifestFile, path.join(original.target, '.aiwg', 'aiwg.config'), path.join(original.target, '.aiwg', 'AIWG.md'), path.join(original.target, '.aiwg', 'skills'), path.join(original.target, '.aiwg-location'), ...projectGraphFiles, ...userGraphFiles, ...localSources,
     ...(path.resolve(original.srcRoot) === path.resolve(corpusRoot) ? [] : [original.srcRoot]), ...(original.additionalSources || []), ...selectedRules, ...selectedRules.map(file => path.dirname(file)),
     userConfigFile('aiwg.config'), process.env.AIWG_USER_REGISTRY_PATH || userConfigFile('installed.json'),
@@ -112,14 +125,14 @@ export async function prepareRuleDeployment(original, provider, deploy) {
   const priorArtifacts = process.env.AIWG_ARTIFACTS_PATH;
   const priorXdgData = process.env.XDG_DATA_HOME;
   try {
-    const snapshotRoot = pool ? pool.snapshotRoot : path.join(temp, 'input');
+    const snapshotRoot = corpusInputs.snapshotRoot(temp);
     const treeRelative = path.relative(corpusRoot, sourceTree);
     const isCorpusTree = treeRelative === path.join('agentic', 'code');
     const snapshotTree = isCorpusTree ? path.join(snapshotRoot, 'agentic', 'code') : snapshotRoot;
-    if (!pool) { fs.mkdirSync(path.dirname(snapshotTree), { recursive: true }); materializeInput(sourceTree, snapshotTree); }
+    if (corpusInputs.snapshotRequired) { fs.mkdirSync(path.dirname(snapshotTree), { recursive: true }); materializeInput(sourceTree, snapshotTree); }
     const expectedTree = initialPreimages.find(item => item.path === path.resolve(sourceTree));
-    if (!pool && JSON.stringify(capturePreimage(snapshotTree)) !== JSON.stringify(materializedPreimage(expectedTree.state))) throw new Error('Source changed while preparing immutable snapshot');
-    if (isCorpusTree && !pool) {
+    if (corpusInputs.snapshotRequired && JSON.stringify(capturePreimage(snapshotTree)) !== JSON.stringify(materializedPreimage(expectedTree.state))) throw new Error('Source changed while preparing immutable snapshot');
+    if (isCorpusTree && corpusInputs.snapshotRequired) {
       for (const rel of ['package.json', 'prebuilt', 'schemas']) {
         const from = path.join(corpusRoot, rel), to = path.join(snapshotRoot, rel);
         if (fs.existsSync(from)) materializeInput(from, to);
@@ -129,7 +142,7 @@ export async function prepareRuleDeployment(original, provider, deploy) {
       // The projector helpers execute installed code but receive the snapshot as data.
       for (const rel of ['tools', 'dist', 'node_modules', 'src']) {
         const from = path.join(corpusRoot, rel), to = path.join(snapshotRoot, rel);
-        if (fs.existsSync(from)) fs.symlinkSync(from, to, 'dir');
+        if (fs.existsSync(from)) createStagedDirectoryReference(from, to);
       }
     }
     // Keep standalone fixture/bundle snapshots from inheriting the installed
@@ -183,15 +196,22 @@ export async function prepareRuleDeployment(original, provider, deploy) {
     let stagedProjectRoot;
     const mapSource = file => {
       let absolute = path.resolve(file);
+      let unstaged = false;
       if (stagedProjectRoot && absolute.startsWith(`${stagedProjectRoot}${path.sep}`)) {
         const logical = path.join(logicalTarget, path.relative(stagedProjectRoot, absolute));
-        if (sourceMappings.some(item => logical === item.from || logical.startsWith(`${item.from}${path.sep}`)) || !fs.existsSync(absolute)) absolute = logical;
+        if (sourceMappings.some(item => logical === item.from || logical.startsWith(`${item.from}${path.sep}`)) || !fs.existsSync(absolute)) {
+          absolute = logical;
+          unstaged = true;
+        }
       }
       const mapping = [...sourceMappings].sort((a, b) => b.from.length - a.from.length)
         .find(item => absolute === item.from || absolute.startsWith(`${item.from}${path.sep}`));
       if (mapping) return path.join(mapping.to, path.relative(mapping.from, absolute));
       if (isCorpusTree && absolute === path.resolve(corpusRoot)) return snapshotRoot;
-      return file;
+      // Project graph content outside every mounted source (for example an
+      // indexed project-local bundle with no installed localPath) was never
+      // copied into the stage. Keep its logical path so discovery freezes it.
+      return unstaged ? absolute : file;
     };
     const logicalInputPath = file => {
       let result = file;
@@ -218,11 +238,21 @@ export async function prepareRuleDeployment(original, provider, deploy) {
     // Mount directories independently so only provider-owned surfaces are promoted.
     const relativeRoots = Object.values(provider.paths).filter(dir => dir && !path.isAbsolute(dir))
       .map(dir => dir.split(/[\\/]/)[0]).filter(dir => dir && dir !== '.' && !path.extname(dir));
-    for (const dir of new Set([`.${provider.name}`, '.agents', '.aiwg/skills', ...relativeRoots])) mount(path.join(target, dir), path.join(stage, dir));
+    for (const dir of new Set([`.${provider.name}`, ...(provider.name === 'devin' ? ['.windsurf'] : []), '.agents', '.aiwg/skills', ...relativeRoots])) mount(path.join(target, dir), path.join(stage, dir));
     fs.mkdirSync(path.join(stage, '.aiwg'), { recursive: true });
     if (fs.existsSync(projectSnapshot)) materializeInput(projectSnapshot, path.join(stage, '.aiwg', 'aiwg.config'));
+    // Freeze Claude's declared CI gates as read-only inputs, outside promoted outputs.
+    if (provider.name === 'claude') for (const dir of ['.gitea/workflows', '.github/workflows']) for (const name of ['ci.yml', 'ci.yaml']) {
+      const from = path.join(target, dir, name), to = path.join(stage, dir, name);
+      const input = snapshotPreimages([from])[0];
+      preimages.push(input);
+      if (fs.existsSync(from)) materializeInput(from, to);
+      if (JSON.stringify(capturePreimage(to)) !== JSON.stringify(materializedPreimage(input.state))) throw new Error(`Deployment input changed while preparing snapshot: ${from}`);
+    }
     const rootNames = ['opencode.json', ...GENERATED_CONTEXT_NAMES, ...OPERATOR_CONTEXT_NAMES, '.aiwg/frameworks/registry.json'];
-    if (provider.name === 'windsurf') rootNames.push('.windsurfrules');
+    if (provider.name === 'openclaw' && original.contextFiles !== false) rootNames.push('SOUL.md');
+    if (provider.deploymentFiles) rootNames.push(...provider.deploymentFiles(target));
+    if (provider.name === 'devin') rootNames.push('.windsurfrules');
     for (const framework of getFrameworksForMode(original.srcRoot, original.mode)) {
       for (const entry of framework.manifest?.memory?.creates || []) {
         if (typeof entry?.path !== 'string' || !entry.path.startsWith('.aiwg/') || !path.extname(entry.path)) continue;
@@ -230,6 +260,10 @@ export async function prepareRuleDeployment(original, provider, deploy) {
         if (!safe.startsWith(`.aiwg${path.sep}`)) throw new Error(`Invalid framework workspace path: ${entry.path}`);
         if (!rootNames.includes(safe)) rootNames.push(safe);
       }
+    }
+    for (const name of [...rootNames]) {
+      const sidecar = path.join(path.dirname(name) === '.' ? '.aiwg' : path.dirname(name), '.aiwg-manifest.json');
+      if (!rootNames.includes(sidecar)) rootNames.push(sidecar);
     }
     preimages.push(...snapshotPreimages(rootNames.map(name => path.join(target, name))));
     for (const name of rootNames) {
@@ -240,7 +274,7 @@ export async function prepareRuleDeployment(original, provider, deploy) {
     }
     const home = path.join(temp, 'home');
     for (const [key, dir] of Object.entries(provider.paths)) {
-      if (!path.isAbsolute(dir)) continue;
+      if (!dir || !path.isAbsolute(dir)) continue;
       const to = path.join(temp, 'native', key);
       mount(dir, to);
       setStagedProviderPath(provider, key, to);
@@ -252,8 +286,9 @@ export async function prepareRuleDeployment(original, provider, deploy) {
       kernel = to;
     }
     // Codex's legacy prompt helper is home-global. Give it an isolated home and
-    // promote only its output after validation.
-    if (provider.name === 'codex' && (original.deployCommands || original.commandsOnly)) mount(path.join(os.homedir(), '.codex', 'prompts'), path.join(home, '.codex', 'prompts'));
+    // promote only its output after validation. Kernel upgrades also need the
+    // legacy prompt preimages so ownership can adopt known October bytes.
+    if (provider.name === 'codex' && (original.deployCommands || original.commandsOnly || original.kernelOnly)) mount(path.join(os.homedir(), '.codex', 'prompts'), path.join(home, '.codex', 'prompts'));
     let hermesLegacySkills;
     let legacyCodexSkills;
     if (provider.name === 'hermes') {
@@ -315,7 +350,7 @@ export async function prepareRuleDeployment(original, provider, deploy) {
     const remappedBindings = new Map();
     for (const entry of delivery.targets) {
       const source = path.resolve(entry.source);
-      const alreadyFrozen = source.startsWith(`${temp}${path.sep}`);
+      const alreadyFrozen = corpusInputs.isLiveInput(source) || source.startsWith(`${temp}${path.sep}`) || Boolean(pool && source.startsWith(`${pool.snapshotRoot}${path.sep}`));
       if (!alreadyFrozen) {
         const state = capturePreimage(source);
         const to = path.join(temp, 'discovered-input', String(sourceMappings.length), path.basename(source));
@@ -330,8 +365,11 @@ export async function prepareRuleDeployment(original, provider, deploy) {
     }
     delivery.bindings = remappedBindings;
     preimages.push(...snapshotPreimages([...delivery.rules.map(rule => rule.file), ...delivery.targets.map(entry => entry.source), path.join(target, '.aiwg', 'aiwg.config')]));
-    const opts = { ...original, target: stage, dryRun: false, ruleDelivery: delivery, logicalOutputPath: file => logicalProviderOutputPath(file, stage, target, mappings),
-      kernelSkillsPath: kernel, deploymentHome: home, activeWorkspace, hermesLegacySkills, legacyCodexSkills, staging: true };
+    const opts = { ...original, writeReceipt: writeContextFileSync, writtenFiles: [], replacedSkillCopies: original.replacedSkillCopies || new Set(), target: stage, dryRun: false, ruleDelivery: delivery, logicalOutputPath: file => logicalProviderOutputPath(file, stage, target, mappings),
+      flueDatabaseFile: provider.name === 'flue' ? provider.deploymentFiles(target)[0] : undefined, kernelSkillsPath: kernel, deploymentHome: home, activeWorkspace, hermesLegacySkills, legacyCodexSkills, staging: true };
+    const ownershipRoots = [stage, ...mappings.map(mapping => mapping.to)];
+    const ownershipBefore = captureDeploymentOutputs(ownershipRoots);
+    opts.ownershipBefore = ownershipBefore;
     if (!opts.deferRuleProjection && (opts.kernelOnly || opts.deployRules || opts.rulesOnly ||
       (!opts.skillsOnly && !opts.commandsOnly && (inlineStartup[provider.name] || ['hermes', 'warp'].includes(provider.name))))) retireInlineStartup(opts, provider);
     await deploySelectedSurface(opts, provider, deploy);
@@ -351,7 +389,7 @@ export async function prepareRuleDeployment(original, provider, deploy) {
       }
     }
     projectBoundFlowSkills(opts, provider, selected);
-    if (['warp', 'windsurf'].includes(provider.name)) {
+    if (['warp', 'devin'].includes(provider.name)) {
       for (const file of walk(path.join(stage, `.${provider.name}`, 'commands'))) {
         if (/\.md$/.test(file)) opts.definitionRoutes.push(`${path.basename(file, '.md')}: .${provider.name}/commands/${path.basename(file)}`);
       }
@@ -364,6 +402,7 @@ export async function prepareRuleDeployment(original, provider, deploy) {
       if (opts.kernelOnly || opts.deployRules || opts.rulesOnly || (!opts.skillsOnly && !opts.commandsOnly && (inlineStartup[provider.name] || ['hermes', 'warp'].includes(provider.name)))) projectRules(opts, provider);
       finishBindings(opts, provider);
     }
+    preserveDeploymentOutputs(ownershipBefore, ownershipRoots, opts);
     // Normalize all generated path wrappers before counting or promoting bytes.
     const normalize = content => {
       for (const mapping of [...mappings].sort((a, b) => b.to.length - a.to.length)) content = content.split(mapping.to).join(mapping.from);
@@ -415,15 +454,17 @@ export async function prepareRuleDeployment(original, provider, deploy) {
           const file = path.join(to, rel);
           if (before.get(rel) !== fileDigest(file)) console.log(`[dry-run] Would write ${normalize(file)}`);
         }
-        for (const rel of before.keys()) if (!delegated(from, rel) && !after.has(rel)) console.log(`[dry-run] Would remove ${path.join(from, rel)}`);
+        for (const rel of before.keys()) if (!delegated(from, rel) && !after.has(rel)) console.log(`[dry-run] Would remove ${path.join(from, rel)}${ruleRemovalReason(path.join(from, rel))}`);
       }
       for (const name of rootNames) {
         const file = path.join(stage, name);
         if (fs.existsSync(file) && normalize(read(file)) !== read(path.join(target, name))) console.log(`[dry-run] Would write ${path.join(target, name)}`);
+        else if (!fs.existsSync(file) && fs.existsSync(path.join(target, name))) console.log(`[dry-run] Would remove ${path.join(target, name)}`);
       }
       console.log(`[dry-run] Planned ${provider.name} deployment: ${guarded.report.selected_bytes} startup bytes; no output promoted.`);
       return { report: guarded.report, noop: true };
     }
+    recordDeploymentOutputs(ownershipBefore, ownershipRoots, opts);
     const workspaceDirs = [];
     const collectDirs = (dir, rel = '') => {
       if (!fs.existsSync(dir)) return;

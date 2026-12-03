@@ -23,14 +23,12 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   GRAPH_CONFIGS,
-  OPERATIONAL_DISCOVERY_TYPES,
   OPERATIONAL_SHOW_TYPES,
   isOperationalShowType,
   loadUserGraphConfigs,
   loadGlobalGraphConfigs,
   orderedGraphEntries,
 } from './types.js';
-import { resolveIndexWorkers } from './index-preparation.js';
 import { SUPPORTED_VIEWS } from './corpus-views/renderers.js';
 import {
   parseResourceSelector,
@@ -40,6 +38,8 @@ import {
 } from '../resources/web-release.js';
 import { findPackageRoot } from '../cli/find-package-root.js';
 import { createResourceCredentialProvider, prepareResourceCredentials } from '../auth/resource-credentials.js';
+import { readDiscoverPhrase } from './query-engine-options.js';
+import { printDiscoverUsage } from './discover-cli-help.js';
 
 const MAX_RESOURCE_TRUST_ROOT_BYTES = 64 * 1024;
 
@@ -412,12 +412,12 @@ export function printIndexUsage(): void {
 
 async function handleEvalDiscovery(args: string[]): Promise<void> {
   if (args.includes('--help') || args.includes('-h')) {
-    console.log('Usage: aiwg index eval-discovery --queries <jsonl> --backend <local|fortemi-core> --strategy <lexical|dense|hybrid-rrf|rerank|chunk-multivector> [options]');
+    console.log('Usage: aiwg index eval-discovery --queries <jsonl> --backend <local|fortemi-core> --strategy <name> [options]');
     console.log('');
     console.log('Options:');
     console.log('  --queries <path>   Versioned relevance JSONL fixture (required)');
     console.log('  --backend <name>   local or fortemi-core (required)');
-    console.log('  --strategy <name>  lexical, dense, hybrid-rrf, rerank, or chunk-multivector');
+    console.log('  --strategy <name>  lexical, dense, hybrid-rrf, rerank, chunk-multivector, graph, degree-matched-random, shuffled-graph (graph strategies: offline local matrix)');
     console.log('  --out <path>       Write the JSON report to a file');
     console.log('  --json             Emit JSON instead of the readable summary');
     return;
@@ -585,6 +585,7 @@ async function handleBuild(args: string[]): Promise<void> {
     return;
   }
 
+  const { resolveIndexWorkers } = await import('./index-preparation.js');
   let workers: number | undefined;
   try {
     workers = resolveIndexWorkers(parseFlagValue(args, '--index-workers', 'Error: --index-workers requires a value'));
@@ -726,6 +727,10 @@ async function validateIndexConfigOrExit(cwd: string): Promise<void> {
  * Stub — full implementation in #416
  */
 async function handleQuery(args: string[]): Promise<void> {
+  if (args.includes('--help') || args.includes('-h')) {
+    const { printIndexQueryHelp } = await import('./index-query-help.js');
+    return printIndexQueryHelp();
+  }
   const { queryIndex } = await import('./query-engine.js');
   const cwd = process.cwd();
 
@@ -1309,7 +1314,7 @@ async function handleSync(args: string[]): Promise<void> {
         console.log(JSON.stringify({ manifests, failures }, null, 2));
         return;
       }
-      console.log(`Fortemi Core sync: ${manifests.length} graph(s) succeeded, ${failures.length} failed`);
+      console.log(`Fortemi Core sync: ${manifests.length} graph(s) succeeded, ${failures.length} failed\nSource bodies: no size cap; 0 items omitted for size.`);
       for (const manifest of manifests) {
         console.log(`  ${manifest.graph}: ${manifest.status}, ${manifest.item_count} item(s) → ${manifest.export_path}`);
         warnSyncTextQuality(manifest);
@@ -1327,7 +1332,7 @@ async function handleSync(args: string[]): Promise<void> {
       console.log(JSON.stringify(manifest, null, 2));
       return;
     }
-    console.log(`Fortemi Core ${manifest.status}: ${manifest.item_count} item(s) → ${manifest.export_path}`);
+    console.log(`Fortemi Core ${manifest.status}: ${manifest.item_count} item(s) → ${manifest.export_path}\nSource bodies: no size cap; 0 items omitted for size.`);
     warnSyncTextQuality(manifest);
   } catch (err) {
     console.error('Error: ' + (err instanceof Error ? err.message : String(err)));
@@ -1672,9 +1677,13 @@ const DISCOVER_VALUE_FLAGS = new Set([
  * @implements #1214
  */
 async function handleDiscover(args: string[]): Promise<void> {
+  if (args.includes('--help') || args.includes('-h')) {
+    printDiscoverUsage();
+    return;
+  }
   const credentials = await prepareResourceCredentials(args);
   args = credentials.args;
-  const { discoverCapability } = await import('./query-engine.js');
+  const { discoverCapability } = await import('./query-engine-discover.js');
   const cwd = process.cwd();
 
   // Parse the positional phrase. Flags may appear before or after it — the
@@ -1698,20 +1707,10 @@ async function handleDiscover(args: string[]): Promise<void> {
     }
   }
 
-  const phrase = textParts.join(' ').trim();
+  const phrase = await readDiscoverPhrase(textParts, flags);
   if (!phrase) {
     console.error('Error: aiwg index discover requires a search phrase');
-    console.log('');
-    console.log(
-      'Usage: aiwg index discover "<phrase>" [--type <kinds>] [--limit N] [--json|--format json|text] [--pretty|--compact] [--graph <name>] [--backend local|fortemi-core] [--resource-source local|web|auto] [--aiwg-version <version|range|digest|channel>] [--offline]',
-    );
-    console.log('');
-    console.log('Examples:');
-    console.log('  aiwg index discover "create intake"');
-    console.log('  aiwg index discover "deploy production" --limit 5');
-    console.log(`  aiwg index discover "audit security" --type ${OPERATIONAL_DISCOVERY_TYPES.join(',')}`);
-    console.log('  aiwg index discover "intake" --format json --pretty');
-    console.log('  aiwg discover "intake" --resource-source web --aiwg-version stable');
+    printDiscoverUsage();
     process.exit(1);
   }
 
@@ -1756,6 +1755,9 @@ async function handleDiscover(args: string[]): Promise<void> {
     offline,
     webReleaseOptions,
     includePaths: false,
+    noBuild: flags.includes('--no-build'),
+    experimentalGraph: flags.includes('--experimental-graph'),
+    verbose: flags.includes('--verbose') || flags.includes('--debug'),
   });
 }
 

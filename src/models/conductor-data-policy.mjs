@@ -1,5 +1,5 @@
-// Refuse conductor references, glob reads and ancestor searches of declared local-only inputs.
-import { realpathSync, readFileSync, statSync } from 'node:fs';
+// Refuse local-only reads and unverified worker execution/integration by the conductor.
+import { realpathSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { resolve, dirname, relative, isAbsolute, sep, matchesGlob, basename } from 'node:path';
 
 // Literal project-relative files or directory subtrees; no globs, traversal or rule syntax.
@@ -27,7 +27,7 @@ const contains = (base, file) => relative(base, file) === ''
 
 // Retain quoting for glob characters, but never execute shell expansions or substitutions.
 const literalPattern = value => value.replace(/[*?\[\]{}()!+@]/g, char => char === ']' ? ']' : `[${char}]`);
-function shellCommands(command) {
+function shellCommands(command, retainTransfers = false) {
   const commands = [];
   let words = [], value = '', pattern = '', glob = false, quote = null;
   const word = () => {
@@ -50,7 +50,14 @@ function shellCommands(command) {
       if (char === quote) quote = null;
       else append(char, false);
     } else if (char === "'" || char === '"') quote = char;
-    else if (/[;&|<>()`\n]/.test(char)) end();
+    else if (retainTransfers && /[|<>]/.test(char)) {
+      word();
+      let operator = char;
+      if (command[index + 1] === char) operator += command[++index];
+      // `2>&1` / `<&3` duplicate a descriptor; the following word is a descriptor, not a path.
+      else if (/[<>]/.test(char) && command[index + 1] === '&') operator += command[++index];
+      words.push({ value: operator, operator: true });
+    } else if (/[;&|<>()`\n]/.test(char)) end();
     else if (/\s/.test(char)) word();
     else append(char, true);
   }
@@ -144,7 +151,151 @@ function recursiveRoots(words) {
   return roots.length ? roots : ['.'];
 }
 
-export function conductorToolDenial(event, root, paths) {
+// Read Git's existing worktree metadata, never invoke Git or a worker-owned helper.
+// Retained worktrees stay untrusted after the worker stops, until integration.
+export function conductorWorkerTrees(root) {
+  const trees = [resolve(root, '.aiwg/working/worktrees')];
+  try {
+    let git = resolve(root, '.git');
+    if (!statSync(git).isDirectory()) {
+      git = resolve(root, readFileSync(git, 'utf8').trim().replace(/^gitdir: /, ''));
+    }
+    try { git = resolve(git, readFileSync(resolve(git, 'commondir'), 'utf8').trim()); } catch { /* Main checkout. */ }
+    for (const entry of readdirSync(resolve(git, 'worktrees'))) {
+      try {
+        const metadata = resolve(git, 'worktrees', entry);
+        const tree = dirname(resolve(metadata, readFileSync(resolve(metadata, 'gitdir'), 'utf8').trim()));
+        if (canonical(tree) !== canonical(root)) trees.push(tree);
+      } catch { /* A stale entry must not hide other registered workers. */ }
+    }
+  } catch { /* Projects without Git metadata still protect the standard worker directory. */ }
+  return [...new Set(trees)];
+}
+
+const workerExecutionDenial = 'AIWG: conductor must not execute or import worker-written code; use aiwg ralph-external --verify-worker instead';
+const workerIntegrationDenial = 'AIWG: conductor must not integrate unverified worker bytes, execute or import worker-written code, or edit worker paths; use aiwg ralph-external --verify-worker --run-dir ABS_DIR --artifact ABS_FILE --check JSON --deliverable ABS_FILE. Only accepted bytes are delivered; blocked/rejected results never authorize integration. Shell coverage is limited; Write/Edit content copied from a Read is not detected.';
+const runtime = /^(?:node(?:js)?|python(?:\d+(?:\.\d+)*)?|npm|npx|pnpm|yarn|bun|deno|vitest|jest|pytest|py\.test|mocha|ava|tap|tsx|ts-node|make|cmake|ctest|cargo|go|ruby|perl|php|java)$/;
+const shells = new Set(['sh', 'bash', 'dash', 'zsh']);
+const wrappers = new Set(['env', 'nice', 'timeout', 'systemd-run', 'sudo', 'command', 'exec', 'nohup']);
+const wrapperValues = new Set(['-n', '--adjustment', '-p', '--property', '-u', '--user', '-g', '--group',
+  '-C', '--chdir', '--working-directory', '--unit', '--description', '--slice', '--kill-after', '-k', '-s', '--signal']);
+
+// Recognize transfer operands without interpreting expansions or running worker code.
+function transferPaths(args) {
+  const operands = [];
+  let target, options = true;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (options && arg === '--') { options = false; continue; }
+    if (options && arg.startsWith('-')) {
+      const [option, assigned] = arg.split('=');
+      if (['-t', '--target-directory'].includes(option)) target = assigned ?? args[++i];
+      else if (['-m', '--mode', '-o', '--owner', '-g', '--group', '--suffix', '-S', '-e', '--rsh', '--exclude', '--include'].includes(option)
+        && assigned === undefined) i++;
+      continue;
+    }
+    operands.push(arg);
+  }
+  return { sources: target ? operands : operands.slice(0, -1), destination: target ?? operands.at(-1) };
+}
+
+// Preserve command boundaries for execution checks and carry data only across pipes.
+function transferCommands(command) {
+  const result = [];
+  for (const group of shellCommands(command, true)) {
+    let words = [];
+    for (const token of group) {
+      if (token.operator && ['|', '||'].includes(token.value)) {
+        if (words.length) result.push({ words, pipe: token.value === '|' });
+        words = [];
+      } else words.push(token);
+    }
+    if (words.length) result.push({ words, pipe: false });
+  }
+  return result;
+}
+
+function workerExecution(command, initialCwd, trees, depth = 0) {
+  if (depth > 4) return workerExecutionDenial;
+  const protectedTrees = trees.flatMap(tree => [resolve(tree), canonical(resolve(tree))]);
+  const copies = [];
+  let cwd = initialCwd;
+  const untrusted = candidate => {
+    const file = resolve(cwd, candidate.replace(/^file:\/\//, ''));
+    return [...protectedTrees, ...copies].some(base => contains(base, file) || contains(base, canonical(file)));
+  };
+  const references = value => (value.match(/[^\s"'`;&|<>()\[\]{},]+/g) ?? [])
+    .some(token => untrusted(token.split('=').at(-1)));
+  let pipedSource = false;
+  for (const { words, pipe } of transferCommands(command)) {
+    let index = 0;
+    while (/^[A-Za-z_][A-Za-z0-9_]*=/.test(words[index]?.value ?? '')) index++;
+    let name = basename(words[index]?.value ?? '');
+    while (wrappers.has(name)) {
+      // Common resource/process wrappers confer no verification authority.
+      const wrapper = name;
+      index++;
+      while (index < words.length) {
+        const arg = words[index].value;
+        if (arg === '--') { index++; break; }
+        if (wrapper === 'env' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(arg)) { index++; continue; }
+        if (!arg.startsWith('-')) break;
+        const [option, assigned] = arg.split('=');
+        const takesValue = wrapperValues.has(option) && !(wrapper === 'systemd-run' && option === '--user');
+        const value = assigned ?? (takesValue ? words[index + 1]?.value : undefined);
+        if (['-C', '--chdir', '--working-directory'].includes(option) && value) cwd = resolve(cwd, value);
+        index += takesValue && assigned === undefined ? 2 : 1;
+      }
+      if (wrapper === 'timeout') index++; // Duration follows timeout's options.
+      name = basename(words[index]?.value ?? '');
+    }
+    const args = words.slice(index + 1).map(word => word.value);
+    // AIWG's own output (resolve plans, status JSON) is product output even when its
+    // arguments name worker-tree paths; only worker file bytes are transfer sources (#4122).
+    // The command name and option flags are not paths, even when cwd is inside a worker tree.
+    const workerSource = name !== 'aiwg' && (pipedSource || words.some((word, cursor) => !word.operator
+      && cursor > index && !word.value.startsWith('-')
+      && (untrusted(word.value) || globReferences(word, cwd, protectedTrees))
+      && !['>', '>>', '>&', '<&'].includes(words[cursor - 1]?.value)
+      && !(/^\d+$/.test(word.value) && /^[<>]/.test(words[cursor + 1]?.value ?? ''))));
+    pipedSource = pipe && workerSource;
+    if (name === 'cd') {
+      const target = args.find(arg => arg !== '--' && arg !== '-P' && arg !== '-L');
+      if (target) cwd = resolve(cwd, target);
+      continue;
+    }
+    if (['cp', 'mv', 'install', 'rsync'].includes(name)) {
+      const { sources, destination } = transferPaths(args);
+      // Globs and directory operands cannot establish an accepted single-file digest.
+      if (destination && !untrusted(destination) && (workerSource || sources.some(source =>
+        protectedTrees.some(tree => contains(canonical(resolve(cwd, source)), tree))))) return workerIntegrationDenial;
+      for (const source of sources) if (destination && untrusted(source)) {
+        copies.push(resolve(cwd, destination), resolve(cwd, destination, basename(source)));
+      }
+      continue;
+    }
+    // Keep a pipeline together so `cat worker | tee dest` and input redirection
+    // carry the worker source through to the destination. Never inspect contents.
+    const output = words.some((word, cursor) => ['>', '>>'].includes(word.value)
+      && words[cursor + 1] && !untrusted(words[cursor + 1].value));
+    const tee = name === 'tee' && words.slice(index + 1)
+      .some(arg => !arg.operator && !arg.value.startsWith('-') && !untrusted(arg.value));
+    if (workerSource && (output || tee) && !(name === 'aiwg' && args.includes('--verify-worker'))) return workerIntegrationDenial;
+    if (words[index]?.value.includes('/') && untrusted(words[index].value)) return workerExecutionDenial;
+    if (shells.has(name)) {
+      const inline = args.findIndex(arg => /^-[^-]*c/.test(arg));
+      if (inline >= 0 && args[inline + 1] !== undefined) {
+        const reason = workerExecution(args[inline + 1], cwd, [...protectedTrees, ...copies], depth + 1);
+        if (reason) return reason;
+        continue;
+      }
+    }
+    if ((runtime.test(name) || shells.has(name)) && (untrusted('.') || words.some(word => references(word.value)))) return workerExecutionDenial;
+  }
+  return null;
+}
+
+export function conductorToolDenial(event, root, paths, workerTrees = conductorWorkerTrees(root)) {
   const input = event.tool_input ?? {};
   const cwd = typeof event.cwd === 'string' && isAbsolute(event.cwd) ? event.cwd : root;
   const protectedPaths = paths.flatMap(file => [resolve(root, file), canonical(resolve(root, file))]);
@@ -154,7 +305,14 @@ export function conductorToolDenial(event, root, paths) {
     return protectedPaths.some(base => contains(base, file) || contains(base, canonical(file)));
   };
   if ([input.file_path, input.path].some(denied)) return 'AIWG: local-only task input is unavailable to this conductor';
+  if (workerTrees.length && ['Write', 'Edit', 'MultiEdit'].includes(event.tool_name)
+    && [input.file_path, input.path].some(candidate => typeof candidate === 'string'
+      && workerTrees.some(tree => contains(canonical(resolve(tree)), canonical(resolve(cwd, candidate)))
+        // Rule 9: the conductor writes the worker brief under the worker tree's .handoff/ before launch.
+        && !contains(canonical(resolve(tree, '.handoff')), canonical(resolve(cwd, candidate)))))) return workerIntegrationDenial;
   if (typeof input.command === 'string') {
+    const reason = workerTrees.length && workerExecution(input.command, cwd, workerTrees);
+    if (reason) return reason;
     // Covers literal/quoted paths, compound commands and common redirections. This is
     // deliberately conservative, not a shell interpreter or a filesystem sandbox.
     const command = input.command;
@@ -172,14 +330,14 @@ export function conductorToolDenial(event, root, paths) {
   return null;
 }
 
-export function runConductorDataHook(root, paths) {
+export function runConductorDataHook(root, paths, denyWorkerExecution = false) {
   try {
     const raw = readFileSync(0, 'utf8');
     if (Buffer.byteLength(raw) > 1024 * 1024) throw new Error('oversized event');
     const event = JSON.parse(raw);
     if (!event || typeof event !== 'object' || typeof event.tool_name !== 'string'
       || !event.tool_input || typeof event.tool_input !== 'object') throw new Error('invalid event');
-    const reason = conductorToolDenial(event, root, paths);
+    const reason = conductorToolDenial(event, root, paths, denyWorkerExecution ? conductorWorkerTrees(root) : []);
     if (reason) process.stdout.write(JSON.stringify({ hookSpecificOutput: {
       hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason,
     } }) + '\n');

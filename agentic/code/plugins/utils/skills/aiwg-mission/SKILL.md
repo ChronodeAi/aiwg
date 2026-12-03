@@ -12,6 +12,28 @@ You are launching (or participating in) an **AIWG Mission** — AIWG's dynamic, 
 
 This is an **AIWG-specific kernel capability**. On Codex it surfaces as `/aiwg-mission`, deployed by AIWG to `~/.codex/prompts/` — it is **AIWG-owned**, not the plugin-provided `/workflow` an arbitrary Codex install may or may not have (`/workflow` is not a core Codex primitive — see `.aiwg/research/provider-workflow-integration.md`).
 
+## Output template
+
+Required for each bounded worker brief: @$AIWG_ROOT/agentic/code/addons/aiwg-utils/templates/subagent-brief.md. Fill every required section; explain non-applicable fields and unrun checks.
+
+## Choose an execution style
+
+Start with `$AIWG_ROOT/docs/addons/aiwg-utils/choosing-orchestration.md` for
+example prompts, minimal declarations, recovery behavior and quoted evidence
+caveats for plain loops, dependency missions, growth, typed flows and node loops.
+Typed routing plus growth fails with `MISSION_MODE_CONFLICT` before dispatch.
+
+## Evaluate then grow (opt-in)
+
+For evidence-led planning, declare `MissionPlan.growthPolicy` with
+`{ "version": 1, "mode": "evaluate-then-grow", "taskCap": 20 }` and explicit
+`dependsOn` on every known task. Supply the host `evaluateGrowth` callback;
+it evaluates completed batches and returns versioned evidence references, a reason,
+and the next tasks (or an empty list to finish). Growth defaults to three rounds.
+The conductor records decisions and stops with a report when a budget is exceeded.
+Resume from the same seed plan and ledger; appended specs are recovered from the
+ledger. Details: `$AIWG_ROOT/docs/addons/aiwg-utils/mission-recovery.md`.
+
 ## Mission vs Flow vs in-stack primitive
 
 - **Mission** (this skill) = *dynamic* orchestration. The shape emerges at run time from the goal. Cross-stack capable.
@@ -40,7 +62,9 @@ Non-triggers (route elsewhere):
 
 1. **State the completion criterion measurably** (per the `vague-discretion` rule). "good enough" is not a criterion; "all tests pass and CI green", "score ≥ 85", "every flagged finding verified" are. If the user's goal is vague, extract a checkable criterion first.
 
-2. **Right-size + decompose.** Break the goal into independently-verifiable worker cycles (`subagent-scoping`). Decide single-stack vs cross-stack:
+2. **Right-size + decompose.** Assign each work unit a wrapper, role and requested tier through `resolveDelegation()` (`src/models/delegation.ts`); external work uses `aiwg models resolve` before launch. Exploration uses `aiwg-model-explorer` (efficiency/economy); verification uses `aiwg-model-verifier` (coding/standard). Keep specialist frontmatter requirements. Apply `defaults.workerSelection` strategy and ceiling, stop blocked work units, and require `election: user` for flagship. Record the common routing record (`requested_tier`, `resolved_tier`, `resolved_model`, wrapper, role, strategy, ceiling and election) per worker in the activity-log. Never inherit the session model.
+
+   **Decompose.** Break the goal into independently-verifiable worker cycles (`subagent-scoping`). Decide single-stack vs cross-stack:
    - **Single-stack** (default): workers run on the current stack. Use this stack's native primitive for in-session fan-out where available; otherwise AIWG's external loop.
    - **Cross-stack** (#1546): when the operator wants heterogeneous stacks (e.g. Claude conductor → Codex workers), dispatch worker cycles to executors advertising the target `stack:<name>` capability via AIWG's `serve` executor-registry. The conductor stays AIWG-owned.
 
@@ -121,3 +145,20 @@ Before hand-rolling a Mission, run `aiwg discover "<the goal>"` — a curated Fl
 - `.aiwg/research/provider-workflow-integration.md` — why Codex `/workflow` is not core (#1535)
 - #1534 (epic), #1544 (this command), #1546 (cross-stack Missions), #1536 (Missions/Flows naming)
 - `aiwg mc` (mission-control) — the durable dispatch surface
+
+## Optional retry context and correction recovery
+
+For dependency missions, opt in with `recoveryPolicy: { version: 1, attemptHistory: true, inputIdentity: true }`. Retries receive bounded prior errors and verifier output through the existing worker prompt and retain the existing retry budget and health gates. Completed tasks record input identities; corrections invalidate only their descendants on resume. Keep completed siblings. See `$AIWG_ROOT/docs/addons/aiwg-utils/mission-recovery.md` for correction requests, stale sets and research caveats.
+
+### Routing observations
+
+AIWG conductors emit content-free routing telemetry automatically. For native
+workers launched by the host, follow the activity-log telemetry contract in
+`$AIWG_ROOT/docs/models/orchestration-worker-selection.md`: record every actual
+launch with `aiwg activity-log telemetry --start --session <id> --worker-id <id>
+--orchestrator mission --requested-tier <tier|unknown> --resolved-tier <tier|unknown>
+--resolved-model <model|unknown>`. Save the returned routing ID; update it with
+measured input/output counts, UTF-8 summary bytes and `--result-used true|false|unknown`
+when the parent consumes or discards the result. Unobserved data remains unknown.
+Record actual orchestrator context samples with `--orchestrator-context-tokens`;
+never substitute cumulative token spend or a character estimate.

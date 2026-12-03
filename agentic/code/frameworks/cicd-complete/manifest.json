@@ -1,0 +1,121 @@
+{
+  "id": "cicd-complete",
+  "type": "framework",
+  "name": "CI/CD Complete",
+  "version": "1.0.0",
+  "description": "End-user CI/CD framework: design, build, operate and evolve your own CI/CD pipelines with agents, skills, templates and extensible YAML pipelines",
+  "modeAliases": [
+    "cicd"
+  ],
+  "entry": {
+    "agents": "agents",
+    "skills": "skills",
+    "schemas": "schemas",
+    "templates": "templates",
+    "capabilities": "capabilities",
+    "gatePacks": "gate-packs",
+    "constraints": "constraints",
+    "profiles": "profiles",
+    "validators": "validators"
+  },
+  "agents": [
+    "ci-architect",
+    "ci-renderer",
+    "ci-doctor",
+    "ci-release-engineer",
+    "supply-chain-guard"
+  ],
+  "commands": [],
+  "skills": [
+    "cicd-quickref",
+    "cicd-intake",
+    "ci-assess",
+    "ci-pipeline-design",
+    "ci-render",
+    "ci-drift-check",
+    "ci-failure-triage",
+    "ci-flake-hunt",
+    "ci-migrate",
+    "ci-pipeline-audit",
+    "ci-builder",
+    "ci-release-coordinate"
+  ],
+  "rules": [],
+  "templates": [
+    "cicd-intake-template",
+    "ci-assessment-report-template",
+    "ci-pipeline-spec-template",
+    "ci-environment-plan-template",
+    "ci-pipeline-runbook-template",
+    "ci-pipeline-incident-template",
+    "ci-migration-report-template"
+  ],
+  "capabilities": [
+    "ci-checkout",
+    "ci-cache",
+    "ci-setup-runtime",
+    "ci-install-dependencies",
+    "ci-build",
+    "ci-verify-source",
+    "ci-runner-diagnostics",
+    "ci-evidence-trace",
+    "ci-lint",
+    "ci-test",
+    "ci-coverage",
+    "ci-sbom",
+    "ci-sign",
+    "ci-artifact-upload",
+    "ci-deploy-handoff",
+    "flag-check",
+    "flag-states-test",
+    "progressive-rollout",
+    "flag-coderefs-scan",
+    "flag-cleanup-handoff"
+  ],
+  "gatePacks": [
+    "coverage-floor",
+    "build-time-budget",
+    "progressive-rollout-health",
+    "evidence-verdict"
+  ],
+  "constraints": [
+    "capacity.spot-first",
+    "capacity.scale-to-zero",
+    "capacity.pool-caps",
+    "capacity.pack-for-consolidation",
+    "capacity.main-pool",
+    "capacity.self-hosted-only",
+    "capacity.job-timeouts-are-ceilings",
+    "pr.verdict-budget",
+    "pr.oversize-moves-to-main",
+    "pr.cancel-superseded",
+    "main.single-flight-batches",
+    "main.publish-qualified-tree",
+    "build.registry-is-cache",
+    "merge.label-gated",
+    "gates.laptop-reproducible",
+    "recovery.main-green-gate",
+    "recovery.bisect-revert",
+    "recovery.keep-migrations",
+    "recovery.repair-ships-on-red",
+    "recovery.repair-migrates-with-repair",
+    "recovery.backpressure-bound",
+    "recovery.fix-forward"
+  ],
+  "profiles": ["enterprise-cost"],
+  "phases": [
+    "assess",
+    "design",
+    "implement",
+    "operate"
+  ],
+  "defaultPhase": "assess",
+  "memory": {
+    "creates": [
+      {
+        "path": ".aiwg/frameworks/cicd-complete/",
+        "description": "CI/CD pipeline designs, environment references and operational records"
+      }
+    ]
+  }
+}

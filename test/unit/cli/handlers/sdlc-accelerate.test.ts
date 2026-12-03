@@ -31,7 +31,7 @@ const {
       binary: provider === 'claude' ? 'claude' : provider,
       guidanceMessage: undefined,
     })),
-    mockIsSpawnableProvider: vi.fn((provider: string) => !['copilot', 'cursor', 'warp', 'windsurf'].includes(provider)),
+    mockIsSpawnableProvider: vi.fn((provider: string) => !['copilot', 'cursor', 'warp', 'devin'].includes(provider)),
     mockDangerousWarning: vi.fn(() => null),
     mockSpawnableProviders: vi.fn(() => ['claude', 'factory', 'opencode', 'codex']),
   };
@@ -106,6 +106,35 @@ describe('sdlcAccelerateHandler.execute — IDE-integrated providers', () => {
     expect(result.exitCode).toBe(0);
     expect(result.message).toBeDefined();
     expect(result.message).toContain('not spawnable');
+  });
+});
+
+describe('sdlcAccelerateHandler.execute — --dry-run', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockIsSpawnableProvider.mockReturnValue(true);
+    mockGetProviderConfig.mockReturnValue({ name: 'claude', binary: 'claude', guidanceMessage: undefined });
+    mockDangerousWarning.mockReturnValue(null);
+  });
+
+  it('prints the plan and launches no agent', async () => {
+    mockParseAgentSpawnFlags.mockReturnValue({ opts: {}, remaining: ['Bill splitter', '--dry-run'] });
+    const result = await sdlcAccelerateHandler.execute(makeCtx(['Bill splitter', '--dry-run']));
+    expect(result.exitCode).toBe(0);
+    expect(mockSpawn).not.toHaveBeenCalled();
+    expect(result.message).toContain('nothing was launched or written');
+    expect(result.message).toContain('/flow-gate-check inception');
+    expect(result.message).toContain('.aiwg/reports/accelerate-state.json');
+    expect(result.message?.trimEnd().endsWith('  /sdlc-accelerate Bill splitter')).toBe(true);
+  });
+
+  it('names the codebase entry point without launching', async () => {
+    mockParseAgentSpawnFlags.mockReturnValue({ opts: { provider: 'codex' }, remaining: ['--from-codebase', './app', '--dry-run'] });
+    mockGetProviderConfig.mockReturnValue({ name: 'codex', binary: 'codex', guidanceMessage: undefined });
+    const result = await sdlcAccelerateHandler.execute(makeCtx(['--from-codebase', './app', '--dry-run', '--provider', 'codex']));
+    expect(mockSpawn).not.toHaveBeenCalled();
+    expect(result.message).toContain('/intake-from-codebase --path ./app');
+    expect(result.message).toContain('starts codex');
   });
 });
 

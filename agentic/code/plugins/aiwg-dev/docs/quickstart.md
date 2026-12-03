@@ -8,7 +8,7 @@ Enable the developer toolkit and validate one AIWG component before review.
 
 ## Who This Is For
 
-aiwg-dev is for contributors working on AIWG source code — adding addons, frameworks, agents, skills, or commands. If you are an end user of deployed AIWG frameworks, use `aiwg doctor` instead.
+aiwg-dev is for anyone developing or extending AIWG: contributors working on AIWG source code, and users who run AIWG from their own checkout in dev mode (`aiwg --use-dev <path>`) to customize it — adding addons, frameworks, agents, skills, or commands. If you only use deployed AIWG frameworks, use `aiwg doctor` instead.
 
 ## Enable If Needed
 
@@ -88,7 +88,8 @@ Result: PASS — all checks passed
 Create a new addon called "my-analytics"
 ```
 
-The `devkit-create-addon` skill scaffolds:
+The canonical `scaffold-addon` skill (alias: `devkit-create-addon`) scaffolds the following.
+Load its guided design and next steps with `aiwg show skill scaffold-addon --body`:
 
 ```
 agentic/code/addons/my-analytics/
@@ -107,7 +108,8 @@ Fill in the description and start adding components.
 Create a new skill called "analyze-coverage" in the my-analytics addon
 ```
 
-The `devkit-create-skill` skill creates:
+The canonical `add-skill` skill (alias: `devkit-create-skill`) creates the following.
+Load its guided design and next steps with `aiwg show skill add-skill --body`:
 
 ```
 agentic/code/addons/my-analytics/skills/analyze-coverage/
@@ -172,7 +174,7 @@ failing validations if any, and points to the next file or manifest change.
 
 ## References
 
-- `@$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/docs/overview.md` — What aiwg-dev provides
-- `@$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/skills/validate-component/SKILL.md` — Full component validation logic
-- `@$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/skills/dev-doctor/SKILL.md` — Full dev-doctor logic
-- `@$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/rules/RULES-INDEX.md` — Enforcement rules
+- `@${CLAUDE_PLUGIN_ROOT}/docs/overview.md` — What aiwg-dev provides
+- `@${CLAUDE_PLUGIN_ROOT}/skills/validate-component/SKILL.md` — Full component validation logic
+- `@${CLAUDE_PLUGIN_ROOT}/skills/dev-doctor/SKILL.md` — Full dev-doctor logic
+- `@${CLAUDE_PLUGIN_ROOT}/rules/RULES-INDEX.md` — Enforcement rules

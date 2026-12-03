@@ -15,6 +15,7 @@ export const PROVIDERS = Object.freeze({
   // tools/agents/providers/antigravity.mjs (paths, deploySkills, createAgentsMd);
   // docs/providers/antigravity.md (Documented Google Surfaces, Integration Notes).
   antigravity: {
+    rules: '.antigravity/rules',
     agents: '.agents/agents', skills: ['.agents/skills', '.agents/.aiwg/skills'],
     bridges: ['AGENTS.md'],
   },
@@ -55,7 +56,7 @@ export const PROVIDERS = Object.freeze({
     skills: ['.warp/skills', '.warp/.aiwg/skills'],
     bridges: ['WARP.md'],
   },
-  windsurf: {
+  devin: {
     agents: '.windsurf/agents', rules: '.windsurf/rules',
     skills: ['.windsurf/skills', '.windsurf/.aiwg/skills'],
     bridges: ['AGENTS.md'],

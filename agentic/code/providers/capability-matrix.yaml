@@ -26,10 +26,10 @@ providers:
       probe_budget: { status: authorized, calls: 3, tokens: 30000, authorized_by: operator, authorized_at: "2026-10-07", hosts: [titan, noodle] }
       coverage:
         profile_issue: "roctinam/aiwg#2900"
-        source_date: "2026-10-08"
+        source_date: "2026-11-07"
         live_qualified: false
         sources:
-          - "host-help: claude 2.1.295 on titan (--version/--help only)"
+          - "host-help: claude 2.1.319 on titan (--version/--help/-p --help only)"
           - "tools/ralph-external/lib/claude-adapter.mjs"
     status: stable
     daemon_tier: unsupported
@@ -48,6 +48,13 @@ providers:
       behaviors: false
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: native
       agent_teams: native
@@ -56,6 +63,119 @@ providers:
       behaviors: hooks
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
+    # cron remains a compatibility summary. Route using these constraints.
+    scheduling:
+      session_loop:
+        status: supported
+        sources: ["docs/planning/claude-desktop-provider/assessment-and-issue-plan.md#1-headline-recommendation"]
+        mechanism: /loop (CronCreate/CronList/CronDelete)
+        lifetime: session
+        requires_app_open: false
+        requires_machine_awake: true
+        survives_machine_off: false
+        missed_runs: none
+        triggers: [schedule]
+        notes: Session-scoped; not a durable background scheduler. Minimum interval unverified.
+    surfaces:
+      claude-desktop:
+        runtime_surface: desktop
+        display_name: Claude Desktop
+        # Proposed taxonomy; provider jobs do not implement resident AIWG daemon lifecycle.
+        daemon_tier: scheduled
+        native_features:
+          artifacts: true
+          browser_preview: true
+          computer_use: true
+          cross_session_messaging: true
+          worktree_isolation: true
+          pr_ci_monitor: true
+          remote_execution: true
+        emulation:
+          artifacts: native
+          browser_preview: native
+          computer_use: native
+          cross_session_messaging: native
+          worktree_isolation: native
+          pr_ci_monitor: native
+          remote_execution: native
+        feature_evidence:
+          artifacts:
+            status: supported
+            sources: ["docs/planning/claude-desktop-provider/assessment-and-issue-plan.md#21-this-session-empirical-grissom-2026-09-21"]
+            notes: Artifact, ArtifactComments and ArtifactData observed. Publish/read/update and shared DB semantics remain unverified.
+          browser_preview:
+            status: supported
+            sources: ["https://code.claude.com/docs/en/desktop", "docs/planning/claude-desktop-provider/assessment-and-issue-plan.md#22-upstream-documentation-fetched-2026-09-21"]
+            notes: Browser pane and .claude/launch.json documented; auto-verify guarantees unverified.
+          computer_use:
+            status: supported
+            sources: ["https://code.claude.com/docs/en/desktop", "docs/planning/claude-desktop-provider/assessment-and-issue-plan.md#22-upstream-documentation-fetched-2026-09-21"]
+          cross_session_messaging:
+            status: supported
+            sources: ["https://code.claude.com/docs/en/desktop", "docs/planning/claude-desktop-provider/assessment-and-issue-plan.md#22-upstream-documentation-fetched-2026-09-21"]
+            notes: Includes crossSessionInbound; availability depends on session settings.
+          worktree_isolation:
+            status: supported
+            sources: ["https://code.claude.com/docs/en/desktop", "docs/planning/claude-desktop-provider/assessment-and-issue-plan.md#22-upstream-documentation-fetched-2026-09-21"]
+          pr_ci_monitor:
+            status: supported
+            sources: ["https://code.claude.com/docs/en/desktop", "docs/planning/claude-desktop-provider/assessment-and-issue-plan.md#22-upstream-documentation-fetched-2026-09-21"]
+          remote_execution:
+            status: supported
+            sources: ["https://code.claude.com/docs/en/desktop", "docs/planning/claude-desktop-provider/assessment-and-issue-plan.md#22-upstream-documentation-fetched-2026-09-21"]
+            notes: Cloud, SSH and WSL are execution environments; deployment and runtime markers remain unverified.
+        scheduling:
+          desktop_local:
+            status: supported
+            sources: ["https://code.claude.com/docs/en/desktop-scheduled-tasks", "docs/planning/claude-desktop-provider/assessment-and-issue-plan.md#22-upstream-documentation-fetched-2026-09-21"]
+            mechanism: Desktop local scheduled task
+            minimum_interval_minutes: 1
+            lifetime: app
+            requires_app_open: true
+            requires_machine_awake: true
+            survives_machine_off: false
+            missed_runs: one-catch-up
+            triggers: [schedule]
+            notes: Exactly one catch-up run per task for missed windows, not replay of every window.
+          cloud_routine:
+            status: supported
+            sources: ["https://code.claude.com/docs/en/desktop-scheduled-tasks"]
+            mechanism: Cloud routine
+            minimum_interval_minutes: 60
+            lifetime: cloud
+            requires_app_open: false
+            requires_machine_awake: false
+            survives_machine_off: true
+            missed_runs: unverified
+            triggers: [schedule, api, github-event]
+            notes: Cloud execution; catch-up semantics unverified. Documentation evidence, not live qualification.
+        interaction:
+          paths:
+            ask_user_question:
+              status: supported
+              tool: AskUserQuestion
+              sources: ["agentic/code/addons/aiwg-utils/rules/native-ux-tools.md"]
+              notes: Inherits Claude Code structured-question tool contract.
+            report_findings:
+              status: unverified
+              tool: ReportFindings
+              sources: []
+              notes: Requested Desktop vocabulary; no tool contract recorded in the repository evidence.
+            widget_elicitation:
+              status: unverified
+              sources: ["docs/planning/claude-desktop-provider/assessment-and-issue-plan.md#1-headline-recommendation"]
+              notes: Widgets recorded as output; elicitation contract and tool name unverified.
+            artifact_elicitation:
+              status: unverified
+              sources: ["docs/planning/claude-desktop-provider/assessment-and-issue-plan.md#21-this-session-empirical-grissom-2026-09-21"]
+              notes: Artifact tools observed; elicitation contract unverified.
     hook_wiring:
       at_link_support: true
       hook_file: AIWG.md
@@ -93,6 +213,14 @@ providers:
 
   codex:
     display_name: OpenAI Codex
+    byok:
+      status: documented
+      settings:
+        - 'Harness config.toml: model_provider and model select a model_providers entry with base_url, env_key and wire_api = "responses".'
+        - 'env_key names an environment variable; inject its value from the environment or a secret-store command only.'
+      verification: 'After approval, send "Reply with exactly: byok-ok" and check the Codex session log for the resolved model and provider.'
+      notes: 'Custom providers require the Responses API; OpenRouter compatibility with the requested model is unverified. Do not copy a Chat Completions configuration.'
+      docs: docs/agents/providers/codex.md#wire-protocol
     route_feasibility:
       scope: in
       identity: runtime-configured-only
@@ -131,6 +259,13 @@ providers:
       behaviors: false
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: external-trigger
       agent_teams: aiwg-mc
@@ -139,6 +274,13 @@ providers:
       behaviors: aiwg-mc
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       hook_file: AIWG-codex.md
@@ -176,6 +318,16 @@ providers:
 
   copilot:
     display_name: GitHub Copilot
+    byok:
+      status: verified
+      settings:
+        - 'COPILOT_PROVIDER_BASE_URL=https://openrouter.ai/api/v1'
+        - 'COPILOT_PROVIDER_TYPE=openai'
+        - 'COPILOT_MODEL=qwen/qwen3.8-27b'
+        - 'Key: COPILOT_PROVIDER_API_KEY environment variable or COPILOT_PROVIDER_API_KEY_COMMAND secret-store command.'
+      verification: 'After approval, send "Reply with exactly: byok-ok" and check the Copilot harness log/session for the resolved model qwen/qwen3.8-27b.'
+      notes: 'Operator live run, 2026-11-09 (#4054); harness BYOK settings do not qualify the AIWG direct-worker parser or its cleared-environment profile.'
+      docs: docs/providers/copilot-direct.md#bring-your-own-key
     aliases:
       - github-copilot
     route_feasibility:
@@ -208,6 +360,13 @@ providers:
       behaviors: false
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: null
       agent_teams: aiwg-mc
@@ -216,6 +375,13 @@ providers:
       behaviors: aiwg-mc
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       hook_file: AIWG-copilot.md
@@ -226,6 +392,14 @@ providers:
 
   factory:
     display_name: Factory AI
+    byok:
+      status: verified
+      settings:
+        - 'Harness-owned BYOK custom models: select the exact registered custom: model ID with droid exec -m <custom-model-id>.'
+        - 'Use only harness-supported environment or secret-store command injection at point of use; if the installed harness requires a plaintext apiKey in settings.json, stop and choose a secure route with the operator.'
+      verification: 'After approval, send "Reply with exactly: byok-ok" on stdin and inspect the Droid session for the resolved model and reasoning_effort none.'
+      notes: 'Operator live run, 2026-11-09 (#4054): -r reasoning effort is ignored for custom models. Copy the custom: selector from the harness model listing, not the upstream API ID or display name. #3969: heavy/medium/light aliases are rejected; use full built-in IDs for built-in models.'
+      docs: docs/providers/factory-direct.md#bring-your-own-key
     aliases:
       - factory-ai
     route_feasibility:
@@ -259,6 +433,13 @@ providers:
       behaviors: false
       mission_control: true   # Factory Missions maps to MC concept
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: null
       agent_teams: null       # native Missions
@@ -267,6 +448,13 @@ providers:
       behaviors: aiwg-mc
       mission_control: null   # native Missions
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       hook_file: AIWG-factory.md
@@ -309,6 +497,13 @@ providers:
       behaviors: false
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: null
       agent_teams: aiwg-mc
@@ -317,6 +512,13 @@ providers:
       behaviors: aiwg-mc
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: true
       hook_file: AIWG-cursor.md
@@ -327,6 +529,14 @@ providers:
 
   opencode:
     display_name: OpenCode
+    byok:
+      status: verified
+      settings:
+        - 'Key: OPENROUTER_API_KEY environment variable; OpenRouter provider is harness-owned.'
+        - 'Model: opencode run -m openrouter/qwen/qwen3.8-27b (provider-prefixed model selector).'
+      verification: 'After approval, send "Reply with exactly: byok-ok" and inspect the OpenCode log/session for the resolved model qwen/qwen3.8-27b under openrouter.'
+      notes: 'Operator live run, 2026-11-09 (#4054); this guidance does not change AIWG worker environment allowlists or qualify direct dispatch.'
+      docs: docs/providers/opencode-direct.md#bring-your-own-key
     route_feasibility:
       scope: in
       identity: runtime-configured-only
@@ -358,6 +568,13 @@ providers:
       behaviors: false
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: null
       agent_teams: aiwg-mc
@@ -366,6 +583,13 @@ providers:
       behaviors: aiwg-mc
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: true
       hook_file: AIWG-opencode.md
@@ -407,6 +631,13 @@ providers:
       behaviors: false
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: null
       agent_teams: aiwg-mc
@@ -415,6 +646,13 @@ providers:
       behaviors: aiwg-mc
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: true
       hook_file: AIWG-warp.md
@@ -423,10 +661,10 @@ providers:
     deploy_target: project
     aggregated_output: true
 
-  windsurf:
+  devin:
     display_name: Devin Desktop
     aliases:
-      - devin
+      - windsurf
       - devin-desktop
       - devin-local
       - cascade
@@ -442,13 +680,13 @@ providers:
         source_date: "2026-10-08"
         live_qualified: false
         sources:
-          - "src/providers/provider-definitions.ts#windsurf"
+          - "src/providers/provider-seeds-3.ts#devin"
           - "https://docs.devin.ai/cli/reference/commands.md"
           - "https://docs.devin.ai/_llms/en/desktop.md"
         exclusion_gap: "Devin Desktop documents no headless worker command and no worker-serving MCP tool; its MCP settings configure clients, IDE startup is not inference."
         recheck: "Rechecked 2026-10-08: Desktop unchanged, still OUT. Devin CLI documents `devin -p/--print`, `--model`, `--prompt-file`, `--permission-mode` and `--sandbox` (no JSON output or effort flag found; `devin acp` is ACP, `devin mcp` manages client servers). Devin CLI stays a distinct future-provider surface, not a windsurf alias, until registry support exists."
     status: stable
-    # Devin Desktop uses the Windsurf compatibility surface and requires a VS Code host — daemon not supported
+    # Devin Desktop uses retained legacy compatibility paths and requires a VS Code host — daemon not supported
     daemon_tier: unsupported
     daemon_pty_adapter: false
     artifact_paths:
@@ -466,6 +704,13 @@ providers:
       behaviors: false
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: null
       agent_teams: aiwg-mc
@@ -474,6 +719,13 @@ providers:
       behaviors: aiwg-mc
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       hook_file: AIWG-windsurf.md
@@ -527,6 +779,13 @@ providers:
       behaviors: false
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: null
       agent_teams: null
@@ -535,6 +794,13 @@ providers:
       behaviors: aiwg-mc
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       hook_file: null
@@ -549,7 +815,7 @@ providers:
       scope: in
       identity: runtime-configured-only
       evidence: R
-      channel: "grok -p --output-format streaming-json; bounded parser + model/effort pinning"
+      channel: "grok -p --output-format streaming-json; exact profile versions 1.0.77 and 1.0.92; historical 1.0.77 headless contracts; 2026-11-21..24 1.0.92 ACP, native fan-out, combined bans and explicit -m modelUsage captured; conductor passed managed ACP dispatch on 1.0.92 (effort pins unverified)"
       fanout: unknown
       probe_budget: { status: authorized, calls: 3, tokens: 30000, authorized_by: operator, authorized_at: "2026-10-07", hosts: [titan, noodle] }
       coverage:
@@ -558,41 +824,75 @@ providers:
         live_qualified: false
         sources:
           - "src/providers/grok-build-headless.ts"
+          - "test/unit/providers/grok-build-headless.test.ts"
+          - "test/unit/providers/grok-build-acp.test.ts"
+          - "test/unit/providers/grok-build-dispatch.test.ts"
+          - "test/conformance/orchestration-v1/grok-build-direct.test.ts"
     status: experimental
     # xAI Grok Build CLI/TUI. Distinct from Grok Bot (`grokbot`).
-    # #2577: fixture-backed native subagents and background tasks; see
-    # test/unit/providers/grok-build-provider.test.ts and
-    # test/unit/providers/grok-build-dispatch.test.ts. MCP is independently
-    # covered by test/unit/providers/grok-build-native-integration.test.ts.
-    # Headless and ACP protocol contracts are tested in grok-build-headless.test.ts
-    # and grok-build-acp.test.ts. ACP does not establish a daemon lifecycle.
-    # No fixture supports native cron, multi-agent teams, mission control,
-    # or AIWG behavior registration; those claims remain false.
+    # #2577: every claim and its limits are recorded in
+    # docs/providers/grok-build-native-agents.md (1.0.77 historical and 1.0.92 current evidence table).
+    # Captured headless shapes: test/unit/providers/grok-build-headless.test.ts.
+    # 2026-11-10 1.0.77: captured-20261110 fixtures replayed by the tests above.
+    # Default headless cancels spawn_subagent/workflow: "a headless run cannot ask
+    # for approval". --allow spawn_subagent did not cover them; permission-mode auto
+    # ran them. AIWG permission defaults stay unchanged (no automatic approval).
+    # --no-subagents alone still permits workflow-spawned children. All AIWG leaf
+    # argv builders deny workflow,scheduler_create,scheduler_list,scheduler_delete.
+    # The 2026-11-24 scheduler-inclusive tool diff removes all five fan-out tools;
+    # cron stays native, but AIWG dispatch removes it. Interactive fan-out is uncapped.
+    # Native -w is a standalone copy under ~/.grok/worktrees/<slug>/<name>, NOT a
+    # git worktree; list --json ownership/recovery metadata parsing is fixture-backed
+    # in grok-build-dispatch.test.ts. AIWG isolation still uses its own detached Git
+    # worktree and never edits the user's working files (synthetic dispatch test).
+    # ACP authMethods, logged-in session/new amid _x.ai/* notifications, end_turn
+    # _meta usage, compact/summary notifications and cancelled/MidTurnAbort are
+    # fixture-backed in grok-build-acp.test.ts; live ACP dispatch remains deferred.
+    # 2026-11-10 set-b: project .grok/agents/*.md discovery and ignored model pins
+    # replayed by grok-build-provider.test.ts with captured-20261110/native-agents.json.
+    # Only name/description frontmatter is emitted; role/tier intent lives in the
+    # body, not model pins. User-scope mirroring is offline-tested in grok-build-use.test.ts.
+    # 2026-11-24 tool inventory + lifecycle replays: grok-build-capabilities.test.ts.
+    # Resident lifecycle remains unverified; ACP is an embedded transport only.
     daemon_tier: unsupported
     daemon_pty_adapter: false
     artifact_paths:
-      agents: .grok/agents/  # qualified AIWG model workers only
+      agents: .grok/agents/  # captured project discovery; grok-build-provider.test.ts
       commands: null
       skills: .grok/skills/
       skills_cross_agent: .grok/.aiwg/skills/  # --copy-all opt-in mirror
       rules: "Indexed: aiwg show rule + AGENTS.md / host .grok/rules (AIWG writer deferred #2577)"
       behaviors: null
     native_features:
-      cron: false
-      agent_teams: false # independent subagents do not imply native team orchestration
-      tasks: true        # native background subagents/tasks
-      mcp: true
-      behaviors: false
-      mission_control: false
-      daemon: false
+      cron: true           # scheduler_create/list/delete: session-bound loops, 7-day expiry; execution unverified
+      agent_teams: false   # spawn_subagent is fan-out; no team membership/message lifecycle in tool inventory
+      tasks: true          # spawn_subagent: focused dispatch completes; todo_write also offers task lists
+      mcp: true            # live 19-tool user server connect + search_tool/use_tool; project trust refusal captured
+      behaviors: false     # monitor watches stdout; no persistent behavior contract in tool inventory
+      mission_control: false # session-local workflow controls; mission inventory/status/watch lifecycle unproven
+      daemon: false        # deferred: ACP frame replay is not resident lifecycle qualification (grok-build-acp.test.ts)
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
-      cron: null
+      cron: native
       agent_teams: aiwg-mc
       tasks: native
       mcp: null
       behaviors: aiwg-mc
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       hook_file: null
@@ -603,6 +903,14 @@ providers:
 
   hermes:
     display_name: Hermes
+    byok:
+      status: verified
+      settings:
+        - 'Key: OPENROUTER_API_KEY environment variable.'
+        - 'Provider/model: hermes chat --provider openrouter -m qwen/qwen3.8-27b; never rely on auto provider selection.'
+      verification: 'After approval, send "Reply with exactly: byok-ok" and inspect the Hermes log/session for the resolved model qwen/qwen3.8-27b under openrouter.'
+      notes: 'Operator live run, 2026-11-09 (#4054); manual CLI guidance does not change the AIWG direct-worker cleared environment or its dispatch status.'
+      docs: docs/providers/hermes-direct.md#bring-your-own-key
     route_feasibility:
       scope: in
       identity: runtime-configured-only
@@ -639,6 +947,13 @@ providers:
       behaviors: false
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: null
       agent_teams: aiwg-mc
@@ -647,6 +962,13 @@ providers:
       behaviors: aiwg-mc
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       hook_file: .hermes.md
@@ -657,6 +979,13 @@ providers:
 
   muse:
     display_name: Muse Code
+    byok:
+      status: unverified
+      settings:
+        - 'Muse --provider / --model and harness settings select catalog models; an OpenRouter key setting is unverified. Do not invent an environment variable or endpoint flag.'
+      verification: 'First confirm upstream BYOK support without a paid call; after explicit approval of a supported route, send "Reply with exactly: byok-ok" and check the Muse session log for the resolved model.'
+      notes: 'Existing Muse notes cover the Meta model catalog only. Offer a verified Hermes, OpenCode or Copilot route when OpenRouter is required.'
+      docs: docs/agents/providers/muse.md
     route_feasibility:
       scope: in
       identity: runtime-configured-only
@@ -701,6 +1030,13 @@ providers:
       behaviors: false
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: null
       agent_teams: null
@@ -709,6 +1045,13 @@ providers:
       behaviors: aiwg-mc
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       hook_file: .muse/hooks.json
@@ -749,6 +1092,13 @@ providers:
       behaviors: true
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: null
       agent_teams: aiwg-mc
@@ -757,6 +1107,13 @@ providers:
       behaviors: native
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       context_file: "~/.openclaw/config.yaml"
@@ -806,6 +1163,13 @@ providers:
       behaviors: false
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: null
       agent_teams: aiwg-mc
@@ -814,6 +1178,13 @@ providers:
       behaviors: aiwg-mc
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       context_file: AGENTS.md
@@ -840,7 +1211,7 @@ providers:
       - agy
     status: experimental
     executable: agy
-    qualified_version: 1.1.26
+    qualified_version: 1.3.3
     qualification_evidence: agentic/code/providers/antigravity/provider-contract.v1.json
     daemon_tier: unsupported
     daemon_pty_adapter: false
@@ -849,25 +1220,39 @@ providers:
       commands: "(not deployed; no qualified native command surface)"
       skills: .agents/skills/
       rules: AGENTS.md
-      behaviors: "(not supported)"
-      mcp_project: .agents/mcp_config.json
+      behaviors: .agents/hooks.json
+      mcp_project: .agents/plugins/aiwg/mcp_config.json
       mcp_user: "~/.gemini/config/mcp_config.json"
     native_features:
-      cron: false
-      agent_teams: false
-      tasks: false
+      cron: true
+      agent_teams: true
+      tasks: true
       mcp: true
-      behaviors: false
+      behaviors: true
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
-      cron: external-trigger
-      agent_teams: aiwg-mc
-      tasks: aiwg-mc
+      cron: native
+      agent_teams: native
+      tasks: native
       mcp: native
-      behaviors: null
+      behaviors: hooks
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       fallback: full-inject
@@ -875,7 +1260,7 @@ providers:
     interaction:
       structured_questions: none
       fallback: markdown
-      notes: No stable structured-question tool contract was qualified for CLI 1.1.26.
+      notes: Structured-question tool execution is unverified; installed 1.2.12/1.3.3 help and shared built-in docs reviewed 2026-11-27; no 1.5.17 attestation.
     deploy_target: project
     aggregated_output: false
 
@@ -914,6 +1299,13 @@ providers:
       behaviors: true
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: external-trigger
       agent_teams: native
@@ -922,6 +1314,13 @@ providers:
       behaviors: null
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       fallback: full-inject
@@ -931,6 +1330,71 @@ providers:
       structured_questions: none
       fallback: markdown
       notes: Headless and SDK profiles do not expose an interactive question UI.
+    deploy_target: project
+    aggregated_output: false
+
+  flue:
+    display_name: Flue (experimental)
+    status: experimental
+    route_feasibility:
+      scope: out
+      identity: unavailable
+      evidence: R
+      channel: "none - Flue 2.3.0 app target; no worker dispatch (#3120 D6)"
+      coverage:
+        profile_issue: null
+        source_date: "2026-10-30"
+        live_qualified: false
+        exclusion_gap: "Flue run accepts prompts in argv and lacks worker model/effort flags; app deployment only."
+        recheck: "Rechecked 2026-10-30 against installed Flue 2.3.0 source; #3120 D6 excludes worker dispatch."
+        sources:
+          - "tools/agents/providers/flue.mjs"
+          - "docs/providers/flue.md"
+          - "https://flueframework.com/docs/"
+      fanout: unknown
+      probe_budget: { status: proposed, calls: 0, tokens: 0 }
+    daemon_tier: unsupported
+    daemon_pty_adapter: false
+    artifact_paths:
+      agents: ""
+      commands: ""
+      skills: .agents/skills/
+      rules: AGENTS.md
+      behaviors: null
+    native_features:
+      cron: false
+      agent_teams: false
+      tasks: false
+      mcp: false
+      behaviors: false
+      mission_control: false
+      daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
+    emulation:
+      cron: null
+      agent_teams: null
+      tasks: null
+      mcp: null
+      behaviors: null
+      mission_control: null
+      daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
+    hook_wiring:
+      at_link_support: false
+      fallback: full-inject
+      context_file: AGENTS.md
     deploy_target: project
     aggregated_output: false
 
@@ -969,6 +1433,13 @@ providers:
       behaviors: true
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: external-trigger
       agent_teams: aiwg-mc
@@ -977,6 +1448,13 @@ providers:
       behaviors: null
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: false
       fallback: full-inject
@@ -1023,6 +1501,13 @@ providers:
       behaviors: true
       mission_control: false
       daemon: false
+      artifacts: false
+      browser_preview: false
+      computer_use: false
+      cross_session_messaging: false
+      worktree_isolation: false
+      pr_ci_monitor: false
+      remote_execution: false
     emulation:
       cron: external-trigger
       agent_teams: null
@@ -1031,6 +1516,13 @@ providers:
       behaviors: null
       mission_control: aiwg-mc
       daemon: null
+      artifacts: null
+      browser_preview: null
+      computer_use: null
+      cross_session_messaging: null
+      worktree_isolation: null
+      pr_ci_monitor: null
+      remote_execution: null
     hook_wiring:
       at_link_support: true
       fallback: full-inject
@@ -1079,5 +1571,33 @@ features:
     description: >
       Resident AIWG daemon lifecycle. The current production CLI does not expose
       a daemon command; bundled daemon sources are non-routable development artifacts.
+    native_example: null
+    emulation_strategies: {}
+  artifacts:
+    description: Artifact publishing, reading, updating, shared database and comments (consult evidence for verified operations)
+    native_example: null
+    emulation_strategies: {}
+  browser_preview:
+    description: Browser pane and .claude/launch.json preview servers; auto-verification is separately qualified
+    native_example: null
+    emulation_strategies: {}
+  computer_use:
+    description: Provider-controlled computer interaction
+    native_example: null
+    emulation_strategies: {}
+  cross_session_messaging:
+    description: Messaging between sessions, including crossSessionInbound permission
+    native_example: null
+    emulation_strategies: {}
+  worktree_isolation:
+    description: Isolated worktrees for concurrent sessions
+    native_example: null
+    emulation_strategies: {}
+  pr_ci_monitor:
+    description: Pull request and CI monitoring
+    native_example: null
+    emulation_strategies: {}
+  remote_execution:
+    description: Remote cloud, SSH or WSL execution environments
     native_example: null
     emulation_strategies: {}

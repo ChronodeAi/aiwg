@@ -1,7 +1,10 @@
+import { readWorkerScope } from './worker-scope.mjs';
+import { workerPlanDriftInputs } from './worker-plan-drift.js';
 import { WorkerRequestArgumentError, type WorkerCommandRequest } from './worker-command-request.js';
 export { parseWorkerCommandArgs, type WorkerCommandRequest } from './worker-command-request.js';
 /** One nonlaunching typed renderer shared by models resolve and Ralph. */
 import path from 'node:path';
+import { loadWorkerQuotaObservations } from '../models/worker-quota-observations.mjs';
 import { inspectWorkerPath as inspectPath, workerOutputPaths, readBrief, assertConductorWorkerPlan } from './worker-invocation-paths.js';
 export { inspectWorkerPath } from './worker-invocation-paths.js';
 import { createHash, randomUUID } from 'node:crypto';
@@ -13,12 +16,13 @@ import type { McpProfile } from '../mcp/profiles.js';
 import { assertValidWorkerPayload } from '../mission-protocol/codecs.js';
 import type { WorkerResolvedInvocation, WorkerEffectiveHealth } from '../mission-protocol/types.js';
 import type { WorkerPolicyDiagnostic } from '../models/types.js';
+import { WorkerQualificationEnvironmentError } from '../models/worker-qualification-environment.js';
 import { qualificationDigest } from '../models/qualification-digest.mjs';
-import { prepareWorkerInvocation, type WorkerInvocationQualification } from './worker-invocation-preparation.js';
+import { prepareWorkerInvocation, WorkerShellArtifactsError, type WorkerInvocationQualification } from './worker-invocation-preparation.js';
 export { prepareWorkerInvocation, mcpToolSchemaDigest, type WorkerInvocationQualification, type WorkerInstallationRequest } from './worker-invocation-preparation.js';
 import type { WorkerExecution, ParallelismConfig } from '../config/aiwg-config.js';
 import { isOperatorQualifiedWorkerAdapter, assertOperatorWorkerNativeArgv,
-  assertWorkerLaunchMode, WorkerRoleEffortError, requiredWorkerControls, isCanonicalWorkerModelKey, WorkerPolicyError, DEFAULT_WORKER_SELECTION } from '../models/provider-policy.js';
+  assertWorkerLaunchMode, WorkerRoleEffortError, WorkerQualificationPolicyError, requiredWorkerControls, isCanonicalWorkerModelKey, WorkerPolicyError, DEFAULT_WORKER_SELECTION } from '../models/provider-policy.js';
 
 /** Frozen per-attempt windows; parent/transport ceilings include time already spent. */
 export function resolveWorkerEffectiveHealth(config: ParallelismConfig['health'], input: {
@@ -92,7 +96,7 @@ export interface WorkerInvocationDriver {
   prepareWorkerInvocation?(invocation: WorkerResolvedInvocation, qualification: WorkerInvocationQualification): Promise<WorkerResolvedInvocation>;
   /** Must use the installed qualified driver, not legacy session defaults or template eval. */
   buildInvocation(input: {
-    invocationId?: string; selected: WorkerResolvedInvocation['selected']; permissions: WorkerExecution;
+    invocationId?: string; cliVersion?: string; selected: WorkerResolvedInvocation['selected']; permissions: WorkerExecution;
     cwd: string; briefPath: string; brief: string; finalPath: string;
     limits: WorkerResolvedInvocation['limits'];
     health: WorkerEffectiveHealth; role?: string;
@@ -108,6 +112,8 @@ const invocationChecks = {
     message: 'Worker invocation preparation failed; check installation evidence, policy, paths and environment, then qualify again.' },
   installation_recheck_unavailable: { pointer: '/invocation/prepareWorkerInvocation',
     message: 'The selected profile requires an installation recheck, but the installed driver has no preparation method. Restore the qualified driver and qualify again.' },
+  brief_missing: { pointer: '/request/brief',
+    message: 'The brief file does not exist, and the selected worker adapter needs its content to build the invocation. Write the brief, then resolve again.' },
   qualified_workspace_mismatch: { pointer: '/request/workdir',
     message: 'Worker workdir differs from the qualified workspace. Use the qualified workspace or run aiwg doctor --probe-workers --qualify from the requested workdir.' },
 } satisfies Record<NonNullable<WorkerPolicyDiagnostic['reason']>, { pointer: string; message: string }>;
@@ -124,7 +130,7 @@ export async function buildWorkerInvocationTransport(driver: Pick<WorkerInvocati
   input: Parameters<WorkerInvocationDriver['buildInvocation']>[0]): ReturnType<WorkerInvocationDriver['buildInvocation']> {
   assertWorkerLaunchMode(driver.qualification.adapter, input.permissions);
   let transport: Awaited<ReturnType<WorkerInvocationDriver['buildInvocation']>>;
-  try { transport = await driver.buildInvocation(input); }
+  try { transport = await driver.buildInvocation({ ...input, cliVersion: driver.qualification.cliVersion }); }
   catch (error) {
     throw new WorkerInvocationCheckError(error instanceof WorkerPolicyError ? error.code : 'OG_ADAPTER_UNQUALIFIED', 'invocation_build_failed');
   }
@@ -167,7 +173,10 @@ export async function revalidateWorkerInvocationPlan(saved: WorkerCommandPlan, s
   if (!current.invocation || current.status !== 'eligible'
     || Date.parse(saved.invocation.expiresAt) > Date.parse(current.invocation.expiresAt)
     || qualificationDigest({ ...current.invocation, expiresAt: saved.invocation.expiresAt }) !== qualificationDigest(saved.invocation)) {
-    throw new WorkerPolicyError('OG_PIN_MISMATCH', 'Saved invocation differs from current qualified plan; resolve again');
+    // Name changed inputs: same-directory bootstrap writes and genuine drift
+    // deserve an actionable diagnosis without weakening any pin comparison.
+    throw new WorkerPolicyError('OG_PIN_MISMATCH', `Saved invocation differs from current qualified plan; changed inputs: ${workerPlanDriftInputs(saved, current).join(', ')}; resolve again`
+      + ' from the conductor project directory you launch from after reviewing the changed inputs');
   }
   return structuredClone(saved.invocation);
 }
@@ -195,6 +204,7 @@ export async function resolveWorkerInvocation(snapshot: WorkerPlanSnapshot, requ
       if (!path.isAbsolute(request[key])) throw new WorkerRequestArgumentError(key);
     }
     const bytes = await readBrief(request.brief);
+    const scope = bytes ? readWorkerScope(bytes) : null; // Validate before rendering any launch.
     const briefDigest = bytes === null ? null : bytesDigest(bytes);
     if (expected && expected.briefDigest !== briefDigest) throw new WorkerPolicyError('OG_PIN_MISMATCH', 'Brief digest changed; resolve again');
     let brief: import('../mission-protocol/types.js').WorkerDirectBrief | import('../mission-protocol/types.js').WorkerBrief | undefined;
@@ -213,6 +223,7 @@ export async function resolveWorkerInvocation(snapshot: WorkerPlanSnapshot, requ
     const intent = managedIntent ?? brief?.intent;
     if (intent) snapshot.constraints = { ...snapshot.constraints, ceilings: intersectWorkerCeilings(
       snapshot.constraints?.ceilings, { ...intent.limits, costUsd: intent.limits.costUsd ?? undefined }) };
+    snapshot.quotaObservations = await loadWorkerQuotaObservations(request.workdir);
     plan = resolveWorkerPlan(snapshot, { role: request.role, taskClass: request.task, group: request.group,
       transport: request.transport, authority: request.authority, now, expectedDigests: expected?.digests,
       ceilings: request.ceilings,
@@ -303,9 +314,17 @@ export async function resolveWorkerInvocation(snapshot: WorkerPlanSnapshot, requ
       stepEnforcement: controls.includes('stepCap') ? profile.controls.stepCap.support as 'native' | 'external' : 'unavailable' as const };
     let effectiveHealth = resolveWorkerEffectiveHealth(healthConfig, healthInput);
     const invocationId = expected?.invocationId ?? randomUUID();
-    const transport = await buildWorkerInvocationTransport(driver, { invocationId, selected: structuredClone(selected), permissions: structuredClone(tuple.permissions),
-      cwd: request.workdir, briefPath: request.brief, brief: bytes?.toString('utf8') ?? '', finalPath, limits: structuredClone(limits),
-      health: structuredClone(effectiveHealth), role: request.role });
+    let transport: Awaited<ReturnType<typeof buildWorkerInvocationTransport>>;
+    try {
+      transport = await buildWorkerInvocationTransport(driver, { invocationId, selected: structuredClone(selected), permissions: structuredClone(tuple.permissions),
+        cwd: request.workdir, briefPath: request.brief, brief: bytes?.toString('utf8') ?? '', finalPath, limits: structuredClone(limits),
+        health: structuredClone(effectiveHealth), role: request.role });
+    } catch (error) {
+      // A driver that needs the brief cannot build without it; name the missing file, not the adapter (#4161).
+      if (bytes !== null || !(error instanceof WorkerInvocationCheckError) || error.reason !== 'invocation_build_failed') throw error;
+      pointer = '/request/brief';
+      throw new WorkerInvocationCheckError('OG_CONFIG_REFERENCE', 'brief_missing');
+    }
     for (const output of Object.values(workerOutputPaths({ ...transport, selected, transport: tuple.transport, finalPath, stdoutPath, stderrPath }))) {
       await inspectPath(output, 'output');
       if (path.resolve(request.brief) === output) throw new Error('Brief and output paths must be distinct');
@@ -339,7 +358,7 @@ export async function resolveWorkerInvocation(snapshot: WorkerPlanSnapshot, requ
       health: effectiveHealth,
     };
     const invocationQualification: WorkerInvocationQualification = { ...qualification, now: Date.parse(now),
-      ceilings: request.ceilings,
+      scopeEnabled: Boolean(scope), ceilings: request.ceilings, task: request.task, quotaScope: snapshot.config.parallelism?.clis?.[tuple.cli]?.quotaScope,
       policy: plan.policy, permissions: tuple.permissions, role: request.role, modelObservation: observation,
       expectedDigests: { policyDigest, catalogDigest: plan.digests.catalogDigest, profileDigest: plan.digests.profileDigest, briefDigest },
       requiredControls: controls };
@@ -373,6 +392,7 @@ export async function resolveWorkerInvocation(snapshot: WorkerPlanSnapshot, requ
       };
       await driver.mcpRegistry.assertWorkerQualified(profile.mcp!.serverRef, input);
     }
+    if (request.format === 'shell' && prepared.transport === 'shell' && prepared.artifacts?.length) throw new WorkerShellArtifactsError();
     plan.invocation = prepared;
     pointer = '/request/brief';
     const rechecked = await readBrief(request.brief);
@@ -394,11 +414,13 @@ export async function resolveWorkerInvocation(snapshot: WorkerPlanSnapshot, requ
   }
 }
 
-/** Public diagnostics contain fixed summaries or explicit typed request-path details. */
+/** Public diagnostics contain fixed summaries or explicit typed policy and path details. */
 export function workerInvocationDiagnostic(error: unknown, pointer: string,
   fallback: WorkerPolicyDiagnostic['code'] = 'OG_CONFIG_REFERENCE'): WorkerPolicyDiagnostic {
+  if (error instanceof WorkerQualificationPolicyError) return { code: error.code, pointer: error.pointer, message: error.message };
+  if (error instanceof WorkerQualificationEnvironmentError) return { code: error.code, pointer: error.pointer, message: error.message };
   if (error instanceof WorkerRoleEffortError) return { code: error.code, pointer: error.pointer, message: error.message };
-  if (error instanceof WorkerPathScopeError || error instanceof WorkerRequestArgumentError) {
+  if (error instanceof WorkerPathScopeError || error instanceof WorkerRequestArgumentError || error instanceof WorkerShellArtifactsError) {
     return { code: error.code, pointer: error.pointer, message: error.message };
   }
   if (error instanceof WorkerInvocationCheckError) return { code: error.code, reason: error.reason, ...invocationChecks[error.reason] };
@@ -421,7 +443,10 @@ export function workerInvocationDiagnostic(error: unknown, pointer: string,
     OG_MODEL_UNAPPROVED: 'The selected model lacks current approved observation evidence.',
     OG_EFFORT_DENIED: 'The selected effort is denied by the resolved worker policy.',
     OG_DATA_POLICY: 'The selected model does not satisfy the resolved data policy.',
+    OG_HOST_ATTRIBUTION: 'Host capacity includes unattributed workers. Inspect aiwg doctor --resources --json before retrying.',
+    OG_HOST_CAPACITY: 'Worker capacity is exhausted. Inspect aiwg doctor --resources --json before retrying.',
     OG_ADAPTER_UNQUALIFIED: 'The installation or invocation could not be revalidated. Run aiwg doctor --probe-workers --qualify to qualify this workspace.',
+    OG_ENVIRONMENT_MISMATCH: 'Launch with the same environment as worker qualification, or re-qualify from the launch environment.',
     OG_POLICY_RELAXATION: 'The request would relax the resolved worker policy.',
     OG_BUDGET_UNMEASURABLE: 'The requested worker budget cannot be enforced.',
   };

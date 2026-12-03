@@ -1,4 +1,8 @@
 import { MODELS_HELP } from './models-help.js';
+import { summarizeModelRefresh } from '../../models/model-refresh-summary.js';
+import { museWrapperArtifacts, museWrapperCompilation } from './models-muse-wrapper.js';
+import { resolveDirect, ensureResolvedWorkerContext, type ModelsWorkerServices } from './models-worker-resolve.js';
+export type { ModelsWorkerServices } from './models-worker-resolve.js';
 import { updateJson } from '../../models/config-writer.js';
 import { atomicConfigWrite as atomicWrite } from '../../config/worker-write.js';
 import { handleWorkerAdoptionArgs } from '../../config/worker-adoption-cli.js';
@@ -17,7 +21,7 @@ import { glob } from 'glob';
 import { load as loadYaml } from 'js-yaml';
 import {
   compileModelPolicy, validateCanonicalModelPolicy,
-  loadProviderModelCapabilities, WorkerPolicyError, assertWorkerRoleEffort,
+  loadProviderModelCapabilities, assertWorkerRoleEffort,
   type ProviderModelCatalog,
 } from '../../models/provider-policy.js';
 import type { CanonicalModelPolicy, ModelTier } from '../../models/types.js';
@@ -27,8 +31,7 @@ import { resolveGrokBuildRoleModel } from '../../models/grok-build-models.js';
 import { readAiwgConfig, emptyConfig } from '../../config/aiwg-config.js';
 import { ConfigLoader } from '../../models/config-loader.js';
 import { loadRecordedWorkerInstallations, normalizeWorkerVersionBanner } from '../../models/worker-installation.mjs';
-import type { WorkerPlanSnapshot } from '../../models/resolver.js';
-import { parseWorkerCommandArgs, resolveWorkerInvocation, workerInvocationDiagnostic, type WorkerInvocationDriver } from '../../serve/worker-invocation.js';
+import { parseWorkerCommandArgs } from '../../serve/worker-invocation.js';
 /** Compare selection facts without observation times or approval/provenance metadata. */
 function approvalFacts(row: DiscoveredModel) {
   if (!row.worker) return null;
@@ -37,13 +40,6 @@ function approvalFacts(row: DiscoveredModel) {
   return { id: row.id, apiModelId: row.apiModelId, llmProvider: row.llmProvider,
     hidden: row.hidden, reasoningEfforts: row.reasoningEfforts, facts };
 }
-/** #2885's trusted installation owner supplies qualified bindings and installed drivers.
- * This is an in-process dependency, never a CLI flag or project-config module path. */
-export interface ModelsWorkerServices {
-  load(ctx: HandlerContext): Promise<{ snapshot: WorkerPlanSnapshot; drivers: Record<string, WorkerInvocationDriver> }>;
-  now?(): string;
-}
-
 /**
  * #2892: exported so the MCP worker-invoke bridge can resolve a direct worker
  * plan in-process (same snapshot/driver construction as `aiwg models resolve`),
@@ -125,29 +121,8 @@ export async function loadWorkerInputs(ctx: HandlerContext, resourceReaders?: Ho
     registry: qualifiedRegistry, installations, hostResources: sampleWorkerHostResources(ctx, { ...resourceReaders, groupNames: Object.keys(config.parallelism?.groups ?? {}) }) }, drivers };
 }
 
-async function resolveDirect(ctx: HandlerContext, services: ModelsWorkerServices): Promise<HandlerResult> {
-  let shell = false;
-  try {
-    const request = parseWorkerCommandArgs(ctx.args.slice(1));
-    shell = request.format === 'shell';
-    const { snapshot, drivers } = await services.load(ctx);
-    const plan = await resolveWorkerInvocation(snapshot, request, drivers, services.now?.());
-    const runnable = plan.invocation?.readiness === 'launchable';
-    if (shell && !runnable) console.error(JSON.stringify({ status: 'blocked', diagnostics: plan.diagnostics }, null, 2));
-    else if (shell && plan.invocation?.transport === 'shell') print(plan.invocation.shellCommand, false);
-    else print(plan, true);
-    return { exitCode: runnable ? 0 : 2 };
-  } catch (error) {
-    const diagnostic = { status: 'blocked', diagnostics: [workerInvocationDiagnostic(error, error instanceof WorkerPolicyError
-      && error.code === 'OG_ADAPTER_UNQUALIFIED' ? '/parallelism/clis' : '/request')] };
-    if (shell) console.error(JSON.stringify(diagnostic, null, 2));
-    else print(diagnostic, true);
-    return { exitCode: 2 };
-  }
-}
-
 type ArtifactKind = 'agent' | 'skill';
-interface Artifact {
+export interface Artifact {
   kind: ArtifactKind;
   name: string;
   file: string;
@@ -262,18 +237,18 @@ function resolved(item: Artifact, provider: string, catalog?: ProviderModelCatal
     tier: normalizedTier(item.tier),
     ...(item.effort ? { effort: item.effort } : {}),
   };
-  return { ...item, policy, compiled: compileModelPolicy({
+  return { ...item, policy, compiled: museWrapperCompilation(item, compileModelPolicy({
     provider: provider as Parameters<typeof compileModelPolicy>[0]['provider'],
     artifact: item.kind,
     policy,
     ...(catalog ? { catalog } : {}),
-  }) };
+  }), policy, catalog) };
 }
 function print(value: unknown, json: boolean): void {
   if (json) console.log(JSON.stringify(value, null, 2));
   else if (Array.isArray(value) && value.every(item => item?.kind && item?.relative)) {
     for (const item of value as any[]) {
-      const outcome = item.compiled?.outcome ? `\t${item.compiled.outcome}` : '';
+      const outcome = item.compiled?.outcome ? `\t${item.compiled.outcome}${item.compiled.provider === 'muse' && item.compiled.effectiveModel ? `\t${item.compiled.effectiveModel}` : ''}` : '';
       console.log(`${item.kind}\t${item.name}\t${item.role}/${item.tier}${outcome}\t${item.relative}`);
       for (const diagnostic of item.compiled?.diagnostics ?? []) {
         console.log(`  ${diagnostic.code}: ${diagnostic.message}`);
@@ -303,7 +278,7 @@ async function effectiveCatalog(
   } : undefined;
   return resolveDynamicModelCatalog({
     aiwgRoot,
-    inventory,
+    inventory, parallelism: (await readAiwgConfig(target))?.parallelism,
     allowNetwork,
     forceRefresh: allowNetwork,
     ...(nativeDiscoverers ? { nativeDiscoverers } : {}),
@@ -333,12 +308,12 @@ function replaceFrontmatter(raw: string, item: Artifact, tier: string): string {
   }
   return `---\n${frontmatter}\n---\n${match[2]}`;
 }
-
-async function execute(ctx: HandlerContext, services: ModelsWorkerServices = { load: loadWorkerInputs }): Promise<HandlerResult> {
+async function execute(ctx: HandlerContext, services: ModelsWorkerServices = { load: loadWorkerInputs, ensureContext: ensureResolvedWorkerContext }): Promise<HandlerResult> {
   if (ctx.args.length === 0 || ctx.args[0] === 'help' || ctx.args.includes('--help') || ctx.args.includes('-h')) {
     print(MODELS_HELP, false);
     return { exitCode: 0 };
   }
+  if (ctx.args[0] === 'quota') return (await import('./models-quota.js')).handleModelsQuota(ctx);
   // Preserve artifact/native resolve when direct-only flags are absent.
   if (ctx.args[0] === 'resolve' && ctx.args.slice(1).some(arg =>
     /^--(?:task|group|brief|workdir|final-output|transport|format|authorize-premium|max-attempts|timeout-ms|max-output-tokens|max-usd)(?:=|$)/.test(arg))) {
@@ -358,14 +333,16 @@ async function execute(ctx: HandlerContext, services: ModelsWorkerServices = { l
   if (parsed.subcommand === 'sources' || parsed.subcommand === 'refresh') {
     const { diffModelCatalog } = await import('../../models/model-discovery.js');
     const catalog = await effectiveCatalog(ctx, target, parsed.subcommand === 'refresh', parsed, provider);
+    const output = parsed.subcommand === 'refresh' && json
+      ? summarizeModelRefresh(catalog, path.join(os.homedir(), '.cache/aiwg/model-catalog.v1.json')) : catalog;
     if (parsed.flags.has('drift')) {
       const staticCatalog = JSON.parse(await fs.readFile(
         path.join(ctx.frameworkRoot, 'agentic/code/providers/model-catalog.v1.json'),
         'utf8',
       ));
-      print({ catalog, drift: diffModelCatalog(staticCatalog, catalog) }, json);
+      print({ catalog: output, drift: diffModelCatalog(staticCatalog, catalog) }, json);
     } else {
-      print(catalog, json);
+      print(output, json);
     }
     return { exitCode: 0 };
   }
@@ -383,7 +360,7 @@ async function execute(ctx: HandlerContext, services: ModelsWorkerServices = { l
     return { exitCode: 0 };
   }
   const discovered = await discover(target);
-  const artifacts = select(discovered, parsed, parsed.subcommand !== 'set');
+  const artifacts = select(museWrapperArtifacts(discovered, provider, parsed), parsed, parsed.subcommand !== 'set');
   if (parsed.subcommand === 'list') { print(artifacts, json); return { exitCode: 0 }; }
   if (parsed.subcommand === 'audit' || parsed.subcommand === 'resolve') {
     const catalog = await effectiveCatalog(ctx, target, false, parsed, provider);
@@ -483,7 +460,6 @@ async function execute(ctx: HandlerContext, services: ModelsWorkerServices = { l
   }
   return { exitCode: 2, message: `Unknown models subcommand: ${parsed.subcommand}` };
 }
-
 export const modelsHandler: CommandHandler = {
   id: 'models',
   name: 'Models',
@@ -493,7 +469,6 @@ export const modelsHandler: CommandHandler = {
   help: async () => ({ exitCode: 0, message: MODELS_HELP, rawOutput: true }),
   execute,
 };
-
 export function createModelsHandler(services: ModelsWorkerServices): CommandHandler {
   return { ...modelsHandler, execute: ctx => execute(ctx, services) };
 }

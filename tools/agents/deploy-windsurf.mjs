@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Deploy Agents for Windsurf
+ * Deploy Agents for Devin Desktop
  *
- * Windsurf differs from other providers:
+ * Devin Desktop differs from other providers:
  * - Uses aggregated AGENTS.md (not individual agent files)
  * - Uses .windsurfrules for orchestration context
  * - Commands become workflows in .windsurf/workflows/
@@ -41,6 +41,7 @@ const _require = createRequire(import.meta.url);
 let fs;
 try { const gfs = _require('graceful-fs'); gfs.gracefulify(realFs); fs = realFs; } catch { fs = realFs; }
 import path from 'path';
+import { loadModelConfig } from './providers/base-models-platforms.mjs';
 
 // ============================================================================
 // CONFIGURATION
@@ -142,58 +143,20 @@ function listSkillDirs(dir) {
     .map((e) => path.join(dir, e.name));
 }
 
-/**
- * Load model configuration from models.json
- */
-function loadModelConfig(srcRoot) {
-  const locations = [
-    { path: path.join(process.cwd(), 'models.json'), label: 'project' },
-    { path: path.join(process.env.HOME || process.env.USERPROFILE, '.config', 'aiwg', 'models.json'), label: 'user' },
-    { path: path.join(srcRoot, 'agentic', 'code', 'frameworks', 'sdlc-complete', 'config', 'models.json'), label: 'AIWG defaults' }
-  ];
-
-  for (const loc of locations) {
-    if (fs.existsSync(loc.path)) {
-      try {
-        const config = JSON.parse(fs.readFileSync(loc.path, 'utf8'));
-        config._source = `${loc.label} (${loc.path})`;
-        return config;
-      } catch (err) {
-        console.warn(`Warning: Could not parse models.json at ${loc.path}: ${err.message}`);
-      }
-    }
-  }
-
-  // Fallback to hardcoded defaults
-  return {
-    windsurf: {
-      reasoning: { model: 'claude-opus-5' },
-      coding: { model: 'claude-sonnet-5' },
-      efficiency: { model: 'claude-haiku-4-5' }
-    },
-    shorthand: {
-      opus: 'claude-opus-5',
-      sonnet: 'claude-sonnet-5',
-      haiku: 'claude-haiku-4-5'
-    },
-    _source: 'built-in defaults'
-  };
-}
-
 // ============================================================================
-// WINDSURF TRANSFORMATION FUNCTIONS
+// DEVIN DESKTOP TRANSFORMATION FUNCTIONS
 // ============================================================================
 
 /**
- * Display Windsurf deployment info banner
+ * Display Devin Desktop deployment info banner
  */
 function displayWindsurfBanner() {
-  console.log('\nWindsurf provider — skill support native since v1.13.6');
+  console.log('\nDevin Desktop provider — skill support native since v1.13.6');
   console.log('Issues: https://github.com/jmagly/aiwg/issues\n');
 }
 
 /**
- * Transform agent content to Windsurf format (plain markdown, no YAML frontmatter)
+ * Transform agent content to Devin Desktop format (plain markdown, no YAML frontmatter)
  */
 function transformToWindsurfAgent(content, modelCfg) {
   const fmMatch = content.match(/^---\n([\s\S]*?)\n---\n([\s\S]*)$/);
@@ -210,7 +173,7 @@ function transformToWindsurfAgent(content, modelCfg) {
   // Map model to full name
   const model = mapModelToWindsurf(modelMatch, modelCfg);
 
-  // Build Windsurf-compatible format (plain markdown, no YAML)
+  // Build Devin Desktop-compatible format (plain markdown, no YAML)
   const lines = [];
   lines.push(`### ${name}`);
   lines.push('');
@@ -251,7 +214,7 @@ function transformToWindsurfAgent(content, modelCfg) {
 }
 
 /**
- * Map shorthand model names to Windsurf model identifiers
+ * Map shorthand model names to Devin Desktop model identifiers
  */
 function mapModelToWindsurf(modelName, modelCfg) {
   if (!modelName) return null;
@@ -275,7 +238,7 @@ function mapModelToWindsurf(modelName, modelCfg) {
 }
 
 /**
- * Transform command content to Windsurf workflow format
+ * Transform command content to Devin Desktop workflow format
  * @param {string} content - The command file content
  * @param {string} filename - The original filename (used for fallback name)
  */
@@ -304,7 +267,7 @@ function transformToWindsurfWorkflow(content, filename) {
 
   const description = descMatch ? descMatch[1].trim() : '';
 
-  // Build workflow format (Windsurf has 12,000 char limit per workflow)
+  // Build workflow format (Devin Desktop has 12,000 char limit per workflow)
   const lines = [];
   lines.push(`# ${name}`);
   lines.push('');
@@ -333,7 +296,7 @@ function transformToWindsurfWorkflow(content, filename) {
 // ============================================================================
 
 /**
- * Generate AGENTS.md for Windsurf with all agents aggregated
+ * Generate AGENTS.md for Devin Desktop with all agents aggregated
  */
 function generateAgentsMd(files, destPath, opts, modelCfg) {
   const { dryRun } = opts;
@@ -341,11 +304,11 @@ function generateAgentsMd(files, destPath, opts, modelCfg) {
   const lines = [];
   lines.push('# AGENTS.md');
   lines.push('');
-  lines.push('> AIWG Agent Directory for Windsurf');
+  lines.push('> AIWG Agent Directory for Devin Desktop');
   lines.push('');
   lines.push('<!--');
-  lines.push('  Generated by AIWG for Windsurf');
-  lines.push('  Windsurf reads this file for directory-scoped AI instructions.');
+  lines.push('  Generated by AIWG for Devin Desktop');
+  lines.push('  Devin Desktop reads this file for directory-scoped AI instructions.');
   lines.push('  See: https://docs.windsurf.com/windsurf/cascade/agents-md');
   lines.push('-->');
   lines.push('');
@@ -394,10 +357,10 @@ function generateWindsurfRules(srcRoot, target, opts, agentCount, commandCount, 
   const { dryRun, mode } = opts;
 
   const lines = [];
-  lines.push('# AIWG Rules for Windsurf');
+  lines.push('# AIWG Rules for Devin Desktop');
   lines.push('');
   lines.push('<!--');
-  lines.push('  Generated by AIWG for Windsurf');
+  lines.push('  Generated by AIWG for Devin Desktop');
   lines.push('  This file provides orchestration context for AIWG workflows.');
   lines.push('-->');
   lines.push('');
@@ -583,7 +546,7 @@ async function main() {
   const cfg = parseArgs();
   const { source, target, mode, dryRun, deployCommands, deploySkills, reasoningModel, codingModel, efficiencyModel } = cfg;
 
-  // Display Windsurf info banner
+  // Display Devin Desktop info banner
   displayWindsurfBanner();
 
   // Resolve source root (this repository)
@@ -596,14 +559,14 @@ async function main() {
   // Apply CLI model overrides
   const modelCfg = {
     ...modelsConfig,
-    windsurf: {
+    windsurf: { // Retained internal key; loadModelConfig maps canonical devin to this legacy format.
       reasoning: { model: reasoningModel || modelsConfig.windsurf?.reasoning?.model },
       coding: { model: codingModel || modelsConfig.windsurf?.coding?.model },
       efficiency: { model: efficiencyModel || modelsConfig.windsurf?.efficiency?.model }
     }
   };
 
-  console.log(`\nDeploying to Windsurf (mode=${mode})${dryRun ? ' [DRY RUN]' : ''}`);
+  console.log(`\nDeploying to Devin Desktop (mode=${mode})${dryRun ? ' [DRY RUN]' : ''}`);
   console.log(`Target: ${target}`);
   console.log('');
 
@@ -702,7 +665,7 @@ async function main() {
   }
 
   // Deploy skills natively to .windsurf/skills/{name}/SKILL.md
-  // Windsurf supports one-level subdirectory discovery (native since v1.13.6)
+  // Devin Desktop supports one-level subdirectory discovery (native since v1.13.6)
   let skillCount = 0;
   if (deploySkills) {
     const skillsDestDir = path.join(target, '.windsurf', 'skills');
@@ -763,7 +726,7 @@ async function main() {
 
   // Summary
   console.log('\n' + '='.repeat(50));
-  console.log('Windsurf Deployment Summary');
+  console.log('Devin Desktop Deployment Summary');
   console.log('='.repeat(50));
   console.log(`Agents:    ${agentFiles.length} → AGENTS.md`);
   if (deployCommands) {

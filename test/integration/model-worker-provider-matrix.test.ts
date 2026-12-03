@@ -12,6 +12,11 @@ import {
 const REPO_ROOT = resolve(__dirname, '../..');
 const roots: string[] = [];
 const roles = ['reasoning', 'coding', 'efficiency'] as const;
+// Each deploy is a real child process capped at DEPLOY_CHILD_TIMEOUT_MS; the
+// test timeout must cover every deploy it runs plus assertion headroom.
+const DEPLOY_CHILD_TIMEOUT_MS = 60_000;
+const SINGLE_DEPLOY_TEST_TIMEOUT_MS = DEPLOY_CHILD_TIMEOUT_MS + 15_000;
+const DOUBLE_DEPLOY_TEST_TIMEOUT_MS = 2 * DEPLOY_CHILD_TIMEOUT_MS + 15_000;
 
 function deploy(provider: string, target: string, home: string, dryRun = false, source?: string): string {
   return execFileSync(process.execPath, [
@@ -24,10 +29,10 @@ function deploy(provider: string, target: string, home: string, dryRun = false, 
     '--verbose',
     ...(source ? ['--source', source] : []),
     ...(dryRun ? ['--dry-run'] : []),
-  ], { timeout: 60_000,
+  ], { timeout: DEPLOY_CHILD_TIMEOUT_MS,
     cwd: REPO_ROOT,
     env: { ...process.env, HOME: home, USERPROFILE: home, HERMES_HOME: join(home, '.hermes'),
-      XDG_DATA_HOME: join(home, 'data'), XDG_CONFIG_HOME: join(home, 'config') },
+      GROK_HOME: join(home, '.grok'), XDG_DATA_HOME: join(home, 'data'), XDG_CONFIG_HOME: join(home, 'config') },
     encoding: 'utf8',
   });
 }
@@ -56,13 +61,13 @@ describe('model worker provider matrix', () => {
     {
       provider: 'cursor',
       path: (root: string, role: string) => join(root, `.cursor/agents/aiwg-model-${role}-worker.md`),
-      // Efficiency uses the standard catalog pin; Cursor's `auto` is never emitted (#2649).
-      models: ['claude-4.6-opus-high-thinking', 'claude-4.6-sonnet', 'claude-4.6-sonnet'],
+      // Catalog pins from the 2026.11.13 CLI listing (#4254); efficiency is a listed model, and `auto` is never emitted (#2649).
+      models: ['claude-opus-5-thinking-high', 'gpt-5.3-codex-high', 'composer-2.5'],
     },
     {
       provider: 'factory',
       path: (root: string, role: string) => join(root, `.factory/droids/aiwg-model-${role}-worker.md`),
-      models: ['heavy', 'medium', 'light'],
+      models: ['claude-opus-5', 'claude-sonnet-5', 'claude-haiku-4-5-20251001'],
     },
     {
       provider: 'opencode',
@@ -90,7 +95,7 @@ describe('model worker provider matrix', () => {
       expect(content).toContain('aiwg show');
       expect(dryRun).toContain(file.replace(target, join(root, 'dry-run')));
     }
-  });
+  }, DOUBLE_DEPLOY_TEST_TIMEOUT_MS);
 
   it('emits OpenHuman semantic model hints for all three workers', async () => {
     const root = mkdtempSync(join(tmpdir(), 'aiwg-openhuman-workers-'));
@@ -117,12 +122,25 @@ describe('model worker provider matrix', () => {
     } finally {
       delete process.env.OPENHUMAN_HOME;
     }
-  });
+  }, SINGLE_DEPLOY_TEST_TIMEOUT_MS);
 
-  it.each(['openclaw', 'warp', 'windsurf', 'hermes'])('%s declares inherited/global or unsupported degradation without false exact pins', async provider => {
+  it.each(['openclaw', 'warp', 'devin', 'hermes', 'grok-build'])('%s declares inherited/global or unsupported degradation without false exact pins', async provider => {
     const root = mkdtempSync(join(tmpdir(), 'aiwg-degraded-workers-'));
     roots.push(root);
     const home = join(root, 'home');
+
+    if (provider === 'grok-build') {
+      const target = join(root, 'grok-build');
+      deploy(provider, target, home, false, join(REPO_ROOT, 'agentic/code/addons/aiwg-utils'));
+      for (const role of roles) {
+        const content = await readFile(join(target, `.grok/agents/aiwg-model-${role}-worker.md`), 'utf8');
+        expect(content).not.toMatch(/^model:/m);
+        expect(content).toContain(`AIWG model role: ${role}`);
+        expect(content).toContain('Tier enforcement: inherited');
+        expect(content).not.toMatch(/^tools:/m);
+        expect(content).toContain('-m');
+      }
+    }
 
     if (provider === 'openclaw') {
       const openclawTarget = join(root, 'openclaw');
@@ -153,14 +171,14 @@ describe('model worker provider matrix', () => {
 
     }
 
-    if (provider === 'windsurf') {
-      const windsurfTarget = join(root, 'windsurf');
-      deploy('windsurf', windsurfTarget, home);
+    if (provider === 'devin') {
+      const windsurfTarget = join(root, 'devin');
+      deploy('devin', windsurfTarget, home);
       const windsurf = await readFile(join(windsurfTarget, 'AGENTS.md'), 'utf8');
-      const index = assertStartupRuleDelivery(windsurfTarget, 'windsurf', windsurf);
+      const index = assertStartupRuleDelivery(windsurfTarget, 'devin', windsurf);
       for (const role of roles) {
         expect(index).toContain(`aiwg-model-${role}-worker`);
-        const content = await readFile(join(windsurfTarget, `.windsurf/agents/aiwg-model-${role}-worker.md`), 'utf8');
+        const content = await readFile(join(windsurfTarget, `.devin/agents/aiwg-model-${role}-worker.md`), 'utf8');
         expect(content).toContain('exactly pinned, semantically hinted, or inherited');
         expect(content).not.toMatch(/^model:/m);
       }
@@ -180,5 +198,5 @@ describe('model worker provider matrix', () => {
       expect(hermes.length).toBeLessThanOrEqual(19000);
       expect(hermes).not.toContain('<!-- AIWG:bound-rules:start -->');
     }
-  });
+  }, SINGLE_DEPLOY_TEST_TIMEOUT_MS);
 });

@@ -228,12 +228,17 @@ describe('team run', () => {
     it('dispatches natively when current Claude Code markers are present', async () => {
       process.env.CLAUDECODE = '1';
       process.env.CLAUDE_CODE_ENTRYPOINT = 'cli';
-      writeTeam('sdlc-review');
+      writeTeam('sdlc-review', { ...sampleTeam, agents: [{ agent: 'fixture-coder', role: 'contributor', responsibilities: [] }] });
       const log = vi.spyOn(console, 'log').mockImplementation(() => {});
       try {
         const result = await teamHandler.execute(makeCtx(['run', 'sdlc-review']));
         expect(result.exitCode).toBe(0);
         expect(log.mock.calls.flat().join('\n')).toContain('Native team dispatch (Claude Code)');
+        const { routingReport } = await import('../../../../src/cost/routing-report.js');
+        const report = routingReport(readFileSync(join(tmpDir, '.aiwg/activity.log'), 'utf8'));
+        expect(report.workers[0]).toMatchObject({ orchestrator: 'team', worker_id: 'fixture-coder',
+          input_tokens: null, output_tokens: null, returned_summary_bytes: null, result_used: null });
+        expect(report.sessions[0].peak_context_tokens).toBeNull();
       } finally {
         log.mockRestore();
       }

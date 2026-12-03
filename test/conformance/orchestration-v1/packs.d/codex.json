@@ -1,10 +1,14 @@
 {
   "T-OG-03": [
+    "test/unit/config/codex-worker-sandbox.test.ts",
+    "test/unit/cli/codex-sandbox-check.test.ts",
+    "test/unit/cli/doctor-nix-workers.test.ts",
     "test/conformance/orchestration-v1/codex-direct.test.ts"
   ],
   "T-OG-15": [
     "test/conformance/orchestration-v1/codex-direct.test.ts",
-    "test/conformance/orchestration-v1/codex-final-capture.test.ts"
+    "test/conformance/orchestration-v1/codex-final-capture.test.ts",
+    "test/conformance/orchestration-v1/shell-capture-preservation.test.ts"
   ],
   "T-OG-20": [
     "test/conformance/orchestration-v1/codex-direct.test.ts"

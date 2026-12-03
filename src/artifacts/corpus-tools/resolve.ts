@@ -3,7 +3,7 @@ import { ArxivClient } from '../../research/clients/arxiv.js';
 import { CrossRefClient } from '../../research/clients/crossref.js';
 import { SemanticScholarClient } from '../../research/clients/semantic-scholar.js';
 import { identityKeys, normalizeIdentity, normalizeTitle, type ResearchIdentifier } from '../../research/identity.js';
-import { classifyCandidates, mergePapers, needsTitleDisambiguation, parsePartialReference, scorePaper, type PartialReference, type ScoredPaper, type ResolutionStatus } from '../../research/reference-match.js';
+import { classifyCandidates, mergePapers, needsTitleDisambiguation, needsYearReview, parsePartialReference, scorePaper, type PartialReference, type ScoredPaper, type ResolutionStatus } from '../../research/reference-match.js';
 import { ResearchError, ResearchErrorCode, type ResearchPaper } from '../../research/types.js';
 import { findInCorpus, type CorpusIdentityMatch } from './resolve-corpus.js';
 
@@ -14,10 +14,12 @@ export interface ResolutionPath {
   status: 'returned' | 'empty' | 'error';
   returned: ResearchPaper[];
   error?: string;
+  /** Only transient source failures leave the lookup incomplete. */
+  retryable?: boolean;
 }
 
 export type ResolutionFinding = {
-  type: 'title_mismatch' | 'identifier_mismatch';
+  type: 'title_mismatch' | 'identifier_mismatch' | 'year_mismatch' | 'year_conflict';
   supplied: string;
   returned: string;
   candidate: string;
@@ -85,7 +87,14 @@ export async function resolveReference(input: string, root: string, year?: numbe
 
   async function attempt(source: ResolutionPath['source'], method: string, query: string, run: () => Promise<ResearchPaper[]>, byId = false): Promise<void> {
     try {
-      const returned = (await run()).slice(0, 5).map(canonicalPaper);
+      const returned = (await run()).slice(0, 5).flatMap(paper => {
+        try { return [canonicalPaper(paper)]; }
+        catch (error) {
+          // Missing years are record quality, not a failed request; retain valid siblings.
+          if (error instanceof ResearchError && error.code === ResearchErrorCode.RF_301) return [];
+          throw error;
+        }
+      });
       if (returned.some(paper => !paper.id || !normalizeTitle(paper.title))) {
         throw new ResearchError(ResearchErrorCode.RF_301, 'Response lacks a paper identity or title');
       }
@@ -110,8 +119,13 @@ export async function resolveReference(input: string, root: string, year?: numbe
       }
     } catch (error) {
       const missing = error instanceof ResearchError && error.code === ResearchErrorCode.RF_300;
+      const retryable = error instanceof ResearchError && [
+        ResearchErrorCode.RF_103, ResearchErrorCode.RF_104, ResearchErrorCode.RF_200,
+        ResearchErrorCode.RF_201, ResearchErrorCode.RF_202, ResearchErrorCode.RF_500,
+        ResearchErrorCode.RF_501, ResearchErrorCode.RF_502,
+      ].includes(error.code);
       paths.push({ source, method, query, status: missing ? 'empty' : 'error', returned: [],
-        ...(missing ? {} : { error: error instanceof Error ? error.message : String(error) }) });
+        ...(missing ? {} : { error: error instanceof Error ? error.message : String(error), retryable }) });
     }
   }
 
@@ -152,12 +166,19 @@ export async function resolveReference(input: string, root: string, year?: numbe
     }
   }
   const classified = classifyCandidates(candidates);
-  const incomplete = paths.some(path => path.status === 'error');
+  const incomplete = paths.some(path => path.retryable);
   const titleAmbiguous = needsTitleDisambiguation(reference, candidates, incomplete);
+  const yearConflict = needsYearReview(reference, candidates[0]);
+  if (classified !== 'unresolved' && candidates[0]?.score_parts.year === 0) {
+    findings.push({ type: yearConflict ? 'year_conflict' : 'year_mismatch',
+      supplied: String(reference.year), returned: String(candidates[0].paper.year), candidate: candidates[0].paper.id });
+  }
   const status = classified === 'unresolved' && incomplete ? 'deferred'
-    : classified === 'resolved' && (identifierUnresolved || titleAmbiguous) ? 'ambiguous' : classified;
+    : classified === 'resolved' && (identifierUnresolved || titleAmbiguous || yearConflict) ? 'ambiguous' : classified;
   if (titleAmbiguous && classified !== 'unresolved') findings.push({ type: 'title_ambiguous',
-    supplied: reference.title!, returned: 'Supply a year, author, or verified identifier to disambiguate this title' });
+    supplied: reference.title!, returned: reference.year === undefined
+      ? 'Supply a year, author, or verified identifier to disambiguate this title'
+      : 'Supply an author or verified identifier to disambiguate this title' });
   const paper = status === 'resolved' ? candidates[0].paper : undefined;
   const corpusMatches = paper ? findInCorpus(root, paper) : [];
   return { input, reference, status, incomplete, candidates,

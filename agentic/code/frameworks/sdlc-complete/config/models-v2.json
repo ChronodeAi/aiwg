@@ -150,10 +150,10 @@
       }
     },
 
-    "windsurf": {
+    "devin": {
       "_status": "EXPERIMENTAL",
       "inherits": "claude",
-      "description": "Windsurf IDE uses Claude models (experimental support)"
+      "description": "Devin Desktop IDE uses Claude models (experimental support)"
     },
 
     "opencode": {
@@ -278,7 +278,8 @@
         "context-librarian",
         "traceability-manager",
         "toolsmith",
-        "support-lead"
+        "support-lead",
+        "training-coordinator"
       ],
       "defaultRole": "efficiency",
       "minimumTier": "economy",

@@ -19,8 +19,11 @@
 .aiwg/*/drafts/
 .aiwg/*/scratch/
 
-# Generated reports (can be regenerated)
-.aiwg/reports/
+# Generated reports (can be regenerated). Keep the sdlc-accelerate state file:
+# --resume reads it in the next checkout. Ignore the files, not the directory,
+# so the exception below can apply.
+.aiwg/reports/*
+!.aiwg/reports/accelerate-state.json
 
 # Test results (can be regenerated)
 .aiwg/testing/test-results/

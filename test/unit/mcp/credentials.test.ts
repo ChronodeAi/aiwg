@@ -136,9 +136,9 @@ const implementations = [
 ];
 
 describe.each(implementations)("$implementation credential reference rendering", ({ build, toml }) => {
-  it.each(["claude-code", "cursor", "windsurf", "factory", "opencode"] as InjectProvider[])("matches the %s golden file", provider => {
+  it.each(["claude-code", "cursor", "devin", "factory", "opencode"] as InjectProvider[])("matches the %s golden file", provider => {
     const rendered = Object.fromEntries(servers.map(server => [server.name, build(server, provider)]));
-    expect(rendered).toEqual(JSON.parse(readFileSync(join(fixtures, `${provider}.golden.json`), "utf-8")));
+    expect(rendered).toEqual(JSON.parse(readFileSync(join(fixtures, `${provider === "devin" ? "windsurf" : provider}.golden.json`), "utf-8")));
   });
 
   it("matches the codex golden file", () => {
@@ -151,7 +151,7 @@ describe.each(implementations)("$implementation credential reference rendering",
   });
 
   it("renders literal-only servers unchanged for harnesses without interpolation", () => {
-    expect(build({ name: "plain", type: "http", url: "https://plain.example/mcp" }, "antigravity")).toEqual({ serverUrl: "https://plain.example/mcp" });
+    expect(build({ name: "plain", type: "http", url: "https://plain.example/mcp" }, "antigravity")).toEqual({ url: "https://plain.example/mcp" });
   });
 
   it("refuses a Codex env-from that renames the variable", () => {

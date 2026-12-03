@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { checkPackagedPlugins } from '../../../tools/plugin/package-plugins.mjs';
+import { checkPackagedPlugins, rewritePackagedSelfReferences } from '../../../tools/plugin/package-plugins.mjs';
 
 const root = process.cwd();
 let temporary;
@@ -27,6 +27,33 @@ afterEach(() => {
 const check = () => checkPackagedPlugins({ pluginsDir, marketplacePath });
 
 describe('generated plugin copies', () => {
+  it('contains no doubled AIWG and Claude plugin roots in any packaged file', () => {
+    const files = fs.readdirSync(pluginsDir, { recursive: true })
+      .filter(file => fs.statSync(path.join(pluginsDir, file)).isFile());
+    expect(files.length).toBeGreaterThan(0);
+    const doubledRoots = files.filter(file => /\$(?:AIWG_ROOT|\{AIWG_ROOT\})\/\$\{CLAUDE_PLUGIN_ROOT\}/
+      .test(fs.readFileSync(path.join(pluginsDir, file), 'utf8')));
+    expect(doubledRoots).toEqual([]);
+  });
+
+  it.each(['', '$AIWG_ROOT/', '${AIWG_ROOT}/'])(
+    'rewrites %s self-references with exactly one plugin root', prefix => {
+      const fixture = path.join(temporary, 'self-references');
+      fs.mkdirSync(path.join(fixture, 'nested'), { recursive: true });
+      const roots = ['agentic/code/addons/agent-loop', 'agentic/code/addons/ralph'];
+      const unrelated = '@$AIWG_ROOT/docs/plugin-guide.md';
+      for (const extension of ['md', 'json', 'yaml', 'yml']) {
+        const file = path.join(fixture, 'nested', `references.${extension}`);
+        fs.writeFileSync(file, [...roots.map(source => `@${prefix}${source}/schemas/x.json`), unrelated].join('\n'));
+      }
+      rewritePackagedSelfReferences(fixture, roots);
+      for (const extension of ['md', 'json', 'yaml', 'yml']) {
+        expect(fs.readFileSync(path.join(fixture, 'nested', `references.${extension}`), 'utf8'))
+          .toBe(['@${CLAUDE_PLUGIN_ROOT}/schemas/x.json', '@${CLAUDE_PLUGIN_ROOT}/schemas/x.json', unrelated].join('\n'));
+      }
+    },
+  );
+
   it('matches every default plugin output, including packaging rewrites and manifests', () => {
     expect(check()).toEqual([]);
     const script = fs.readFileSync(path.join(pluginsDir, 'sdlc/skills/address-issues-threat-assess/scripts/assess.mjs'), 'utf8');
@@ -50,9 +77,12 @@ describe('generated plugin copies', () => {
     fs.symlinkSync(path.join(root, 'agentic/code/frameworks'), path.join(fixture, 'agentic/code/frameworks'));
     fs.symlinkSync(pluginsDir, path.join(fixture, 'agentic/code/plugins'));
     for (const file of ['package.json', '.claude-plugin/marketplace.json',
-      'tools/_resolve-impl.mjs', 'tools/plugin/package-plugins.mjs', 'tools/plugin/plugin-links.mjs', 'tools/security/threat-assessment.mjs']) {
+      'tools/_resolve-impl.mjs', 'tools/plugin/package-plugins.mjs', 'src/utils/owner-lock.mjs', 'tools/plugin/plugin-links.mjs', 'tools/plugin/issue-template-copies.mjs', 'tools/security/threat-assessment.mjs']) {
       fs.mkdirSync(path.dirname(path.join(fixture, file)), { recursive: true });
       fs.copyFileSync(path.join(root, file), path.join(fixture, file));
+    }
+    for (const tracker of ['.gitea', '.github']) {
+      fs.cpSync(path.join(root, tracker, 'ISSUE_TEMPLATE'), path.join(fixture, tracker, 'ISSUE_TEMPLATE'), { recursive: true });
     }
     fs.cpSync(path.join(root, 'tools/security/threat-assessment'), path.join(fixture, 'tools/security/threat-assessment'), { recursive: true });
     const run = () => {
@@ -72,6 +102,17 @@ describe('generated plugin copies', () => {
     };
     const initial = run();
     expect(initial.status, initial.output).toBe(0);
+    for (const tracker of ['.gitea', '.github']) {
+      const file = `${tracker}/ISSUE_TEMPLATE/bug-report.md`;
+      const target = path.join(fixture, file);
+      const canonical = fs.readFileSync(target);
+      fs.appendFileSync(target, '\nstale tracker copy\n');
+      const drift = run();
+      expect(drift.status).toBe(1);
+      expect(drift.output).toContain(`Changed: ${file}`);
+      expect(fs.readFileSync(target)).not.toEqual(canonical);
+      fs.writeFileSync(target, canonical);
+    }
     const packaged = path.join(pluginsDir, 'line-memory/commands/line-memory.mjs');
     const before = fs.readFileSync(packaged);
     fs.appendFileSync(path.join(addons, 'line-memory/commands/line-memory.mjs'), '\n// canonical change\n');
@@ -84,6 +125,9 @@ describe('generated plugin copies', () => {
 
   it.each([
     'utils/skills/aiwg-language-map/SKILL.md',
+    'utils/templates/issues/bug-report.md',
+    'utils/templates/pull-requests/description.md',
+    'sdlc/templates/issue-comments/progress-update.md',
     'sdlc/tools/security/threat-assessment.mjs',
     'sdlc/tools/security/threat-assessment/negation.mjs',
     'line-memory/commands/line-memory.mjs',
@@ -95,6 +139,20 @@ describe('generated plugin copies', () => {
     const before = fs.readFileSync(target);
     expect(check()).toEqual([`Changed: agentic/code/plugins/${file}`]);
     expect(fs.readFileSync(target)).toEqual(before);
+  });
+
+  it.each(['.gitea', '.github'])('fails the existing copy lint for a stale %s issue form', tracker => {
+    const trackerRoot = path.join(temporary, 'tracker-repo');
+    fs.cpSync(path.join(root, 'agentic/code/addons/aiwg-utils/templates/issues'),
+      path.join(trackerRoot, 'agentic/code/addons/aiwg-utils/templates/issues'), { recursive: true });
+    for (const name of ['.gitea', '.github']) {
+      fs.cpSync(path.join(root, name, 'ISSUE_TEMPLATE'), path.join(trackerRoot, name, 'ISSUE_TEMPLATE'), { recursive: true });
+    }
+    const file = `${tracker}/ISSUE_TEMPLATE/bug-report.md`;
+    fs.appendFileSync(path.join(trackerRoot, file), '\nstale copy\n');
+    const before = fs.readFileSync(path.join(trackerRoot, file));
+    expect(checkPackagedPlugins({ pluginsDir, marketplacePath, trackerRoot })).toEqual([`Changed: ${file}`]);
+    expect(fs.readFileSync(path.join(trackerRoot, file))).toEqual(before);
   });
 
   it('detects missing generated files', () => {

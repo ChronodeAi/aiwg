@@ -174,8 +174,8 @@ Based on your answers, I'll adjust:
        - Set realistic but ambitious targets
 
        Use templates:
-       - $AIWG_ROOT/.../deployment/sli-card.md
-       - $AIWG_ROOT/.../deployment/slo-card.md
+       - $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/reliability/sli-card.md
+       - $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/reliability/slo-sli-template.md
 
        Output: .aiwg/working/performance/baseline-metrics.md
        """
@@ -277,7 +277,7 @@ Based on your answers, I'll adjust:
           - Service call latencies
           - Async operation delays
 
-       Use template: $AIWG_ROOT/.../analysis-design/performance-profile-card.md
+       Use the inline format: performance profile fields in this skill
 
        Document top 5-10 bottlenecks with evidence.
 
@@ -376,7 +376,7 @@ Based on your answers, I'll adjust:
 
        Prioritize by ROI (impact/effort).
 
-       Use template: $AIWG_ROOT/.../intake/option-matrix-template.md for prioritization
+       Use template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/intake/option-matrix-template.md for prioritization
 
        Output: .aiwg/reports/bottleneck-analysis.md
        """
@@ -479,7 +479,7 @@ Based on your answers, I'll adjust:
        Measure before/after performance for each change.
        Document implementation details and results.
 
-       Use template: $AIWG_ROOT/.../implementation/design-class-card.md
+       Use template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/analysis-design/component-design-card.md
 
        Output: .aiwg/working/optimizations/database-optimizations.md
        """
@@ -617,7 +617,7 @@ Based on your answers, I'll adjust:
           - Error rate threshold
           - Resource utilization limits
 
-       Use template: $AIWG_ROOT/.../test/load-test-plan-template.md
+       Use template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/test/performance-test-scenario-card.md
 
        Output: .aiwg/testing/load-test-plan.md
        """
@@ -660,7 +660,7 @@ Based on your answers, I'll adjust:
        - SLO targets
        - Previous test runs
 
-       Use template: $AIWG_ROOT/.../test/performance-test-card.md
+       Use template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/test/performance-test-scenario-card.md
 
        Output: .aiwg/testing/load-test-results.md
        """
@@ -955,11 +955,11 @@ This orchestration succeeds when:
 ## References
 
 **Templates** (via $AIWG_ROOT):
-- SLI Card: `templates/deployment/sli-card.md`
-- SLO Card: `templates/deployment/slo-card.md`
-- Performance Profile: `templates/analysis-design/performance-profile-card.md`
-- Load Test Plan: `templates/test/load-test-plan-template.md`
-- Performance Test Card: `templates/test/performance-test-card.md`
+- SLI Card: `agentic/code/frameworks/sdlc-complete/templates/reliability/sli-card.md`
+- SLO Card: `agentic/code/frameworks/sdlc-complete/templates/reliability/slo-sli-template.md`
+- Performance Profile: `agentic/code/frameworks/sdlc-complete/templates/test/performance-test-scenario-card.md`
+- Load Test Plan: `agentic/code/frameworks/sdlc-complete/templates/test/master-test-plan-template.md`
+- Performance Test Card: `agentic/code/frameworks/sdlc-complete/templates/test/performance-test-scenario-card.md`
 - Option Matrix: `templates/intake/option-matrix-template.md`
 
 **Related Flows**:

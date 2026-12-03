@@ -26,7 +26,10 @@ import { SessionLauncher } from './session-launcher.mjs';
 import { OutputAnalyzer } from './output-analyzer.mjs';
 import { PromptGenerator } from './prompt-generator.mjs';
 import { SnapshotManager } from './snapshot-manager.mjs';
+import { markRalphResultUsed } from './lib/ralph-delegation.mjs';
 import { launchRalphCycle } from './lib/ralph-cycle-launch.mjs';
+import { processLoopControl } from './lib/loop-pid-control.mjs';
+import { handleInitializationFailure, recordedOutputs, noRecordedOutput } from './lib/loop-initialization.mjs';
 import { StateAssessor } from './state-assessor.mjs';
 // Research-backed modules (REF-015 Self-Refine, REF-021 Reflexion)
 import { BestOutputTracker } from './best-output-tracker.mjs';
@@ -73,7 +76,7 @@ import { createProvider, ensureProvidersRegistered } from './lib/provider-adapte
  * @property {string} objective - Task objective
  * @property {string} completionCriteria - Completion criteria
  * @property {number} [maxIterations=5] - Maximum external iterations
- * @property {string} [model='opus'] - Claude model
+ * @property {string} [model] - Explicit operator model pin; otherwise use tier policy
  * @property {number} [budgetPerIteration=2.0] - Budget per iteration USD
  * @property {Object} [budgetLimits] - Hard cumulative LFD budget ceilings
  * @property {Object} [explorationQuota] - Flat-cycle structural-variation control
@@ -216,7 +219,7 @@ export class Orchestrator {
           completionCriteria: config.completionCriteria,
           loopId: config.loopId || config.groupWorker?.managedIntent?.parent?.id || process.env.RALPH_LOOP_ID,
           maxIterations: config.maxIterations || 5,
-          model: config.model || 'opus',
+          model: config.model,
           budgetPerIteration: config.budgetPerIteration || 2.0,
           budgetLimits: config.budgetLimits || {},
           explorationQuota: config.explorationQuota || { enabled: false },
@@ -250,7 +253,7 @@ export class Orchestrator {
       provider: providerName,
       loopId: this.registeredLoopId ?? config.loopId ?? config.groupWorker?.managedIntent?.parent?.id,
       groupWorker: config.groupWorker,
-      model: config.model || 'opus',
+      model: config.model, workerTier: config.workerTier, modelElection: config.model ? 'user' : undefined,
       budgetPerIteration: config.budgetPerIteration || 2.0,
       budgetLimits: config.budgetLimits || {},
       explorationQuota: config.explorationQuota || { enabled: false },
@@ -651,9 +654,10 @@ export class Orchestrator {
       // Get output paths and iteration directory
       const outputPaths = this.stateManager.getOutputPaths(state.currentIteration);
       const iterationDir = dirname(outputPaths.stdout);
-      mkdirSync(iterationDir, { recursive: true });
-
+      let workerLaunchAttempted = false;
+      this.currentPreSnapshot = null;
       try {
+        mkdirSync(iterationDir, { recursive: true });
         // ========== PRE-SESSION SNAPSHOT ==========
         if (state.config.enableSnapshots) {
           console.log('[External Ralph] Capturing pre-session snapshot...');
@@ -744,25 +748,8 @@ export class Orchestrator {
 
         // PID Controller: Compute control signals
         let controlSignals = null;
-        if (this.pidController && this.metricsCollector && state.currentIteration > 1) {
-          // Extract metrics from last iteration
-          const metrics = this.metricsCollector.extractIterationMetrics(lastIteration);
-          const pidMetrics = this.metricsCollector.computePIDMetrics(metrics);
-
-          // Adjust gains based on situation
-          if (this.gainScheduler && assessment) {
-            const adjustedGains = this.gainScheduler.adjustGains({
-              phase: assessment.phase || 'normal',
-              volatility: pidMetrics.derivative,
-              errorMagnitude: pidMetrics.proportional,
-            });
-            this.pidController.updateGains(adjustedGains);
-          }
-
-          // Compute control output
-          controlSignals = this.pidController.compute(pidMetrics.proportional);
-
-          console.log(`[External Ralph] PID control: P=${pidMetrics.proportional.toFixed(3)}, output=${controlSignals.output.toFixed(3)}`);
+        if (this.pidController && this.metricsCollector && lastIteration) {
+          controlSignals = processLoopControl(this, state, lastIteration);
         }
 
         // ValidationAgent: Pre-iteration validation
@@ -964,6 +951,7 @@ export class Orchestrator {
           }
         }
 
+        workerLaunchAttempted = true;
         const sessionResult = await launchRalphCycle(this, state, {
           prompt, systemPrompt, outputPaths, iterationDir, timeoutMs: sessionTimeoutMs,
         });
@@ -1035,6 +1023,8 @@ export class Orchestrator {
             criteria: state.completionCriteria,
           },
         });
+
+        await markRalphResultUsed(this, state.loopId);
 
         // Save analysis
         this.stateManager.saveAnalysis(state.currentIteration, analysis);
@@ -1312,19 +1302,8 @@ export class Orchestrator {
         // LearningExtractor & MemoryPromotion
         if (this.learningExtractor && this.memoryPromotion && verificationPassed) {
           console.log('[External Ralph] Extracting and promoting learnings...');
-          const learnings = await this.learningExtractor.extract({
-            iteration: state.currentIteration,
-            analysis,
-            strategy,
-            outcome: 'success',
-          });
-
-          if (learnings.length > 0) {
-            await this.memoryPromotion.promote({
-              learnings,
-              source: `loop-${state.loopId}-iteration-${state.currentIteration}`,
-            });
-          }
+          // Use the existing extract → validate → promote owner with recorded iterations.
+          this.memoryPromotion.processPipeline(state);
         }
 
         // ========== CHECK EARLY STOPPING ==========
@@ -1447,6 +1426,12 @@ export class Orchestrator {
           this.checkpointManager = null;
         }
 
+        if (!workerLaunchAttempted) {
+          const failure = await handleInitializationFailure(this, state, error);
+          if (failure) return failure;
+          continue;
+        }
+
         // Save error state; keep the loop's copy current so later full-state
         // saves (e.g. attempt persistence) cannot drop this iteration.
         state = this.stateManager.addIteration({
@@ -1493,7 +1478,7 @@ export class Orchestrator {
 
     // Select best output even on limit reached (REF-015)
     const selection = await this.selectBestOutput(state);
-    if (selection.bestIteration !== state.currentIteration) {
+    if (selection.bestIteration != null && selection.bestIteration !== state.currentIteration) {
       console.log(`[External Ralph] Selected iteration ${selection.bestIteration} as best output (limit reached)`);
     }
 
@@ -1532,7 +1517,8 @@ export class Orchestrator {
 |----------|-------|
 | Loop ID | ${state.loopId} |
 | Status | ${status} |
-| Iterations | ${state.currentIteration} |
+| Iterations | ${state.iterations.length} |
+| Initialization failures | ${state.initializationFailures?.length || 0} |
 | Start Time | ${state.startTime} |
 | End Time | ${new Date().toISOString()} |
 
@@ -1563,6 +1549,8 @@ ${state.budgetStopReport ? `Budget stop report: ${state.budgetStopReportPath || 
 ${state.filesModified.length > 0 ? state.filesModified.map(f => `- ${f}`).join('\n') : 'None recorded'}
 
 ## Final Status
+
+${state.outputSummary || ''}
 
 **${status.toUpperCase()}**
 `;
@@ -1663,16 +1651,17 @@ ${state.filesModified.length > 0 ? state.filesModified.map(f => `- ${f}`).join('
    * @returns {Promise<Object>} Selection result with best iteration info
    */
   async selectBestOutput(state) {
+    if (recordedOutputs(state).length === 0) return noRecordedOutput(state);
     console.log('[External Ralph] Selecting best output from iteration history...');
 
-    let bestIteration = state.currentIteration;
+    let bestIteration = recordedOutputs(state).at(-1).number;
     let selectionSource = 'final';
 
     // Try BestOutputTracker first (quality dimensions approach)
     if (this.bestOutputTracker) {
       try {
         const bestOutput = this.bestOutputTracker.selectOutput();
-        if (bestOutput && bestOutput.selected_iteration !== state.currentIteration) {
+        if (recordedOutputs(state).some(it => it.number === bestOutput?.selected_iteration) && bestOutput.selected_iteration !== state.currentIteration) {
           bestIteration = bestOutput.selected_iteration;
           selectionSource = 'best-output-tracker';
           console.log(`[External Ralph] BestOutputTracker selected iteration ${bestIteration} (score: ${bestOutput.quality_score})`);
@@ -1687,7 +1676,7 @@ ${state.filesModified.length > 0 ? state.filesModified.map(f => `- ${f}`).join('
       try {
         const bestFromAnalytics = this.iterationAnalytics.selectBestIteration();
         const selected = bestFromAnalytics?.selected || bestFromAnalytics;
-        if (selected && selected.iteration_number !== state.currentIteration) {
+        if (recordedOutputs(state).some(it => it.number === selected?.iteration_number) && selected.iteration_number !== state.currentIteration) {
           bestIteration = selected.iteration_number;
           selectionSource = 'iteration-analytics';
           console.log(`[External Ralph] IterationAnalytics selected iteration ${bestIteration} (quality: ${selected.quality_score})`);
@@ -1772,7 +1761,7 @@ ${state.filesModified.length > 0 ? state.filesModified.map(f => `- ${f}`).join('
 
         await this.crossTaskLearner.recordTaskCompletion({
           task_description: state.objective,
-          task_type: 'ralph-loop',
+          task_type: 'implementation',
           outcome,
           iterations: state.currentIteration,
           final_quality: state.lastAnalysis?.completionPercentage / 100 || 0,

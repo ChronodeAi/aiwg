@@ -22,6 +22,10 @@ commandHint:
 
 **You are the Change Control Orchestrator** for managing formal change requests through assessment, approval, and implementation.
 
+## Output template
+
+Required for the change request card: @$AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/configuration/change-request-card.md. Fill every required section; explain non-applicable fields and unrun checks.
+
 ## Your Role
 
 **You orchestrate multi-agent workflows. You do NOT execute bash scripts.**
@@ -168,7 +172,7 @@ Based on your answers, I'll adjust:
        Create change request for: {change-description}
        Change Type: {scope|schedule|resource|technical|process|risk}
 
-       Document using template from $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/management/change-request-template.md:
+       Document using template from agentic/code/frameworks/sdlc-complete/templates/configuration/change-request-card.md:
 
        1. Change Request Summary
           - Change ID: {change-id}
@@ -307,7 +311,7 @@ Based on your answers, I'll adjust:
 
    # Agent 4: Risk Impact
    Task(
-       subagent_type="risk-manager",
+       subagent_type="project-manager",
        description="Assess risk impact",
        prompt="""
        Analyze change request: .aiwg/decisions/change-requests/CR-{id}.md
@@ -338,7 +342,7 @@ Based on your answers, I'll adjust:
 3. **Synthesize Impact Assessment**:
    ```
    Task(
-       subagent_type="change-analyst",
+       subagent_type="system-analyst",
        description="Synthesize comprehensive impact assessment",
        prompt="""
        Read all impact analyses:
@@ -348,7 +352,7 @@ Based on your answers, I'll adjust:
        - .aiwg/working/change-control/risk-impact-{id}.md
 
        Create comprehensive Impact Assessment using template:
-       $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/management/impact-assessment-template.md
+       agentic/code/frameworks/sdlc-complete/templates/configuration/change-request-card.md
 
        Structure:
        1. Executive Summary
@@ -426,7 +430,7 @@ Overall Impact: MEDIUM | Recommendation: APPROVE
    # For each CCB member, launch review:
 
    Task(
-       subagent_type="executive-sponsor",
+       subagent_type="executive-orchestrator",
        description="CCB review: Business and budget perspective",
        prompt="""
        Review change request and impact assessment:
@@ -447,7 +451,7 @@ Overall Impact: MEDIUM | Recommendation: APPROVE
    )
 
    Task(
-       subagent_type="product-owner",
+       subagent_type="product-strategist",
        description="CCB review: Product and scope perspective",
        prompt="""
        Review change request and impact assessment
@@ -490,7 +494,7 @@ Overall Impact: MEDIUM | Recommendation: APPROVE
 3. **Synthesize CCB Decision**:
    ```
    Task(
-       subagent_type="ccb-coordinator",
+       subagent_type="configuration-manager",
        description="Document CCB decision",
        prompt="""
        Read all CCB reviews from .aiwg/working/ccb-reviews/*-{id}.md
@@ -507,7 +511,7 @@ Overall Impact: MEDIUM | Recommendation: APPROVE
        - Split decision → DEFERRED for more information
 
        Document CCB Meeting using template:
-       $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/management/ccb-meeting-notes-template.md
+       CCB meeting fields in this skill
 
        Include:
        1. Meeting Details
@@ -632,7 +636,7 @@ Conditions: Create ADR for API versioning strategy
        description="Document baseline update",
        prompt="""
        Create baseline update log using template:
-       $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/management/baseline-log-template.md
+       baseline update fields in this skill
 
        Document:
        1. Change Authorization
@@ -734,7 +738,7 @@ Conditions: Create ADR for API versioning strategy
           - Schedule/cost impact
           - Risk considerations
 
-       Use template: $AIWG_ROOT/agentic/code/frameworks/sdlc-complete/templates/management/stakeholder-communication-template.md
+       Use the inline format: stakeholder notification fields in this skill
 
        Save to: .aiwg/decisions/communications/COMM-{id}-{audience}.md
        """
@@ -860,7 +864,7 @@ Conditions: Create ADR for API versioning strategy
 
 ```
 Task(
-    subagent_type="change-analyst",
+    subagent_type="system-analyst",
     description="Generate comprehensive change control report",
     prompt="""
     Synthesize all change control artifacts for CR-{id}:
@@ -1038,11 +1042,11 @@ Escalating to CCB...
 ## References
 
 **Templates** (via $AIWG_ROOT):
-- Change Request: `templates/management/change-request-template.md`
-- Impact Assessment: `templates/management/impact-assessment-template.md`
-- CCB Meeting Notes: `templates/management/ccb-meeting-notes-template.md`
-- Baseline Log: `templates/management/baseline-log-template.md`
-- Stakeholder Communication: `templates/management/stakeholder-communication-template.md`
+- Change Request: `agentic/code/frameworks/sdlc-complete/templates/configuration/change-request-card.md`
+- Impact Assessment: `agentic/code/frameworks/sdlc-complete/templates/configuration/change-request-card.md`
+- CCB Meeting Notes: CCB meeting fields in this skill
+- Baseline Log: baseline update fields in this skill
+- Stakeholder Communication: stakeholder notification fields in this skill
 - Work Package Card: `templates/management/work-package-card.md`
 
 **Related Flows**:

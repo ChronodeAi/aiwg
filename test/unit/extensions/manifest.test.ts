@@ -5,8 +5,10 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
+import { z } from 'zod';
 import {
   BundleManifestSchema,
+  formatManifestValidationError,
   zodErrorToValidationErrors,
   MANIFEST_MAX_BYTES,
   MAX_BUNDLES_PER_PROJECT,
@@ -57,6 +59,19 @@ describe('BundleManifestSchema', () => {
       expect(result.success).toBe(true);
     });
 
+    it('accepts the top-level addon fields documented by validate-addon (#4085)', () => {
+      const manifest = { ...baseValid(), core: false, autoInstall: false,
+        agents: ['reviewer'], skills: ['review'], rules: ['review-policy'] };
+      expect(BundleManifestSchema.parse(manifest)).toMatchObject(manifest);
+    });
+
+    it.each(['top-level', 'nested'])('accepts %s flow inventory and an addon flows entry (#4089)', location => {
+      const inventory = { flows: ['screen-redesign'] };
+      const manifest = { ...baseValid(), ...(location === 'top-level' ? inventory : {}),
+        addonConfig: { entry: { flows: 'flows/' }, ...(location === 'nested' ? inventory : {}) } };
+      expect(BundleManifestSchema.parse(manifest)).toMatchObject(manifest);
+    });
+
     it('accepts a minimal valid framework manifest', () => {
       const m = baseValid();
       m.type = 'framework';
@@ -82,6 +97,18 @@ describe('BundleManifestSchema', () => {
   });
 
   describe('strict validation', () => {
+    it.each([
+      { core: 'false' }, { autoInstall: 0 }, { agents: 'reviewer' },
+      { agents: [1] }, { skills: [false] }, { rules: 'review-policy' },
+      { flows: 'redesign' }, { flows: [1] },
+    ])('rejects malformed addon inventory or flags: %j (#4085)', fields => {
+      expect(BundleManifestSchema.safeParse({ ...baseValid(), ...fields }).success).toBe(false);
+    });
+
+    it.each(['../flows', '/flows', 'flows/../../private'])('rejects unsafe flow entry %s (#4089)', flows => {
+      expect(BundleManifestSchema.safeParse({ ...baseValid(), addonConfig: { entry: { flows } } }).success).toBe(false);
+    });
+
     it('rejects unknown top-level keys', () => {
       const m = { ...baseValid(), unknownField: 'oops' };
       expect(BundleManifestSchema.safeParse(m).success).toBe(false);
@@ -207,6 +234,58 @@ describe('BundleManifestSchema', () => {
   });
 
   describe('zodErrorToValidationErrors', () => {
+    it.each([
+      ['BigInt', 42n, '42'],
+      ['circular object', (() => { const value = { self: {} }; value.self = value; return value; })(), '[object Object]'],
+    ])('safely reports a rejected %s enum input', (_name, value, actual) => {
+      const input = { ...baseValid(), platforms: { pi: value } };
+      const result = BundleManifestSchema.safeParse(input);
+      if (result.success) throw new Error('Invalid platform value must be rejected');
+      expect(zodErrorToValidationErrors(result.error, '/manifest.json', input)).toEqual([
+        expect.objectContaining({ field: 'platforms.pi', actual }),
+      ]);
+    });
+
+    it('falls back to the issue message when an invalid_value issue lacks values', () => {
+      const error = new z.ZodError([{
+        code: 'invalid_value', path: ['platforms', 'pi'], values: ['full'],
+        message: 'Synthetic enum validation error',
+      }]);
+      Reflect.deleteProperty(error.issues[0], 'values');
+      expect(zodErrorToValidationErrors(error, '/manifest.json', { platforms: { pi: 'bad' } })).toEqual([
+        expect.objectContaining({ expected: 'Synthetic enum validation error', actual: '"bad"' }),
+      ]);
+    });
+
+    it('includes remediation hints in the shared diagnostic format', () => {
+      const error = {
+        path: '/manifest.json', field: 'type', expected: 'extension', actual: 'addon',
+        severity: 'error' as const, hint: 'Match the directory type',
+      };
+      expect(formatManifestValidationError(error)).toBe(
+        'type: expected extension, got addon; hint: Match the directory type',
+      );
+      expect(formatManifestValidationError({ ...error, hint: undefined })).toBe(
+        'type: expected extension, got addon',
+      );
+    });
+
+    it.each(['skills-as-agents', null, 42, { mode: 'full' }, ['full']])(
+      'reports received enum input %j and allowed values (#4192)', value => {
+        const m = { ...baseValid(), platforms: { pi: value } };
+        const result = BundleManifestSchema.safeParse(m);
+        expect(result.success).toBe(false);
+        if (result.success) throw new Error('Invalid platform value must be rejected');
+        expect(result.error.issues[0].code).toBe('invalid_value');
+        expect(zodErrorToValidationErrors(result.error, '/path/to/manifest.json', m)).toEqual([
+          expect.objectContaining({
+            field: 'platforms.pi', actual: JSON.stringify(value),
+            expected: 'one of "full"|"partial"|"experimental"|"none"',
+          }),
+        ]);
+      },
+    );
+
     it('converts a Zod error to structured ManifestValidationError[]', () => {
       const m = baseValid();
       delete m.id;

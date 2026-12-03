@@ -180,7 +180,7 @@ describe('provider policy', () => {
     expect(shouldEmitContextFiles('codex')).toBe(true);
     expect(shouldEmitContextFiles('copilot')).toBe(true);
     expect(shouldEmitContextFiles('cursor')).toBe(true);
-    expect(shouldEmitContextFiles('windsurf')).toBe(true);
+    expect(shouldEmitContextFiles('devin')).toBe(true);
     expect(shouldEmitContextFiles('hermes')).toBe(true);
     expect(shouldEmitContextFiles('warp')).toBe(true);
     expect(shouldEmitContextFiles('factory')).toBe(true);
@@ -190,7 +190,10 @@ describe('provider policy', () => {
     expect(shouldEmitContextFiles('grok-build')).toBe(true);
     expect(shouldEmitContextFiles('muse')).toBe(true);
     expect(shouldEmitContextFiles('openhuman')).toBe(true);
-    expect(AGENTS_MD_PROVIDERS.size).toBe(14);
+    expect(shouldEmitContextFiles('flue')).toBe(true);
+    expect(shouldEmitContextFiles('generic')).toBe(true);
+    expect(AGENTS_MD_PROVIDERS.has('generic')).toBe(true);
+    expect(AGENTS_MD_PROVIDERS.size).toBe(16);
   });
 
   // #1437: claude is no longer skipped — it gets AIWG.md emission + CLAUDE.md hook
@@ -215,15 +218,15 @@ describe('provider policy', () => {
     expect(shouldEmitClaudeMdHook('openhuman')).toBe(false);
   });
 
-  it('emits root AIWG.md for generic', () => {
+  it('emits root AIWG.md and a portable AGENTS.md bridge for generic', () => {
     expect(shouldEmitContextFiles('generic')).toBe(true);
     expect(shouldEmitAiwgMd('generic')).toBe(true);
-    expect(shouldEmitAgentsMd('generic')).toBe(false);
+    expect(shouldEmitAgentsMd('generic')).toBe(true);
     expect(shouldEmitClaudeMdHook('generic')).toBe(false);
   });
 
   it('granular gates: AGENTS_MD providers get AIWG.md AND AGENTS.md but NOT claude hook', () => {
-    for (const p of ['codex', 'copilot', 'cursor', 'windsurf', 'hermes', 'warp', 'factory', 'opencode'] as const) {
+    for (const p of ['codex', 'copilot', 'cursor', 'devin', 'hermes', 'warp', 'factory', 'opencode'] as const) {
       expect(shouldEmitAiwgMd(p)).toBe(true);
       expect(shouldEmitAgentsMd(p)).toBe(true);
       expect(shouldEmitClaudeMdHook(p)).toBe(false);

@@ -10,7 +10,7 @@
       "agent": "native",
       "skill": "native",
       "globalChild": "inherited",
-      "identifierSyntax": "model identifier accepted by Antigravity CLI 1.3.3 --model",
+      "identifierSyntax": "effort-suffixed Gemini model identifier accepted by Antigravity CLI 1.5.10 --model",
       "effortValues": [
         "low",
         "medium",
@@ -30,7 +30,7 @@
         "id": "antigravity",
         "provider": "antigravity",
         "adapterVersion": "1",
-        "supportedVersions": "1.3.3",
+        "supportedVersions": ">=1.5.10 <1.6.0",
         "runtimeDriver": "installed:antigravity",
         "catalogAdapter": {
           "kind": "file",
@@ -47,8 +47,6 @@
             "stream-json",
             "--model",
             "${model}",
-            "--effort",
-            "${effort}",
             "--sandbox",
             "--disable-slash-commands"
           ],
@@ -83,7 +81,7 @@
         "invocationProfiles": {
           "direct-shell": {
             "transport": "shell",
-            "supportedVersions": "1.3.3",
+            "supportedVersions": ">=1.5.10 <1.6.0",
             "controls": {
               "model": {
                 "support": "unqualified",
@@ -92,8 +90,8 @@
               },
               "effort": {
                 "support": "unqualified",
-                "mapping": "[--effort low|medium|high|xhigh|max], always explicit",
-                "evidence": "H: agy 1.3.3 --help documents --effort (low|medium|high|xhigh|max); D (strings): changelog fixes confirm both --model and --effort were previously silently ignored and now apply; unqualified until live evidence"
+                "mapping": "Map low|medium|high|xhigh into gemini-4-{neon,argon,hydrogen}-EFFORT; replace any existing suffix; reject max and unknown model mappings; never emit --effort without evidence of support",
+                "evidence": "R: #4348 reports agy 1.5.10 rejects gemini-3-pro with --effort low; agy models lists Gemini 4 neon/argon/hydrogen effort-suffixed ids; unqualified until a successful live run"
               },
               "sandbox": {
                 "support": "unqualified",
@@ -117,7 +115,7 @@
               },
               "stdin": {
                 "support": "unqualified",
-                "mapping": "adapter-frame: the installed adapter supplies exact bounded stdin bytes: one NDJSON line {\"event\":\"user\",\"message\":<brief>} on stdin, then EOF; no --print flag and no prompt value are ever emitted (--print requires a value, swallows the next argv token when omitted, and still hard-errors on an explicit empty value)",
+                "mapping": "adapter-frame: the installed adapter supplies exact bounded stdin bytes: one NDJSON line {\"event\":\"user\",\"message\":{\"content\":<brief>}} (candidate content field; live confirmation required) on stdin, then EOF; no --print flag and no prompt value are ever emitted (--print requires a value, swallows the next argv token when omitted, and still hard-errors on an explicit empty value)",
                 "evidence": "R: live, fix round 1, conductor probes A/B/C/D/E, 2026-10-11, no login reached. (A) `agy --print --output-format bogus-format </dev/null` -> \"Error: --print took \\\"--output-format\\\" as its prompt...\"; (B) `agy --output-format bogus-format --print </dev/null` -> \"flag needs an argument: -print\"; (C) `--print=` -> \"Error: empty prompt...\"; (D)/(E) `--input-format stream-json --output-format stream-json` with or without `--print` omitted entirely both pass argument validation and reach the same auth stop. D (strings, extraction: ssh noodle 'strings -n 8 ~/.local/bin/agy | grep -n \"stream input\"'): \"stream input message is missing the \\\"event\\\" field\", \"stream input message event %q is not supported yet\", \"stream input \\\"user\\\" message is missing the \\\"message\\\" field\" fix the NDJSON input envelope field names; unqualified until live evidence"
               },
               "structuredOutput": {
@@ -160,7 +158,7 @@
               "GEMINI_API_KEY is documented at https://antigravity.google/docs/install/ (reviewed 2026-10-26): settings.json must also set modelProvider to gemini; the key alone has no effect. Earlier 1.3.3 probes only exercised missing account login. This documentation confirms the credential name, not authenticated execution or qualification of this version-bound worker profile.",
               "The 1.3.3 --effort enum (low|medium|high|xhigh|max) supersedes the stale 1.1.26-pinned three-value set in tools/providers/antigravity-transport.mjs (a separate, unedited legacy transport used by the MCP/doctor bridge, not this direct-shell profile).",
               "Flag validation happens BEFORE auth: live probe F, `agy --print=x --input-format bogus --output-format stream-json`, returned \"Error: unknown --input-format \\\"bogus\\\" (want text or stream-json)\" without reaching the auth stop, confirming --input-format is validated against exactly {text, stream-json} independent of login state.",
-              "The brief reaches agy through adapter-frame: the installed buildWorkerStdinFrame hook supplies exactly one NDJSON user message and EOF. The stdin control stays unqualified pending one authenticated smoke run."
+              "#4348: agy 1.5.10 rejects a string message (StreamInputUserMessage). Nested content is a candidate, not confirmed vendor grammar. The brief reaches agy through adapter-frame: the installed buildWorkerStdinFrame hook supplies exactly one NDJSON user message and EOF. The stdin control stays unqualified pending one authenticated smoke run."
             ],
             "health": {
               "version": 1,
@@ -256,7 +254,7 @@
         "id": "claude-direct",
         "provider": "claude",
         "adapterVersion": "1",
-        "supportedVersions": "2.1.295",
+        "supportedVersions": ">=2.1.295 <2.2.0",
         "runtimeDriver": "installed:claude",
         "catalogAdapter": {
           "kind": "file",
@@ -329,67 +327,67 @@
         "invocationProfiles": {
           "direct-shell": {
             "transport": "shell",
-            "supportedVersions": "2.1.295",
+            "supportedVersions": ">=2.1.295 <2.2.0",
             "controls": {
               "model": {
                 "support": "unqualified",
                 "mapping": "--model ${model}; moving aliases denied",
-                "evidence": "H: claude 2.1.295 --help (2026-10-09); --model <model>                       Model for the current session. Provide; full verbatim excerpts: docs/providers/claude-direct.md"
+                "evidence": "H: claude 2.1.319 --help and -p --help (2026-11-07); --model <model>                       Model for the current session. Provide; full verbatim excerpts: docs/providers/claude-direct.md"
               },
               "effort": {
                 "support": "unqualified",
                 "mapping": "--effort ${effort}; explicit low/medium/high/xhigh/max",
-                "evidence": "H: claude 2.1.295 --help (2026-10-09); --effort <level>                      Effort level for the current session (low, medium, high, xhigh, max); full verbatim excerpts: docs/providers/claude-direct.md"
+                "evidence": "H: claude 2.1.319 --help and -p --help (2026-11-07); --effort <level>                      Effort level for the current session (low, medium, high, xhigh, max); full verbatim excerpts: docs/providers/claude-direct.md"
               },
               "sandbox": {
                 "support": "unqualified",
                 "mapping": "partial: --restricted confines whitelisted file tools, scoped by --tools/--allowedTools (workspace-write: Read,Glob,Grep,Edit,Write; read-only: Read,Glob,Grep); OS sandbox unavailable in CLI, external boundary required",
-                "evidence": "H: claude 2.1.295 --help (2026-10-09); --restricted                          Restricted mode: removes the built-in tools that run commands or code; full verbatim excerpts: docs/providers/claude-direct.md"
+                "evidence": "H: claude 2.1.319 --help and -p --help (2026-11-07); --restricted                          Restricted mode: removes the built-in tools that run commands or code; full verbatim excerpts: docs/providers/claude-direct.md"
               },
               "approval": {
                 "support": "unqualified",
                 "mapping": "--permission-mode dontAsk --permission-prompts none; prompting and bypass modes denied",
-                "evidence": "H: claude 2.1.295 --help (2026-10-09); --permission-prompts <target>         Who answers permission prompts with --print: \"host\" (the SDK host or --permission-prompt-tool) or \"none\" (nobody: anything that would prompt is denied automatically; the permission mode still decides everything else); full verbatim excerpts: docs/providers/claude-direct.md"
+                "evidence": "H: claude 2.1.319 --help and -p --help (2026-11-07); --permission-prompts <target>         Who answers permission prompts with --print: \"host\" (the SDK host or --permission-prompt-tool) or \"none\" (nobody: anything that would prompt is denied automatically; the permission mode still decides everything else); full verbatim excerpts: docs/providers/claude-direct.md"
               },
               "workdir": {
                 "support": "unqualified",
                 "mapping": "spawn cwd from conductor; no invented --cwd flag",
-                "evidence": "H: claude 2.1.295 --help (2026-10-09); Usage: claude [options] [command] [prompt]; no workspace switch is emitted; full verbatim excerpts: docs/providers/claude-direct.md"
+                "evidence": "H: claude 2.1.319 --help and -p --help (2026-11-07); Usage: claude [options] [command] [prompt]; no workspace switch is emitted; full verbatim excerpts: docs/providers/claude-direct.md"
               },
               "finalOutput": {
                 "support": "unqualified",
                 "mapping": "parse exactly one success result envelope from stdout; result JSON text or structured_output; exit-zero error fails",
-                "evidence": "H: claude 2.1.295 --help (2026-10-09); --output-format <format>              Output format (only works with --print): \"text\" (default), \"json\" (single result), or \"stream-json\" (realtime streaming); full verbatim excerpts: docs/providers/claude-direct.md"
+                "evidence": "H: claude 2.1.319 --help and -p --help (2026-11-07); --output-format <format>              Output format (only works with --print): \"text\" (default), \"json\" (single result), or \"stream-json\" (realtime streaming); full verbatim excerpts: docs/providers/claude-direct.md"
               },
               "stdin": {
                 "support": "unqualified",
                 "mapping": "--input-format text; brief-text on stdin through EOF; never prompt argv",
-                "evidence": "H: claude 2.1.295 --help (2026-10-09); --input-format <format>               Input format (only works with --print): \"text\" (default), or \"stream-json\"; full verbatim excerpts: docs/providers/claude-direct.md"
+                "evidence": "H: claude 2.1.319 --help and -p --help (2026-11-07); --input-format <format>               Input format (only works with --print): \"text\" (default), or \"stream-json\"; full verbatim excerpts: docs/providers/claude-direct.md"
               },
               "structuredOutput": {
                 "support": "unqualified",
                 "mapping": "unavailable in current renderer: CLI --json-schema exists but schema input is not passed to this driver",
-                "evidence": "H: claude 2.1.295 --help (2026-10-09); --json-schema <schema>                JSON Schema for structured output validation.; full verbatim excerpts: docs/providers/claude-direct.md"
+                "evidence": "H: claude 2.1.319 --help and -p --help (2026-11-07); --json-schema <schema>                JSON Schema for structured output validation (only works with --print).; full verbatim excerpts: docs/providers/claude-direct.md"
               },
               "stepCap": {
                 "support": "unqualified",
                 "mapping": "unavailable: --max-turns is not listed by installed help; never emitted",
-                "evidence": "H: claude 2.1.295 --help (2026-10-09); No --max-turns line appears in claude 2.1.295 --help; full verbatim excerpts: docs/providers/claude-direct.md"
+                "evidence": "H: claude 2.1.319 --help and -p --help (2026-11-07); No --max-turns line appears in claude 2.1.319 --help or -p --help; full verbatim excerpts: docs/providers/claude-direct.md"
               },
               "trust": {
                 "support": "unqualified",
                 "mapping": "--print --safe-mode --restricted --setting-sources \"\" --strict-mcp-config --mcp-config {\"mcpServers\":{}}; inherited customization disabled",
-                "evidence": "H: claude 2.1.295 --help (2026-10-09); --safe-mode                           Start with all customizations (CLAUDE.md, skills, installed plugins, hooks, MCP servers, custom commands and agents, output styles, workflows, custom themes, keybindings, and more) disabled; full verbatim excerpts: docs/providers/claude-direct.md"
+                "evidence": "H: claude 2.1.319 --help and -p --help (2026-11-07); --safe-mode                           Start with all customizations (CLAUDE.md, skills, installed plugins, hooks, MCP servers, custom commands and agents, output styles, workflows, custom themes, keybindings, and more) disabled; full verbatim excerpts: docs/providers/claude-direct.md"
               },
               "children": {
                 "support": "unqualified",
                 "mapping": "--tools/--allowedTools Read,Glob,Grep,Edit,Write (workspace-write) or Read,Glob,Grep (read-only) --disallowedTools Agent,Task,Bash,PowerShell,REPL,WebFetch; no child/command tool or external MCP",
-                "evidence": "H: claude 2.1.295 --help (2026-10-09); --tools <tools...>                    Specify the list of available tools from the built-in set.; full verbatim excerpts: docs/providers/claude-direct.md"
+                "evidence": "H: claude 2.1.319 --help and -p --help (2026-11-07); --tools <tools...>                    Specify the list of available tools from the built-in set.; full verbatim excerpts: docs/providers/claude-direct.md"
               },
               "fallback": {
                 "support": "unqualified",
                 "mapping": "exact model; --safe-mode; never emit --fallback-model; model substitutions do not qualify the profile",
-                "evidence": "H: claude 2.1.295 --help (2026-10-09); --fallback-model <model>              Enable automatic fallback to specified model(s) when the default model is overloaded or not available.; full verbatim excerpts: docs/providers/claude-direct.md"
+                "evidence": "H: claude 2.1.319 --help and -p --help (2026-11-07); --fallback-model <model>              Enable automatic fallback to specified model(s) when the default model is overloaded or not available.; full verbatim excerpts: docs/providers/claude-direct.md"
               }
             },
             "envAllowlist": [
@@ -403,6 +401,7 @@
               "Final output is the captured .stdout JSONL stream, not a CLI-created finalPath file. Normalize with ClaudeAdapter.parseWorkerFinal before verification.",
               "Unavailable: renderer schema input, help-evidenced turn cap, native MCP reasoning worker. claude mcp serve exposes only debug/help/verbose and is a code-tools server.",
               "Commands, Agent/Task, inherited MCP, hooks, plugins and skills are disabled in this restricted file-tools profile.",
+              "Version policy: >=2.1.295 <2.2.0 preserves the earlier help-verified baseline and accepts compatible 2.1 patch updates; 2.1.319 help was rechecked on titan on 2026-11-07. Range/resolver tests cover 2.1.317 and 2.1.319 synthetically, not live inference. Older versions, prereleases and 2.2+ remain blocked.",
               "Bare mode is not used: installed help states it changes auth to API-key-only. No account or credential files were inspected."
             ],
             "health": {
@@ -429,8 +428,8 @@
                 {
                   "kind": "help",
                   "ref": "docs/providers/claude-direct.md",
-                  "observedAt": "2026-10-09T00:00:00Z",
-                  "cliVersion": "2.1.295"
+                  "observedAt": "2026-11-08T01:49:23Z",
+                  "cliVersion": "2.1.319"
                 },
                 {
                   "kind": "repository",
@@ -699,7 +698,7 @@
         "id": "copilot",
         "provider": "copilot",
         "adapterVersion": "1",
-        "supportedVersions": "1.0.95",
+        "supportedVersions": "1.0.106",
         "runtimeDriver": "installed:copilot",
         "catalogAdapter": {
           "kind": "file",
@@ -710,10 +709,6 @@
           "kind": "process",
           "executable": "copilot",
           "argv": [
-            "-p",
-            "Follow the instructions in the attached file exactly.",
-            "--attachment",
-            "${brief}",
             "--model",
             "${model}",
             "--reasoning-effort",
@@ -726,9 +721,9 @@
             "--no-custom-instructions",
             "--disable-builtin-mcps"
           ],
-          "stdin": "closed",
+          "stdin": "brief-text",
           "cwd": "${workspace}",
-          "envAllowlist": ["PATH"],
+          "envAllowlist": ["PATH", "COPILOT_PROVIDER_BASE_URL", "COPILOT_PROVIDER_TYPE", "COPILOT_MODEL", "COPILOT_PROVIDER_API_KEY", "COPILOT_PROVIDER_API_KEY_COMMAND"],
           "versionArgv": [
             "--version"
           ],
@@ -753,7 +748,7 @@
         "invocationProfiles": {
           "direct-shell": {
             "transport": "shell",
-            "supportedVersions": "1.0.95",
+            "supportedVersions": "1.0.106",
             "controls": {
               "model": {
                 "support": "unqualified",
@@ -782,18 +777,18 @@
               },
               "finalOutput": {
                 "support": "unqualified",
-                "mapping": "stdout --output-format json (JSONL, one JSON object per line); no output-file flag carries the agent's final answer (--usage-output-file is usage statistics only and is not wired here)",
-                "evidence": "H: copilot 1.0.95 --help / `copilot help <topic>`, captured 2026-10-10 (.aiwg/working/s1-scratch/cli-help/copilot-1.0.95.txt; never live qualification) ('--output-format <format> Output format: ... 'json' (JSONL, one JSON object per line)'; '--usage-output-file <file> Write final usage statistics as JSON')"
+                "mapping": "stdout JSONL: extract the last assistant.message data.content after assistant.turn_end/assistant.idle; reject malformed or error-shaped streams, then validate workerClaims against trusted process termination",
+                "evidence": "L: copilot 1.0.106 BYOK OpenRouter qwen/qwen3.8-27b, 2026-11-10 (#4088); sanitized captures test/fixtures/providers/copilot/copilot-stdin-only.jsonl and copilot-stdin.jsonl; model.call_final_result.data.isByok=true; single-turn stdin-only exact reply without tools"
               },
               "stdin": {
                 "support": "unqualified",
-                "mapping": "unavailable for the brief: -p/--prompt <text> only accepts inline argv text; the brief instead rides on --attachment <path> as a file, with -p fixed to a content-free instruction",
-                "evidence": "H: copilot 1.0.95 --help / `copilot help <topic>`, captured 2026-10-10 (.aiwg/working/s1-scratch/cli-help/copilot-1.0.95.txt; never live qualification) ('-p, --prompt <text> Execute a prompt in non-interactive mode'; '--attachment <path> Attach a file (image or native document) to the initial prompt; only valid in non-interactive mode')"
+                "mapping": "brief-text: pipe the brief to EOF with no -p/--prompt or --attachment; 1.0.106 rejects Markdown attachments and ignores stdin when -p is present",
+                "evidence": "L: copilot 1.0.106 BYOK OpenRouter qwen/qwen3.8-27b, 2026-11-10 (#4088); sanitized captures test/fixtures/providers/copilot/copilot-stdin-only.jsonl and copilot-stdin.jsonl; model.call_final_result.data.isByok=true; single-turn stdin-only exact reply without tools"
               },
               "structuredOutput": {
                 "support": "unqualified",
-                "mapping": "unavailable: no output-schema flag is evidenced, and the --output-format json JSONL event vocabulary itself is not documented in --help; no event field name is invented",
-                "evidence": "H: copilot 1.0.95 --help / `copilot help <topic>`, captured 2026-10-10 (.aiwg/working/s1-scratch/cli-help/copilot-1.0.95.txt; never live qualification)"
+                "mapping": "No output-schema flag is evidenced; assistant.message data.content is validated by the shared strict workerClaims parser",
+                "evidence": "L: copilot 1.0.106 BYOK OpenRouter qwen/qwen3.8-27b, 2026-11-10 (#4088); sanitized captures test/fixtures/providers/copilot/copilot-stdin-only.jsonl and copilot-stdin.jsonl; model.call_final_result.data.isByok=true; single-turn stdin-only exact reply without tools"
               },
               "stepCap": {
                 "support": "unqualified",
@@ -816,15 +811,15 @@
                 "evidence": "H: copilot 1.0.95 --help / `copilot help <topic>`, captured 2026-10-10 (.aiwg/working/s1-scratch/cli-help/copilot-1.0.95.txt; never live qualification) ('--auto-tier <preference> Set the Auto routing profile')"
               }
             },
-            "envAllowlist": ["PATH"],
+            "envAllowlist": ["PATH", "COPILOT_PROVIDER_BASE_URL", "COPILOT_PROVIDER_TYPE", "COPILOT_MODEL", "COPILOT_PROVIDER_API_KEY", "COPILOT_PROVIDER_API_KEY_COMMAND"],
             "pitfalls": [
               "Documentation/help and synthetic observations are not authenticated live qualification.",
               "Unknown model, effort, permission or required step mappings block dispatch.",
               "Native MCP/client, MSP/ACP, gateway and conversation capabilities do not establish worker authority.",
-              "The --output-format json JSONL event-type vocabulary is not documented in --help, and the installed binary is a compiled per-architecture native package with no readable bundled source (unlike e.g. Pi's JS bundle); no event-level health signal is evidenced, so observeHealthEvent always returns null and completion is exit-code gated only, EXCEPT one conservative guard: a line with a top-level 'type: \"error\"' or non-null 'error' field always fails the final, even at exit 0 (defensive synthetic-shape check, not an observed Copilot event).",
+              "Captured 1.0.106 assistant.message data.content supplies the final answer after assistant.turn_end/assistant.idle. Health remains process-only with no event-level health signal evidenced for progress; error-shaped lines fail even at exit zero.",
               "--allow-all-tools/--allow-all/--yolo are never emitted; a tool outside the resolved --allow-tool scope may still require interactive confirmation a non-interactive run cannot answer, and whether that fails closed or hangs is unqualified without a live run.",
               "--sandbox's OS-level command sandbox depends on host prerequisites (bwrap/slirp4netns/iptables on Linux) not probed here; this profile never emits it and relies on the CLI's default path restriction instead.",
-              "Live qualification is an open S1 blocker: this profile has been exercised only against --help/--version/subcommand --help; the smoke command in docs/providers/copilot-direct.md is the first live check. Live attempt evidence (host noodle, 2026-10-10): COPILOT_GITHUB_TOKEN set to a classic ghp_ PAT exits 1 with 'Classic Personal Access Tokens (ghp_) are not supported by Copilot' on stderr and EMPTY stdout; a fine-grained PAT or prior copilot/gh login is required and the smoke run remains blocked on that."
+              "The 1.0.95 help-only attachment path is superseded by the 1.0.106 stdin-only BYOK capture (#4088). The old GitHub-account run on 2026-10-10 remains recorded as blocked: Classic Personal Access Tokens (ghp_) are not supported by Copilot. Other required controls remain unqualified."
             ],
             "health": {
               "version": 1,
@@ -833,7 +828,7 @@
               "signalParser": "provider-copilot-health-v1",
               "sessionLogLocator": null,
               "progressEvidence": [],
-              "stopEvidence": "owned process identity and observed exit; the JSONL stream carries no evidenced error-event vocabulary, so completion is exit-code gated only, except a conservative guard that fails any line shaped 'type: \"error\"' or carrying a non-null top-level 'error' field even at exit 0",
+              "stopEvidence": "host-observed process exit and termination plus strict workerClaims validation of the settled assistant.message answer; error-shaped streams fail even at exit zero",
               "fixtureRef": "test/fixtures/providers/copilot/health/manifest.json",
               "qualifiedAt": null,
               "statusOperation": null,
@@ -841,7 +836,8 @@
               "coverage": "degraded",
               "qualificationTarget": "process-only",
               "evidenceGrades": [
-                "H"
+                "H",
+                "D"
               ],
               "provenance": [
                 {
@@ -849,6 +845,12 @@
                   "ref": ".aiwg/working/s1-scratch/cli-help/copilot-1.0.95.txt",
                   "observedAt": "2026-10-10T00:00:00Z",
                   "cliVersion": "1.0.95"
+                },
+                {
+                  "kind": "documentation",
+                  "ref": "docs/providers/copilot-direct.md",
+                  "observedAt": "2026-11-10T23:12:29Z",
+                  "cliVersion": "1.0.106"
                 }
               ],
               "qualificationOwner": "B-OG-36",
@@ -887,7 +889,7 @@
         "id": "cursor-direct",
         "provider": "cursor",
         "adapterVersion": "1",
-        "supportedVersions": "2026.10.1-e373342",
+        "supportedVersions": ">=2026.11.13",
         "runtimeDriver": "installed:cursor",
         "catalogAdapter": {
           "kind": "file",
@@ -914,6 +916,9 @@
           "cwd": "${workspace}",
           "envAllowlist": [
             "CURSOR_API_KEY",
+            "DISPLAY",
+            "DBUS_SESSION_BUS_ADDRESS",
+            "XDG_RUNTIME_DIR",
             "HOME",
             "PATH"
           ],
@@ -942,85 +947,89 @@
         "invocationProfiles": {
           "direct-shell": {
             "transport": "shell",
-            "supportedVersions": "2026.10.1-e373342",
+            "supportedVersions": ">=2026.11.13",
             "controls": {
               "model": {
                 "support": "unqualified",
-                "mapping": "[--model MODEL[effort=E]]; exact catalog model ID with the embedded bracket effort override, never a generic alias, never the CLI's own auto-selection ('auto'/'default'); the captured --help documents only --model, no -m short alias",
-                "evidence": "H: cursor-agent 2026.10.01-e373342 --help documents --model <model> (no -m alias) and its bracket-override syntax; unqualified until live model-pin evidence"
+                "mapping": "[--model MODEL]; exact catalog model ID including its effort variant, never a generic alias, never the CLI's own auto-selection ('auto'/'default'); the captured --help documents only --model, no -m short alias",
+                "evidence": "H: cursor-agent 2026.11.13-eacade1 --help and live --list-models observed 2026-11-17; composer-2.5 stdin smoke exited 0 with one success result; dispatch remains unqualified pending human review of a live run"
               },
               "effort": {
                 "support": "unqualified",
-                "mapping": "embedded in --model as MODEL[effort=E]; valid levels are account/backend-scoped (parameterizedModels is fetched from the Cursor backend), never a CLI default",
-                "evidence": "H: cursor-agent 2026.10.01-e373342 --help documents the bracket-override example 'claude-opus-4-8[context=1m,effort=high,fast=false]'; D: installed-module bundle read on noodle (~/.local/share/cursor-agent/versions/2026.10.01-e373342/7000.index.js), never executed shows parameterizedModels is fetched remotely; unqualified until live evidence"
+                "mapping": "select the exact catalog model ID encoding effort, e.g. gpt-5.3-codex-high; never append bracket overrides; composer-2.5 has no separate effort selector",
+                "evidence": "H: 2026.11.13-eacade1 help still advertises parameterized bracket overrides, but the live list encodes effort in IDs; observed 2026-11-17: claude-sonnet-5-thinking-high[effort=low] rejected with plain-text Cannot use this model, exit 1 and no JSON"
               },
               "sandbox": {
                 "support": "unqualified",
                 "mapping": "both contracts emit [--sandbox enabled] (never --sandbox disabled); read-only additionally emits [--mode ask] (the CLI's own documented read-only mode) on top of --sandbox enabled; -f/--force, --yolo, --auto-review and --approve-mcps are out of this contract's scope and are never emitted (--approve-mcps is a bypass, not a non-approval convenience; see pitfalls)",
-                "evidence": "H: cursor-agent 2026.10.01-e373342 --help documents --sandbox <enabled|disabled>, --mode <plan|ask> ('ask: ... (read-only)') and -f/--force/--yolo/--auto-review/--approve-mcps; D: installed-module bundle read on noodle (~/.local/share/cursor-agent/versions/2026.10.01-e373342/7000.index.js and 8192.index.js), never executed, shows sandboxMode:\"enabled\" pairs with approvalMode:\"allowlist\" and --approve-mcps sets ignoreApprovals:true on the MCP approval source; unqualified until live evidence"
+                "evidence": "H: cursor-agent 2026.11.13-eacade1 --help documents --sandbox <enabled|disabled>, --mode <plan|ask> ('ask: ... (read-only)') and -f/--force/--yolo/--auto-review/--approve-mcps; D: installed-module bundle read on noodle (~/.local/share/cursor-agent/versions/2026.10.01-e373342/7000.index.js and 8192.index.js), never executed, shows sandboxMode:\"enabled\" pairs with approvalMode:\"allowlist\" and --approve-mcps sets ignoreApprovals:true on the MCP approval source; Observed 2026-11-17: composer-2.5 smoke with --sandbox enabled exited 0 on titan after host AppArmor setup; read-only mode is help-evidenced only; dispatch unqualified pending human review"
               },
               "approval": {
                 "support": "unqualified",
                 "mapping": "unavailable as a separate flag: --sandbox/--mode are the only non-bypass permission gates; the direct profile never emits -f/--force, --yolo, --auto-review or --approve-mcps",
-                "evidence": "H: cursor-agent 2026.10.01-e373342 --help documents no non-bypass approval-policy flag; unqualified until live evidence"
+                "evidence": "H: cursor-agent 2026.11.13-eacade1 --help documents no non-bypass approval-policy flag; Observed 2026-11-17: unapproved project MCP server never ran; smoke exited 0 without error or interaction_query events; dispatch unqualified pending human review"
               },
               "workdir": {
                 "support": "unqualified",
                 "mapping": "[--workspace W] conductor working root, plus the conductor process cwd",
-                "evidence": "H: cursor-agent 2026.10.01-e373342 --help documents --workspace <path-or-name>; unqualified until live evidence"
+                "evidence": "H: cursor-agent 2026.11.13-eacade1 --help documents --workspace <path-or-name>; Observed 2026-11-17: smoke system/init cwd matched the supplied temporary workspace; dispatch unqualified pending human review"
               },
               "finalOutput": {
                 "support": "unqualified",
                 "mapping": "unavailable as a file target: no output-file flag is documented; the final is the last type:\"result\" line of the captured --output-format stream-json stdout stream",
-                "evidence": "H: cursor-agent 2026.10.01-e373342 --help documents --output-format <text|json|stream-json> with no file-path argument; D: installed-module bundle read on noodle (~/.local/share/cursor-agent/versions/2026.10.01-e373342/7000.index.js), never executed shows the single terminal result object shape; unqualified until live evidence"
+                "evidence": "H: cursor-agent 2026.11.13-eacade1 --help documents --output-format <text|json|stream-json> with no file-path argument; D: installed-module bundle read on noodle (~/.local/share/cursor-agent/versions/2026.10.01-e373342/7000.index.js), never executed shows the single terminal result object shape; Observed 2026-11-17: plain-model smoke emitted exactly one result with subtype success, is_error false and result cursor-smoke-ok, exit 0; dispatch unqualified pending human review"
               },
               "stdin": {
                 "support": "unqualified",
                 "mapping": "brief-text: omitting the prompt argument makes the CLI read the prompt from stdin to EOF; brief text never enters argv, rendered commands or serialized plans",
-                "evidence": "D: installed-module bundle read on noodle (~/.local/share/cursor-agent/versions/2026.10.01-e373342/7000.index.js), never executed shows the prompt-building function reads stdin to EOF only when no positional prompt argument is supplied; unqualified until live evidence"
+                "evidence": "D: installed-module bundle read on noodle (~/.local/share/cursor-agent/versions/2026.10.01-e373342/7000.index.js), never executed shows the prompt-building function reads stdin to EOF only when no positional prompt argument is supplied; Observed 2026-11-17: brief piped on stdin with no positional prompt produced cursor-smoke-ok, exit 0; dispatch unqualified pending human review"
               },
               "structuredOutput": {
                 "support": "unqualified",
                 "mapping": "unavailable: no output-schema flag is documented",
-                "evidence": "H: cursor-agent 2026.10.01-e373342 --help advertises no output-schema flag; unqualified until live evidence"
+                "evidence": "H: cursor-agent 2026.11.13-eacade1 --help advertises no output-schema flag; unqualified until live evidence"
               },
               "stepCap": {
                 "support": "unqualified",
                 "mapping": "unavailable: no step or turn cap flag is evidenced; deadline and output-byte bounds come from the invoking shell",
-                "evidence": "H: cursor-agent 2026.10.01-e373342 --help advertises no step-cap flag; unknown controls block tasks requiring them"
+                "evidence": "H: cursor-agent 2026.11.13-eacade1 --help advertises no step-cap flag; unknown controls block tasks requiring them"
               },
               "trust": {
                 "support": "unqualified",
                 "mapping": "always emitted: [--trust] removes the only documented workspace-trust prompt so the non-interactive run cannot block on it",
-                "evidence": "H: cursor-agent 2026.10.01-e373342 --help documents --trust ('Trust the current workspace without prompting'); unqualified until live evidence"
+                "evidence": "H: cursor-agent 2026.11.13-eacade1 --help documents --trust ('Trust the current workspace without prompting'); Observed 2026-11-17: --trust smoke completed with no interaction_query or error events; dispatch unqualified pending human review"
               },
               "children": {
                 "support": "unqualified",
                 "mapping": "unknown: no subagent/child-process fan-out flag is documented for -p",
-                "evidence": "H: cursor-agent 2026.10.01-e373342 --help documents no child-process flag for -p; unqualified until live evidence"
+                "evidence": "H: cursor-agent 2026.11.13-eacade1 --help documents no child-process flag for -p; unqualified until live evidence"
               },
               "fallback": {
                 "support": "unqualified",
                 "mapping": "unavailable: no fallback-model flag is documented",
-                "evidence": "H: cursor-agent 2026.10.01-e373342 --help advertises no fallback-model flag; unknown controls block tasks requiring them"
+                "evidence": "H: cursor-agent 2026.11.13-eacade1 --help advertises no fallback-model flag; unknown controls block tasks requiring them"
               }
             },
             "envAllowlist": [
               "CURSOR_API_KEY",
+              "DISPLAY",
+              "DBUS_SESSION_BUS_ADDRESS",
+              "XDG_RUNTIME_DIR",
               "HOME",
               "PATH"
             ],
             "pitfalls": [
-              "Documentation/help and synthetic observations are not authenticated live qualification.",
+              "Help, live model list and smoke observations from 2026-11-17 are recorded in docs/providers/cursor-direct.md; dispatch remains unqualified pending human review of a live run.",
               "Unknown model, effort, permission or required step mappings block dispatch.",
+              "On hosts with kernel.apparmor_restrict_unprivileged_userns=1, cursorsandbox needs a host AppArmor profile; without it the CLI reports Sandbox mode is enabled but not available in plain text and exits non-zero.",
               "Native MCP/client, MSP/ACP, gateway and conversation capabilities do not establish worker authority.",
               "-f/--force, --yolo and --auto-review are never part of the direct profile; none was ever shipped as a new argv-prompt path.",
               "--approve-mcps is a BYPASS, not a harmless convenience: it sets ignoreApprovals:true on the MCP approval source (installed-module bundle read, 8192.index.js), which is folded with --force/--yolo into one upstream bypass flag. Without it, an MCP server not already recorded as approved fails its load() call and is skipped; the run continues without that server's tools. It is never emitted by this profile.",
               "This version's non-interactive path has no type:\"error\" terminal event: a thrown error writes plain text and exits non-zero with no JSON result line at all; a missing terminal plus a non-zero exit is the failure signal here. Defensively, ANY type:\"error\" event or non-null top-level error field fails the stream regardless of position, including after an earlier success.",
               "A type:\"interaction_query\" line means the CLI is waiting for an approval answer this profile cannot supply; treated as fatal regardless of position (before or after a success line), never as a pending success.",
               "The template placeholder ${mode} documents the conditional --mode ask that read-only additionally emits on top of --sandbox enabled; it is omitted entirely for workspace-write, never rendered as an empty token.",
-              "CURSOR_API_KEY must be present for auth (there is no login on the evidenced host); HOME locates ~/.cursor for persistent settings.",
-              "SE4: the raw `cursor-agent --version` banner is `2026.10.01-e373342` (leading-zero day-of-month), which is not valid semver; supportedVersions here is the semver-normalized `2026.10.1-e373342` and a caller must apply the same normalization to the live version string before qualification, or a correct installation is unconditionally refused."
+              "Auth may use CURSOR_API_KEY on headless hosts or a desktop OS keyring login; DISPLAY, DBUS_SESSION_BUS_ADDRESS and XDG_RUNTIME_DIR pass through only when set. Qualification probes cursor-agent status in the allowlisted worker environment.",
+              "SE4: date cores normalize decimal components; Cursor build hashes are retained for approval identity but ignored for supported-range comparison. Builds from 2026.11.13 onward are admitted; newer than tested builds warn with the manual smoke and approval refresh path."
             ],
             "health": {
               "version": 1,
@@ -1046,8 +1055,8 @@
                 {
                   "kind": "help",
                   "ref": "tools/ralph-external/lib/cursor-adapter.mjs",
-                  "observedAt": "2026-10-10T00:00:00Z",
-                  "cliVersion": "2026.10.1-e373342"
+                  "observedAt": "2026-11-17T00:00:00Z",
+                  "cliVersion": "2026.11.13-eacade1"
                 },
                 {
                   "kind": "repository",
@@ -1079,7 +1088,7 @@
       "agent": "native",
       "skill": "informational",
       "globalChild": "native",
-      "identifierSyntax": "Factory model ID or Light/Medium/Heavy complexity",
+      "identifierSyntax": "Factory built-in model ID or custom BYOK model selector",
       "effortValues": [
         "low",
         "medium",
@@ -1097,7 +1106,7 @@
         "id": "factory-direct",
         "provider": "factory",
         "adapterVersion": "1",
-        "supportedVersions": "0.238.0",
+        "supportedVersions": "1.0.x",
         "runtimeDriver": "installed:factory",
         "catalogAdapter": {
           "kind": "file",
@@ -1122,7 +1131,7 @@
           ],
           "stdin": "brief-text",
           "cwd": "${workspace}",
-          "envAllowlist": ["FACTORY_API_KEY", "HOME", "PATH"],
+          "envAllowlist": ["FACTORY_API_KEY", "HOME", "OPENROUTER_API_KEY", "PATH"],
           "versionArgv": [
             "--version"
           ],
@@ -1147,78 +1156,82 @@
         "invocationProfiles": {
           "direct-shell": {
             "transport": "shell",
-            "supportedVersions": "0.238.0",
+            "supportedVersions": "1.0.x",
             "controls": {
               "model": {
                 "support": "unqualified",
-                "mapping": "[-m/--model MODEL]; exact catalog model ID, never the CLI default (gpt-6-sol) or a generic alias",
-                "evidence": "H: droid-cli 0.238.0 exec --help documents -m/--model <id> (default: \"gpt-6-sol\"); unqualified until live model-pin evidence"
+                "mapping": "[-m/--model MODEL]; exact catalog model ID, never the CLI default or a generic alias",
+                "evidence": "H: droid-cli 1.0.0 exec --help documents -m/--model <id>; unqualified until live model-pin evidence"
               },
               "effort": {
                 "support": "unqualified",
-                "mapping": "[-r/--reasoning-effort LEVEL]; valid levels are model-dependent (exec --help 'Model details'); never the per-model default",
-                "evidence": "H: droid-cli 0.238.0 exec --help documents -r/--reasoning-effort <level> (defaults per model); unqualified until live evidence"
+                "mapping": "[-r/--reasoning-effort LEVEL]; valid levels are model-dependent (exec --help 'Model details'); never the per-model default. Not enforceable for BYOK custom models: -r is ignored and the session reports reasoning_effort: none",
+                "evidence": "H: droid-cli 1.0.0 exec --help documents -r/--reasoning-effort <level> (defaults per model); BYOK custom models ignore it (reasoning_effort: none), so effort is not enforceable; unqualified until live evidence"
               },
               "sandbox": {
                 "support": "unqualified",
                 "mapping": "workspace-write -> [--auto low]; read-only -> no --auto flag (the CLI's own documented read-only default); --skip-permissions-unsafe and the medium/high --auto tiers are out of this contract's scope and are never emitted",
-                "evidence": "H: droid-cli 0.238.0 exec --help documents --auto <level> (low|medium|high), its 'Autonomy Levels' default read-only mode, and --skip-permissions-unsafe ('Bypass all checks - DANGEROUS!'); unqualified until live evidence"
+                "evidence": "H: droid-cli 1.0.0 exec --help documents --auto <level> (low|medium|high), its 'Autonomy Levels' default read-only mode, and --skip-permissions-unsafe ('Bypass all checks - DANGEROUS!'); unqualified until live evidence"
               },
               "approval": {
                 "support": "unqualified",
                 "mapping": "unavailable as a separate flag: exec is non-interactive by construction and --auto (the sandbox control) is the only permission gate",
-                "evidence": "H: droid-cli 0.238.0 exec --help documents exec as 'Run non-interactively (for scripts/automation)' with no approval-prompt flag; unqualified until live evidence"
+                "evidence": "H: prior droid-cli 0.238.0 exec --help documents exec as 'Run non-interactively (for scripts/automation)' with no approval-prompt flag; not reverified on 1.0.0, unqualified until live evidence"
               },
               "workdir": {
                 "support": "unqualified",
                 "mapping": "[--cwd W] conductor working root, plus the conductor process cwd",
-                "evidence": "H: droid-cli 0.238.0 exec --help documents --cwd <path>; unqualified until live evidence"
+                "evidence": "H: droid-cli 1.0.0 exec --help documents --cwd <path>; unqualified until live evidence"
               },
               "finalOutput": {
                 "support": "unqualified",
-                "mapping": "unavailable as a file target: no -o/output-file flag is documented for exec (-o/--output-format selects stream shape, not a destination); the final is the last type:\"result\" line of the captured --output-format stream-json stdout stream",
-                "evidence": "H: droid-cli 0.238.0 exec --help documents -o/--output-format <text|json|stream-json|stream-jsonrpc|acp> with no file-path argument; D: https://docs.factory.com/droid-exec/overview documents the terminal result object shape; unqualified until live evidence"
+                "mapping": "unavailable as a file target: no -o/output-file flag is documented for exec (-o/--output-format selects stream shape, not a destination); the final is completion.finalText or legacy result from the captured --output-format stream-json stdout stream",
+                "evidence": "H: droid-cli 1.0.0 exec --help documents -o/--output-format <text|json|stream-json|stream-jsonrpc|acp> with no file-path argument; D: https://docs.factory.com/droid-exec/overview documents the legacy result shape; #4362 records droid 1.0.0 completion.finalText on 2026-11-21; unqualified until operator approval"
               },
               "stdin": {
                 "support": "unqualified",
                 "mapping": "brief-text: omitting the prompt argument makes exec read the prompt from stdin to EOF; brief text never enters argv, rendered commands or serialized plans",
-                "evidence": "H: droid-cli 0.238.0 exec --help's own Examples ('echo \"analyze code\" | droid exec', 'cat prompt.txt | droid exec --auto low'); unqualified until live evidence"
+                "evidence": "H: titan eval on droid-cli 1.0.0 verified stdin ingestion: the brief was echoed as the first stream-json message. Live result pending: blocked by 402 No active subscription; no successful inference recorded"
               },
               "structuredOutput": {
                 "support": "unqualified",
                 "mapping": "unavailable: no --output-schema-equivalent flag is documented for exec",
-                "evidence": "H: droid-cli 0.238.0 exec --help advertises no output-schema flag; unqualified until live evidence"
+                "evidence": "H: prior droid-cli 0.238.0 exec --help advertises no output-schema flag; not reverified on 1.0.0, unqualified until live evidence"
               },
               "stepCap": {
                 "support": "unqualified",
-                "mapping": "unavailable: no step or turn cap flag is evidenced on 0.238.0; deadline and output-byte bounds come from the invoking shell",
-                "evidence": "H: droid-cli 0.238.0 exec --help advertises no step-cap flag; unknown controls block tasks requiring them"
+                "mapping": "unavailable: no step or turn cap flag is evidenced on 1.0.0; deadline and output-byte bounds come from the invoking shell",
+                "evidence": "H: prior droid-cli 0.238.0 exec --help advertises no step-cap flag; unknown controls block tasks requiring them"
               },
               "trust": {
                 "support": "unqualified",
-                "mapping": "unknown: workspace-trust behaviour is not evidenced for non-interactive exec on 0.238.0",
-                "evidence": "H: droid-cli 0.238.0 exec --help documents no trust-prompt flag for exec; unqualified until live evidence"
+                "mapping": "unknown: workspace-trust behaviour is not evidenced for non-interactive exec on 1.0.0",
+                "evidence": "H: prior droid-cli 0.238.0 exec --help documents no trust-prompt flag for exec; not reverified on 1.0.0, unqualified until live evidence"
               },
               "children": {
                 "support": "unqualified",
                 "mapping": "controllable: --mission spawns worker sessions via factoryd (never emitted by this profile, which keeps every run single-agent)",
-                "evidence": "H: droid-cli 0.238.0 exec --help documents --mission/--worker-model/--validator-model as mission-mode only; the direct profile never emits them; unqualified until live evidence"
+                "evidence": "H: prior droid-cli 0.238.0 exec --help documents --mission/--worker-model/--validator-model as mission-mode only; the direct profile never emits them; not reverified on 1.0.0, unqualified until live evidence"
               },
               "fallback": {
                 "support": "unqualified",
                 "mapping": "unavailable: no non-mission fallback-model flag is documented for exec (--spec-model/--worker-model/--validator-model are mission-mode only)",
-                "evidence": "H: droid-cli 0.238.0 exec --help scopes --spec-model/--worker-model/--validator-model to --mission/--use-spec; unknown controls block tasks requiring them"
+                "evidence": "H: prior droid-cli 0.238.0 exec --help scopes --spec-model/--worker-model/--validator-model to --mission/--use-spec; unknown controls block tasks requiring them"
               }
             },
-            "envAllowlist": ["FACTORY_API_KEY", "HOME", "PATH"],
+            "envAllowlist": ["FACTORY_API_KEY", "HOME", "OPENROUTER_API_KEY", "PATH"],
             "pitfalls": [
               "Documentation/help and synthetic observations are not authenticated live qualification.",
+              "Titan 1.0.0 eval (2026-11-06, BYOK custom model via OpenRouter): the brief on stdin returns the exact smoke reply in read-only mode and with --auto low; -m selects the custom model and the stream-json system event reports it. Catalog evidence stays H; live qualification is recorded only by aiwg doctor --probe-workers --qualify.",
+              "-r/--reasoning-effort is accepted but ignored for BYOK custom models: the system event reports reasoning_effort none, so effort is not enforceable on them.",
+              "droid relabels custom model IDs by display name: custom:<name>-2 is reported back as custom:<name>-0. Match the model by name, not by the numeric suffix.",
+              "Under --auto low a command above the tier ends the run with exit 1 and the error Exec ended early: insufficient permission to proceed; nothing runs.",
               "Unknown model, effort, permission or required step mappings block dispatch.",
               "Native MCP/client, MSP/ACP, gateway and conversation capabilities do not establish worker authority.",
               "--skip-permissions-unsafe is Ralph-loop legacy and never part of the direct profile.",
-              "The stream-json/json event vocabulary (assistant/user/tool_call/tool_result/hook/error/result) is doc-sourced (docs.factory.com), not help-verified; it never promotes qualification status beyond unqualified.",
+              "Droid 1.0.0 stream-json ends with completion.finalText (#4362, 2026-11-21); legacy result requires subtype success, is_error false and non-empty result. Any error event fails the stream. This never promotes qualification status beyond unqualified.",
               "There is no -o/output-file flag on exec: the final is read from the captured stdout stream, never a separate file.",
-              "FACTORY_API_KEY must be present for auth; HOME locates ~/.factory/settings.json for persistent settings."
+              "Auth is the Factory account (FACTORY_API_KEY or keyring) or a BYOK customModels entry in ~/.factory/settings.json whose apiKey is an env reference; the launch env must carry that variable (OPENROUTER_API_KEY is allowlisted; a BYOK key under another name blocks with Custom model apiKey references the environment variable ... which is not set). HOME locates ~/.factory/settings.json."
             ],
             "health": {
               "version": 1,
@@ -1244,8 +1257,8 @@
                 {
                   "kind": "help",
                   "ref": "tools/ralph-external/lib/factory-adapter.mjs",
-                  "observedAt": "2026-10-10T00:00:00Z",
-                  "cliVersion": "0.238.0"
+                  "observedAt": "2026-11-06T00:00:00Z",
+                  "cliVersion": "1.0.0"
                 },
                 {
                   "kind": "documentation",
@@ -1304,7 +1317,7 @@
         "id": "opencode-direct",
         "provider": "opencode",
         "adapterVersion": "1",
-        "supportedVersions": "2.0.26",
+        "supportedVersions": ">=1.18.0 <2.0.0 || >=2.0.26 <3.0.0",
         "runtimeDriver": "installed:opencode",
         "catalogAdapter": {
           "kind": "file",
@@ -1351,27 +1364,27 @@
         "invocationProfiles": {
           "direct-shell": {
             "transport": "shell",
-            "supportedVersions": "2.0.26",
+            "supportedVersions": ">=1.18.0 <2.0.0 || >=2.0.26 <3.0.0",
             "controls": {
               "model": {
                 "support": "unqualified",
-                "mapping": "-m/--model (opencode run --help: '--model, -m string  Model to use in the format provider/model#variant')",
-                "evidence": "H: opencode 2.0.26 `opencode run --help` (captured 2026-10-10, .aiwg/working/s1-scratch/cli-help/opencode-2.0.26.txt)"
+                "mapping": "1.x: -m/--model provider/model with separate --variant <effort>; 2.x: -m/--model (opencode run --help: '--model, -m string  Model to use in the format provider/model#variant')",
+                "evidence": "H: opencode 2.0.26 `opencode run --help` (captured 2026-10-10, .aiwg/working/s1-scratch/cli-help/opencode-2.0.26.txt); H: opencode 1.19.0 `opencode run --help` (titan, 2026-11-15): -m, --model  model to use in the format of provider/model; --variant  model variant (provider-specific reasoning effort, e.g., high, max, minimal)"
               },
               "effort": {
                 "support": "unqualified",
-                "mapping": "explicit effort maps to a #<variant> suffix on --model (provider/model#variant); binary disassembly of the installed CLI (the variant-builder, minified as qU(model, manual)) shows variant ids are drawn directly from each model's own capabilities.supports.reasoning_effort list (e.g. low/medium/high), or fixed ids \"max\"/\"high\" for extended-thinking models exposing max_thinking_budget instead; the valid id set is model-specific and not enumerated here, so this adapter appends a syntactically valid id and the real CLI refuses one a given model does not expose",
-                "evidence": "R: conductor binary disassembly of the installed opencode 2.0.26 CLI (variant-builder function, host 'noodle', 2026-10-09), confirming H: opencode 2.0.26 `opencode run --help` ('--model, -m string  Model to use in the format provider/model#variant')"
+                "mapping": "1.x explicit effort maps to --variant <effort>; 2.x explicit effort maps to a #<variant> suffix on --model (provider/model#variant); binary disassembly of the installed CLI (the variant-builder, minified as qU(model, manual)) shows variant ids are drawn directly from each model's own capabilities.supports.reasoning_effort list (e.g. low/medium/high), or fixed ids \"max\"/\"high\" for extended-thinking models exposing max_thinking_budget instead; the valid id set is model-specific and not enumerated here, so this adapter appends a syntactically valid id and the real CLI refuses one a given model does not expose",
+                "evidence": "R: conductor binary disassembly of the installed opencode 2.0.26 CLI (variant-builder function, host 'noodle', 2026-10-09), confirming H: opencode 2.0.26 `opencode run --help` ('--model, -m string  Model to use in the format provider/model#variant'); H: opencode 1.19.0 `opencode run --help` (titan, 2026-11-15): --variant  model variant (provider-specific reasoning effort, e.g., high, max, minimal)"
               },
               "sandbox": {
                 "support": "unqualified",
                 "mapping": "unavailable: no scoped sandbox flag on 'run'; the only permission-adjacent flag is --auto, a blanket approval bypass this profile never emits",
-                "evidence": "H: opencode 2.0.26 `opencode run --help` ('--auto  Auto-approve permissions that are not explicitly denied')"
+                "evidence": "H: opencode 2.0.26 `opencode run --help` ('--auto  Auto-approve permissions that are not explicitly denied'); H: opencode 1.19.0 `opencode run --help` (titan, 2026-11-15): --auto  auto-approve permissions that are not explicitly denied"
               },
               "approval": {
                 "support": "unqualified",
                 "mapping": "--auto ('Auto-approve permissions that are not explicitly denied') is a blanket bypass and is refused by policy; what a permission request does without --auto in non-interactive `run` is not independently confirmed: binary disassembly shows a shared permission.asked/permission.replied protocol where an unanswered request resolves to a \"reject\" outcome (`_===\"once\"||_===\"always\"?_:\"reject\"`, with requestPermission(...).catch(()=>{return}) on no responder), but that path is traced through the ACP/session-protocol layer, not reproduced against plain `run`, so this stays unavailable rather than asserted",
-                "evidence": "R: conductor binary disassembly of the installed opencode 2.0.26 CLI (permission.asked/permission.replied reject-on-no-answer pattern, host 'noodle', 2026-10-09), confirming H: opencode 2.0.26 `opencode run --help`"
+                "evidence": "R: conductor binary disassembly of the installed opencode 2.0.26 CLI (permission.asked/permission.replied reject-on-no-answer pattern, host 'noodle', 2026-10-09), confirming H: opencode 2.0.26 `opencode run --help`; H: opencode 1.19.0 `opencode run --help` (titan, 2026-11-15): --auto  auto-approve permissions that are not explicitly denied"
               },
               "workdir": {
                 "support": "unqualified",
@@ -1381,7 +1394,7 @@
               "finalOutput": {
                 "support": "unqualified",
                 "mapping": "no --output/-o flag and no positive whole-run terminal event (binary disassembly: the run loop returns silently on session.execution.succeeded, in any mode); the final answer is the captured stdout --format json JSONL stream, accepted only when every line parses, no error event occurs, any present step_finish says \"stop\", and at least one text part has a recorded part.time.end (or a stop step_finish substitutes for that) -- a live 2.0.26 run confirmed a clean single-text-event stream with no step_start/step_finish at all",
-                "evidence": "H: opencode 2.0.26 `opencode run --help` ('--format choice  Output format (choices: default, json)')"
+                "evidence": "H: opencode 2.0.26 `opencode run --help` ('--format choice  Output format (choices: default, json)'); H: opencode 1.19.0 `opencode run --help` (titan, 2026-11-15): --format  default|json"
               },
               "stdin": {
                 "support": "unqualified",
@@ -2120,7 +2133,7 @@
         "id": "deepseek-harness-direct",
         "provider": "deepseek-harness",
         "adapterVersion": "1",
-        "supportedVersions": "0.2.0-rc.2",
+        "supportedVersions": "0.2.0-rc.2 || 0.2.2-rc.1",
         "runtimeDriver": "installed:deepseek-harness-direct",
         "catalogAdapter": {
           "kind": "file",
@@ -2142,6 +2155,7 @@
           "cwd": "${workspace}",
           "envAllowlist": [
             "DEEPSEEK_API_KEY",
+            "OPENROUTER_API_KEY",
             "PATH"
           ],
           "versionArgv": [
@@ -2168,11 +2182,11 @@
         "invocationProfiles": {
           "direct-shell": {
             "transport": "shell",
-            "supportedVersions": "0.2.0-rc.2",
+            "supportedVersions": "0.2.0-rc.2 || 0.2.2-rc.1",
             "controls": {
               "model": {
                 "support": "unqualified",
-                "mapping": "--patch YAML overlay would set the agent-default-model plugin entry {provider: \"deepseek-official\", model}; no --model flag exists on `--profile headless --help`. The launcher writes the declared patch exclusively into its private run directory and cleans it up; the override is unverified for enforcement, only for parse-before-model-call.",
+                "mapping": "--patch YAML overlay would set the agent-default-model plugin entry {provider: \"deepseek-official\", model}; no --model flag exists on `--profile headless --help`. The resolved inferenceProvider selects deepseek-official (deepseek alias accepted) or the opt-in direct-shell-openrouter profile; OpenRouter adds llm-pi-ai providers.openrouter.apiKeyEnv: OPENROUTER_API_KEY. The launcher writes the declared patch exclusively into its private run directory and cleans it up; the override is unverified for enforcement, only for parse-before-model-call.",
                 "evidence": "R: dsh 0.2.0-rc.2 --profile headless --dump-config-schema/--dump-default-config (agent-default-model config9, required provider+model); no-model probe on noodle 2026-10-11 confirmed a --patch file is read and parsed before any model call (MISSING_CREDENTIAL still names provider route deepseek-official), never that the override is enforced; unqualified until live model-pin evidence"
               },
               "effort": {
@@ -2188,7 +2202,7 @@
               "approval": {
                 "support": "unqualified",
                 "mapping": "--patch YAML overlay would set the approval plugin entry {policy: never}; ask is refused (no prompt channel in headless). What \"never\" actually permits is unverified: no analogy to another CLI's approval semantics is drawn.",
-                "evidence": "R: dsh 0.2.0-rc.2 --dump-default-config approval config.policy (APPROVAL_POLICIES ask|never, dsh-permission-presets/lib/index.js); no-model probe on noodle 2026-10-11 confirmed the stock permission-presets plugin fails to mount for workspace-write+never (\"did not activate\" diagnostic) -- this means that stock preset-switch plugin is not mounted for this combination, not that sandbox-policy/approval themselves enforce anything; unqualified"
+                "evidence": "R: dsh 0.2.0-rc.2 --dump-default-config approval config.policy (APPROVAL_POLICIES ask|never, dsh-permission-presets/lib/index.js); #4313 overlay adds permission.presets.headless-<sandbox> with the exact sandbox/approval pair and permission.defaultPreset; synthetic tests cover both accepted pairs. Plugin activation and enforcement remain separate; unqualified"
               },
               "workdir": {
                 "support": "unqualified",
@@ -2239,8 +2253,131 @@
               "buildWorkerArgs emits ${artifact:dsh-patch}; buildWorkerArtifacts declares the pure overlay. The launcher owns exclusive/no-follow private file creation and cleanup. Controls remain unqualified pending an authenticated run.",
               "Documentation/help, schema-dump and synthetic observations are not authenticated live qualification.",
               "Reaching MISSING_CREDENTIAL on a no-model probe proves the --patch file is parsed before any model call; it proves neither sandbox confinement nor approval semantics, since no probe without a real model call can exercise a tool call.",
-              "danger-full-access (the only shipped preset pairing approval:never) is a full bypass and is never emitted; this profile would patch sandbox-policy/approval directly instead, with unverified effect.",
-              "The stock dsh-permission-presets plugin fails to mount (\"did not activate\" diagnostic) for the workspace-write+never combination; this means only that the stock preset-switch plugin itself is unmounted, not that sandbox-policy/approval enforce anything.",
+              "danger-full-access (the only shipped preset pairing approval:never) is a full bypass and is never emitted; this profile patches sandbox-policy/approval and a matching named permission preset, with unverified confinement.",
+              "The overlay declares headless-read-only or headless-workspace-write and sets permission.defaultPreset explicitly so composed defaults match a named preset; activation does not prove confinement.",
+              "With DSH_HOME unset (KNOWN GAP: getEnvOverrides() has no invocation context to synthesize a per-run isolated home without a shared-code change), the operator's own profiles/plugins load and could alter behavior.",
+              "The agent-default-model/sandbox-policy/approval overlay shape comes only from --dump-config-schema/--dump-default-config, never from a live run; treat it as unverified, not confirmed.",
+              "Unknown model, effort, permission or required step mappings block dispatch.",
+              "Native MCP/client, MSP/ACP, gateway and conversation capabilities do not establish worker authority."
+            ],
+            "health": {
+              "version": 1,
+              "handshake": "process-only",
+              "outputFraming": "jsonl",
+              "signalParser": "provider-deepseek-harness-health-v1",
+              "sessionLogLocator": null,
+              "progressEvidence": [
+                "text",
+                "thinking",
+                "tool_call",
+                "tool_result"
+              ],
+              "stopEvidence": "owned process identity and observed exit; terminal text alone is insufficient",
+              "fixtureRef": "test/fixtures/providers/deepseek-harness/health/manifest-direct.json",
+              "qualifiedAt": null,
+              "statusOperation": null,
+              "cancelOperation": null,
+              "coverage": "degraded",
+              "qualificationTarget": "process-only",
+              "evidenceGrades": [
+                "R"
+              ],
+              "provenance": [
+                {
+                  "kind": "repository",
+                  "ref": "tools/ralph-external/lib/deepseek-harness-adapter.mjs",
+                  "observedAt": "2026-10-11T00:00:00Z",
+                  "cliVersion": null
+                }
+              ],
+              "qualificationOwner": "B-OG-44",
+              "qualification": {
+                "status": "unqualified",
+                "scopeDigest": null,
+                "cliVersion": null,
+                "accountScope": null,
+                "profileRef": null,
+                "modelKey": null,
+                "effort": null,
+                "authorizedLive": false
+              }
+            }
+          },
+          "direct-shell-openrouter": {
+            "transport": "shell",
+            "supportedVersions": "0.2.0-rc.2 || 0.2.2-rc.1",
+            "controls": {
+              "model": {
+                "support": "unqualified",
+                "mapping": "--patch YAML overlay would set the agent-default-model plugin entry {provider: \"deepseek-official\", model}; no --model flag exists on `--profile headless --help`. The resolved inferenceProvider selects deepseek-official (deepseek alias accepted) or the opt-in direct-shell-openrouter profile; OpenRouter adds llm-pi-ai providers.openrouter.apiKeyEnv: OPENROUTER_API_KEY. The launcher writes the declared patch exclusively into its private run directory and cleans it up; the override is unverified for enforcement, only for parse-before-model-call.",
+                "evidence": "R: dsh 0.2.0-rc.2 --profile headless --dump-config-schema/--dump-default-config (agent-default-model config9, required provider+model); no-model probe on noodle 2026-10-11 confirmed a --patch file is read and parsed before any model call (MISSING_CREDENTIAL still names provider route deepseek-official), never that the override is enforced; unqualified until live model-pin evidence"
+              },
+              "effort": {
+                "support": "unqualified",
+                "mapping": "Same --patch agent-default-model entry would set reasoningEffort (off|low|high|max); unverified for the same reason as model",
+                "evidence": "R: dsh 0.2.0-rc.2 --profile headless --dump-config-schema (deepseek-official provider reasoningEffort enum off|low|high|max); unqualified until live evidence"
+              },
+              "sandbox": {
+                "support": "unqualified",
+                "mapping": "--patch YAML overlay would set the sandbox-policy plugin entry {mode: read-only|workspace-write}; danger-full-access (full bypass) is never emitted. Reaching MISSING_CREDENTIAL proves the patch parses, not that sandbox-policy.mode actually confines file/exec access -- no probe without a real model call can exercise a tool call to prove confinement.",
+                "evidence": "R: dsh 0.2.0-rc.2 --dump-default-config sandbox-policy config.mode; no-model probe on noodle 2026-10-11 confirmed the run proceeds past plugin mount to MISSING_CREDENTIAL, which is evidence of parsing only; confinement itself is unverified"
+              },
+              "approval": {
+                "support": "unqualified",
+                "mapping": "--patch YAML overlay would set the approval plugin entry {policy: never}; ask is refused (no prompt channel in headless). What \"never\" actually permits is unverified: no analogy to another CLI's approval semantics is drawn.",
+                "evidence": "R: dsh 0.2.0-rc.2 --dump-default-config approval config.policy (APPROVAL_POLICIES ask|never, dsh-permission-presets/lib/index.js); #4313 overlay adds permission.presets.headless-<sandbox> with the exact sandbox/approval pair and permission.defaultPreset; synthetic tests cover both accepted pairs. Plugin activation and enforcement remain separate; unqualified"
+              },
+              "workdir": {
+                "support": "unqualified",
+                "mapping": "Spawn cwd option; `dsh --profile headless --help` has no --cwd flag and the headless runner uses process.cwd()",
+                "evidence": "H: dsh 0.2.0-rc.2 --profile headless --help (.aiwg/working/s1-scratch/cli-help/dsh-0.2.0-rc.2.txt); R: installed @deepseek-ai/dsh-headless package lib/index.js `run()`, read on noodle 2026-10-11; unqualified until live evidence"
+              },
+              "finalOutput": {
+                "support": "unqualified",
+                "mapping": "stdout --json event stream; the last {\"type\":\"final\",\"text\"} line is the answer, required to be the last event with the prior turn_end's reason.kind==\"completed\"",
+                "evidence": "R: installed @deepseek-ai/dsh-headless package lib/json-stream-*.js + lib/index.js, read on noodle 2026-10-11; confirmed live via the no-model probe's exact session/status/final lines; unqualified until live evidence"
+              },
+              "stdin": {
+                "support": "unqualified",
+                "mapping": "brief-text: the \"-\" task argument reads stdin to EOF",
+                "evidence": "H+R: dsh 0.2.0-rc.2 --profile headless --help (\"`-` reads stdin\"); no-model probe on noodle 2026-10-11 confirmed stdin arity (empty stdin -> \"a task is required\"; piped text -> reaches MISSING_CREDENTIAL, never a model call); unqualified until live evidence"
+              },
+              "structuredOutput": {
+                "support": "unqualified",
+                "mapping": "no --output-schema or structured-final flag documented on `--profile headless --help`",
+                "evidence": "H: dsh 0.2.0-rc.2 --profile headless --help (.aiwg/working/s1-scratch/cli-help/dsh-0.2.0-rc.2.txt); unqualified until live evidence"
+              },
+              "stepCap": {
+                "support": "unqualified",
+                "mapping": "no per-invocation step-cap flag documented on `--profile headless --help`",
+                "evidence": "H: dsh 0.2.0-rc.2 --profile headless --help (.aiwg/working/s1-scratch/cli-help/dsh-0.2.0-rc.2.txt); unknown controls block tasks requiring them"
+              },
+              "trust": {
+                "support": "unqualified",
+                "mapping": "no trust-workspace flag documented on `--profile headless --help`",
+                "evidence": "H: dsh 0.2.0-rc.2 --profile headless --help (.aiwg/working/s1-scratch/cli-help/dsh-0.2.0-rc.2.txt); unqualified until live evidence"
+              },
+              "children": {
+                "support": "unqualified",
+                "mapping": "subagent/fork tools (tool-subagent, tool-subagent-fork, subagent-spawn-in-process, subagent-fork-in-process) are bundled by default; a disabling patch is not live-verified",
+                "evidence": "R: installed @deepseek-ai/dsh package default profile config, read on noodle 2026-10-11; needs a verified disabling --patch before this control can be native"
+              },
+              "fallback": {
+                "support": "unqualified",
+                "mapping": "no CLI-level fallback-model control documented; agent-default-model is the only model source",
+                "evidence": "H: dsh 0.2.0-rc.2 --profile headless --help (.aiwg/working/s1-scratch/cli-help/dsh-0.2.0-rc.2.txt); this profile never emits a fallback"
+              }
+            },
+            "envAllowlist": [
+              "OPENROUTER_API_KEY",
+              "PATH"
+            ],
+            "pitfalls": [
+              "buildWorkerArgs emits ${artifact:dsh-patch}; buildWorkerArtifacts declares the pure overlay. The launcher owns exclusive/no-follow private file creation and cleanup. Controls remain unqualified pending an authenticated run.",
+              "Documentation/help, schema-dump and synthetic observations are not authenticated live qualification.",
+              "Reaching MISSING_CREDENTIAL on a no-model probe proves the --patch file is parsed before any model call; it proves neither sandbox confinement nor approval semantics, since no probe without a real model call can exercise a tool call.",
+              "danger-full-access (the only shipped preset pairing approval:never) is a full bypass and is never emitted; this profile patches sandbox-policy/approval and a matching named permission preset, with unverified confinement.",
+              "The overlay declares headless-read-only or headless-workspace-write and sets permission.defaultPreset explicitly so composed defaults match a named preset; activation does not prove confinement.",
               "With DSH_HOME unset (KNOWN GAP: getEnvOverrides() has no invocation context to synthesize a per-run isolated home without a shared-code change), the operator's own profiles/plugins load and could alter behavior.",
               "The agent-default-model/sandbox-policy/approval overlay shape comes only from --dump-config-schema/--dump-default-config, never from a live run; treat it as unverified, not confirmed.",
               "Unknown model, effort, permission or required step mappings block dispatch.",
@@ -2292,7 +2429,7 @@
         }
       }
     },
-    "windsurf": {
+    "devin": {
       "sessionEnvAllowlist": [],
       "agent": "unsupported",
       "skill": "unsupported",
@@ -2315,7 +2452,7 @@
         ],
         "qualificationOwner": "B-OG-47",
         "provenance": [
-          "src/providers/provider-definitions.ts#windsurf",
+          "src/providers/provider-seeds-3.ts#devin",
           "https://docs.devin.ai/cli/reference/commands.md"
         ],
         "reason": "Desktop/client capability does not establish a headless worker interface."
@@ -2533,6 +2670,29 @@
         }
       }
     },
+    "flue": {
+      "sessionEnvAllowlist": [],
+      "agent": "unsupported",
+      "skill": "unsupported",
+      "globalChild": "unsupported",
+      "identifierSyntax": "App-owned Flue model configuration; no AIWG worker selector",
+      "inheritance": "Application-owned; no worker dispatch",
+      "invalidPinFallback": "Report unsupported",
+      "configTarget": "Application-owned",
+      "artifactFormat": "Kernel SKILL.md and composed AGENTS.md",
+      "verification": "Flue 2.3.0 installed source; app deployment only (#3120 D6)",
+      "sourceUrl": "https://flueframework.com/docs/",
+      "verifiedAt": "2026-10-30",
+      "workerHealthCoverage": {
+        "scope": "out",
+        "coverage": "unobserved",
+        "handshake": "unobserved",
+        "evidenceGrades": ["R"],
+        "qualificationOwner": "B-OG-47",
+        "provenance": ["tools/agents/providers/flue.mjs", "docs/providers/flue.md"],
+        "reason": "Flue is an app target, with no worker invocation profile or adapter (#3120 D6)."
+      }
+    },
     "grokbot": {
       "sessionEnvAllowlist": [],
       "agent": "unsupported",
@@ -2571,7 +2731,7 @@
       "skill": "inherited",
       "globalChild": "native",
       "identifierSyntax": "Provider-local alias from grok inspect and $GROK_HOME config; distinct from API model id",
-      "inheritance": "Agent and skill roles resolve through the session model unless a validated Grok Build alias is selected",
+      "inheritance": "Agents inherit the session model: Grok Build 1.0.77 ignores agent frontmatter model. AIWG role/tier intent is informational; select worker models with CLI -m. Fixture-backed test: test/unit/providers/grok-build-provider.test.ts. Skill roles inherit the session model.",
       "invalidPinFallback": "Report the unavailable alias; use the sole discovered model only when exactly one is available",
       "configTarget": "$GROK_HOME/config.toml [models] and [model.<alias>] (read-only discovery)",
       "artifactFormat": "Grok Build model alias",
@@ -2583,7 +2743,7 @@
         "id": "grok-build",
         "provider": "grok-build",
         "adapterVersion": "1",
-        "supportedVersions": "1.0.50",
+        "supportedVersions": "1.0.77 || 1.0.92",
         "runtimeDriver": "installed:grok-build",
         "catalogAdapter": {
           "kind": "file",
@@ -2609,9 +2769,13 @@
             "--output-format",
             "streaming-json",
             "--no-subagents",
+            "--disallowed-tools",
+            "workflow,scheduler_create,scheduler_list,scheduler_delete",
             "--no-plan",
             "--no-alt-screen",
-            "--disable-web-search"
+            "--disable-web-search",
+            "--allow",
+            "Bash(aiwg discover *)"
           ],
           "stdin": "closed",
           "cwd": "${workspace}",
@@ -2645,7 +2809,7 @@
         "invocationProfiles": {
           "direct-shell": {
             "transport": "shell",
-            "supportedVersions": "1.0.50",
+            "supportedVersions": "1.0.77 || 1.0.92",
             "controls": {
               "model": {
                 "support": "unqualified",
@@ -2674,7 +2838,7 @@
               },
               "finalOutput": {
                 "support": "unqualified",
-                "mapping": "stdout --output-format streaming-json (NDJSON, one ACP session update per line); the final 'end' event's stopReason plus concatenated 'text' chunks form the answer; no separate output-file flag is evidenced. NOTE: the SEPARATE, pre-existing src/providers/grok-build-headless.ts transport and its shared tools/ralph-external/lib/worker-health.mjs generic branch use a different, older message/result event shape and --output-format json (a single JSON object); this direct-shell profile's own observeHealthEvent/parseDirectFinal handle only the streaming-json/ACP shape and never touch that other path.",
+                "mapping": "stdout --output-format streaming-json (NDJSON, one ACP session update per line); the final 'end' event's stopReason plus concatenated 'text' chunks form the answer; no separate output-file flag is evidenced. The separate src/providers/grok-build-headless.ts transport now defaults to streaming-json with captured 1.0.77 parser contracts; this direct-shell profile retains its own observeHealthEvent/parseDirectFinal.",
                 "evidence": "H: grok 1.0.50 (c58f321264ba, stable) --help, captured 2026-10-10 (.aiwg/working/s1-scratch/cli-help/grok-1.0.50.txt); plus the installed binary's own bundled docs (strings-read, never live qualification; full extracts preserved in docs/providers/grok-build-cli-evidence.md) ('--output-format <OUTPUT_FORMAT> ... streaming-json: NDJSON: one ACP session update per line, the agent's native format'; bundled output-format doc gives the full event vocabulary and a worked example, preserved in the evidence file, confirming 'json' is a single object with text/stopReason/sessionId/requestId/usage fields -- NOT the message/result shape -- and 'streaming-json' is the ACP-derived text/thought/tool_call/tool_call_update/usage/plan/available_commands/end/error vocabulary)"
               },
               "stdin": {
@@ -2699,8 +2863,8 @@
               },
               "children": {
                 "support": "unqualified",
-                "mapping": "--no-subagents (disables subagent spawning; denies hidden fan-out)",
-                "evidence": "H: grok 1.0.50 (c58f321264ba, stable) --help, captured 2026-10-10 (.aiwg/working/s1-scratch/cli-help/grok-1.0.50.txt); plus the installed binary's own bundled docs (strings-read, never live qualification; full extracts preserved in docs/providers/grok-build-cli-evidence.md) ('--no-subagents Disable subagent spawning')"
+                "mapping": "--no-subagents --disallowed-tools workflow,scheduler_create,scheduler_list,scheduler_delete (1.0.77 workflow and 1.0.92 scheduler_create captures bypass --no-subagents; 2026-11-24 tool inventory confirms all five fan-out tools removed; combined argv tested in grok-build-direct.test.ts)",
+                "evidence": "H: grok 1.0.50 (c58f321264ba, stable) --help, captured 2026-10-10 (.aiwg/working/s1-scratch/cli-help/grok-1.0.50.txt); plus the installed binary's own bundled docs (strings-read, never live qualification; full extracts preserved in docs/providers/grok-build-cli-evidence.md) ('--no-subagents Disable subagent spawning'); 2026-11-10 1.0.77 capture correction: test/fixtures/providers/grok-build/captured-20261110/permissions.json replayed by test/unit/providers/grok-build-headless.test.ts demonstrates workflow bypass; 2026-11-24 captured-20261124/sched-run.jsonl confirms scheduler_create succeeds under the old ban; tools-banned-scheduler.json confirms the comma-separated scheduler ban; all guards required in rendered argv"
               },
               "fallback": {
                 "support": "unqualified",
@@ -2717,10 +2881,11 @@
               "Documentation/help and synthetic observations are not authenticated live qualification.",
               "Unknown model, effort, permission or required step mappings block dispatch.",
               "Native MCP/client, MSP/ACP, gateway and conversation capabilities do not establish worker authority.",
-              "The separate, pre-existing src/providers/grok-build-headless.ts transport and the generic grok-build branch in tools/ralph-external/lib/worker-health.mjs use --output-format json and an older message/result event shape; this profile's streaming-json/ACP grammar is independent and does not change that path or its consumers.",
+              "The separate src/providers/grok-build-headless.ts transport defaults to streaming-json and also parses captured json and streaming-messages-json; this direct profile retains its independent streaming-json parser.",
               "No --no-ask-user-equivalent flag is listed in the captured root --help for this version (an internal no-ask-user arg name exists in the compiled binary's own strings but is not printed help text), so it is never emitted; whether an ask_user_question tool call blocks indefinitely under dontAsk in a non-interactive run is unqualified, not invented away.",
               "--always-approve and --permission-mode bypassPermissions are never emitted; a scoped --allow/--deny rule value, or the model/effort value, starting with '-' or containing whitespace/control characters is refused by the driver before argv is built.",
               "Permission-mode and sandbox-profile semantics are quoted directly from the installed binary's own bundled documentation (see docs/providers/grok-build-cli-evidence.md for the full extracts, strings command and binary version/hash); where that documentation does not settle a question (e.g. ask_user_question behavior under dontAsk), the control stays unqualified rather than assumed safe.",
+              "1.0.77 captured permissions (2026-11-10): default headless cancels spawn_subagent and workflow because a headless run cannot ask for approval; --allow spawn_subagent did not cover them. --permission-mode auto ran them, but AIWG keeps its existing permission defaults. Evidence: test/fixtures/providers/grok-build/captured-20261110/permissions.json; test/unit/providers/grok-build-headless.test.ts. ACP authMethods, logged-in session/new, end_turn usage, compact notifications and cancelled/MidTurnAbort are replayed in grok-build-acp.test.ts; the conductor passed live managed ACP dispatch on 1.0.92 (2026-11-24). Native -w creates standalone copies under ~/.grok/worktrees/<slug>/<name>, not git worktrees; ownership/recovery list parsing is tested in grok-build-dispatch.test.ts. The combined flags were verified live on 1.0.77 (2026-11-10: no spawn_subagent or workflow call, no subagent records). The direct profile supports exactly 1.0.77 and 1.0.92; live evidence of 2026-11-21..24 is 1.0.92 (b06756fd6256), following the 2026-11-21 09:05 auto-update; historical 1.0.50 help provenance is retained without requalification.",
               "Live qualification is an open S1 blocker: this profile has been exercised only against --help/--version/subcommand --help plus strings-read bundled docs, never a live prompted run. The smoke command in docs/providers/grok-build-direct.md is the first live check and needs an XAI_API_KEY (or cached grok login) from the operator."
             ],
             "health": {

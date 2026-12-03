@@ -52,16 +52,26 @@ Non-triggers:
 - "address issues"
 - "process open issues"
 
-## Template selection
+## Output template
+
+The selected template is required. Fill every required section before filing;
+mark non-applicable optional fields with a reason and remove template instructions.
+
+### Template selection
 
 | Template | When to use | Path |
 |---|---|---|
-| `bug-report.md` | One concrete defect with a reproduction | `.gitea/ISSUE_TEMPLATE/bug-report.md` |
-| `feature-request.md` | A new capability or enhancement proposal | `.gitea/ISSUE_TEMPLATE/feature-request.md` |
-| `tester-report.md` | A single session that surfaced multiple findings | `.gitea/ISSUE_TEMPLATE/tester-report.md` |
-| `imported-report.md` | Mirroring an issue filed in a different tracker | `.gitea/ISSUE_TEMPLATE/imported-report.md` |
+| `bug-report.md` | One concrete defect with a reproduction | @$AIWG_ROOT/agentic/code/addons/aiwg-utils/templates/issues/bug-report.md |
+| `feature-request.md` | A new capability or enhancement proposal | @$AIWG_ROOT/agentic/code/addons/aiwg-utils/templates/issues/feature-request.md |
+| `tester-report.md` | A single session that surfaced multiple findings | @$AIWG_ROOT/agentic/code/addons/aiwg-utils/templates/issues/tester-report.md |
+| `imported-report.md` | Mirroring an issue filed in a different tracker | @$AIWG_ROOT/agentic/code/addons/aiwg-utils/templates/issues/imported-report.md |
 
-Templates exist in both `.gitea/ISSUE_TEMPLATE/` (for Gitea) and `.github/ISSUE_TEMPLATE/` (for the GitHub mirror). Pick the one matching the target tracker; the content is identical.
+These bundle templates are canonical. The repository `.gitea/ISSUE_TEMPLATE/` and
+`.github/ISSUE_TEMPLATE/` files are derived copies maintained by `npm run package-plugins`.
+
+Compose through `issue-create` with `--template <kind|path>` matching the selected
+template (default: `bug-report`). Missing required headings produce an advisory
+stderr warning; the composer remains headless-safe.
 
 ## The walkthrough
 
@@ -104,7 +114,7 @@ aiwg doctor            # workspace health snapshot (helpful)
 
 And — also required — the **provider** (the AIWG harness in use): one of
 `claude-code`, `codex`, `copilot`, `cursor`, `factory`, `hermes`, `opencode`,
-`openclaw`, `openhuman`, `omp`, `pi`, `warp`, or `windsurf`.
+`openclaw`, `openhuman`, `omp`, `pi`, `warp`, or `devin`.
 
 When you (the agent) draft a bug report on behalf of a user, **ask explicitly for each of the three required fields** if they aren't already in the conversation. Don't infer. The May-2026 jmagly→roctinam import sweep needed a correction round because the original GitHub report cited "Claude Code 2.1.137" but the actual harness in use was hermes — same bug, different behavior, wasted half a round-trip to clarify. Don't repeat that.
 
@@ -166,6 +176,45 @@ Example: jmagly#108–#112 → roctinam #1264–#1268 sweep (May 2026).
 
 ## Filing
 
+### Lookup-before-ask
+
+Before asking the person to authorize filing, commenting, cross-linking or closing,
+MUST check each exact pending action from a private host-built action file:
+
+```bash
+aiwg config authorization check --action-file "$ACTION_FILE" --target "$TARGET_REPO"
+```
+
+Only `auto-authorized` with a receipt permits that action without asking. On
+`escalate`, keep today's prompt; on `deny`, retain the refusal. Errors, invalid
+output or a missing receipt retain review. Use the resolved member's repo/target and
+workspace, real environment, verb and every affected resource; remote writes are
+`tracker.write` and need a scoped durable grant or explicit review. Recheck each
+changed action. Destructive, secret, production and override actions always
+retain review. Platform prompts are never bypassed. Composition/digest-bound
+threat authorization, repo access and delivery gates remain independent.
+
+### Mapped control workspaces
+
+From a mapped `/srv/*-workspace`, resolve the target member from
+`config/repository-routing.yaml` `workTracker` and the workspace access manifest
+before duplicate detection or filing. Check the member's `read` permission for
+queries and `issue-comment` permission for tracker writes. Load that member's
+`.aiwg/aiwg.config`: its `remotes.issue_tracker`, `remotes.issue_provider`, and
+`remotes.tracker_actor.login` / `credential` govern the request. Never substitute
+the control workspace's remotes or the current default forge login.
+
+Go straight to that member's tracker through the configured tracker tools;
+local issue initialization in the control workspace is unnecessary. For the
+native create command, run it from the authorized member directory so it reads
+the member config. The CLI does not interpret `repository-routing.yaml` itself.
+Follow `issue-create` composition and authorization before writing.
+
+`aiwg issues list` queries local storage only; it refuses a configured external
+tracker unless `--provider local` is explicit. Search the member's external
+tracker with its tracker tools instead. A failed query (including missing init
+or HTTP 401) is a blocker to duplicate detection, never an empty result.
+
 Before any MCP, CLI, API, or web-UI write, discover and load the
 `issue-create` skill, then route the final title/body through its policy
 composition. Use the returned segment bodies exactly;
@@ -174,23 +223,31 @@ obtain digest-bound authorization when requested, and make no write for a
 reject under the same project policy.
 
 ```bash
-aiwg discover "issue create" --type skill
-aiwg show skill issue-create --body
-aiwg run skill issue-create -- "<title>" --provider gitea --labels "bug"
+aiwg run skill issue-create -- plan --title '<title>' --body-file /tmp/issue.md
+# After reviewing the plan and any required digest-bound authorization:
+aiwg issues create --title '<title>' --body-file /tmp/issue.md
+aiwg issues comment <number> --body-file /tmp/comment.md
+aiwg issues close <number>
 ```
 
-Or use the tracker's web UI with the template. Both are valid.
+These writes use the configured external tracker (`remotes.issue_tracker` and
+`issue_provider`). Local-only projects retain local issue storage; use
+`--provider local` to select it explicitly. Multi-segment composition and
+`--authorize-policy <digest>` use the same policy plan as `issue-create`.
 
-For Gitea via MCP (if available):
+Configure `remotes.tracker_actor.credential` with an existing sensitive-input
+reference: `{"store":"tracker-token"}` or `{"env":"PROJECT_TRACKER_TOKEN"}`.
+The HTTP client checks `/user` before every write, requires
+`tracker_actor.login` to match, and refuses `forbid_actors`. Configured
+credentials cannot be overridden with token flags. No token belongs in argv,
+logs, or issue bodies. Projects without an actor credential retain provider
+environment token discovery. PR delivery uses the same actor via `aiwg-pr`.
 
-```yaml
-mcp__git-gitea__issue_write:
-  method: create
-  owner: roctinam
-  repo: aiwg
-  title: '<title>'
-  body: '<full body following bug-report.md template>'
-```
+For a missing or rejected actor token, save a token belonging to the configured
+`tracker_actor.login` with `aiwg auth secret set <name> --value-stdin`, then set
+the member's `remotes.tracker_actor.credential` to `{"store":"<name>"}`. An env
+reference works when its named variable is supplied. Refresh an existing
+reference when configured; never switch to a different actor to bypass a 401.
 
 ## After filing
 
@@ -209,7 +266,7 @@ mcp__git-gitea__issue_write:
 ## Related
 
 - Skills: `aiwg-pr` (filing PRs), `steward-prep-delivery` (interactive walkthrough), `issue-create` (low-level filing), `issue-auto-sync` (commit↔issue linking)
-- Templates: `.gitea/ISSUE_TEMPLATE/`, `.github/ISSUE_TEMPLATE/`
+- Templates: required canonical bundle paths in "Output template" above
 - Docs: `CONTRIBUTING.md` (full contributor guide)
 - Rules: `delivery-policy`, `no-attribution`, `ops-issue-tracking`
 - Origin: #1269 (templates), #1264–#1268 (tester report sweep that motivated this)

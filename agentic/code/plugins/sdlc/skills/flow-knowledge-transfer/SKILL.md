@@ -28,7 +28,7 @@ commandHint:
 > aiwg show skill <name> --body
 > ```
 >
-> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `steward`) are directly invokable as slash commands. See [skill-discovery rule](https://github.com/jmagly/aiwg/blob/main/agentic/code/addons/aiwg-utils/rules/skill-discovery.md).
+> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `aiwg-steward-routing` on Claude Code) are directly invokable as slash commands. See [skill-discovery rule](https://github.com/jmagly/aiwg/blob/main/agentic/code/addons/aiwg-utils/rules/skill-discovery.md).
 
 
 # Knowledge Transfer Orchestration Flow
@@ -172,7 +172,7 @@ Based on your answers, I'll adjust:
    ```
    # Agent 1: Knowledge Manager (lead)
    Task(
-       subagent_type="knowledge-manager",
+       subagent_type="training-coordinator",
        description="Assess knowledge domain and create transfer scope",
        prompt="""
        Create knowledge assessment for transfer:
@@ -198,7 +198,7 @@ Based on your answers, I'll adjust:
        - Based on scope and gaps
        - Typical: 2-6 weeks
 
-       Use template if available: $AIWG_ROOT/templates/knowledge/knowledge-map-template.md
+       Use the inline format: knowledge map fields in this skill
 
        Output: .aiwg/knowledge/knowledge-map-{domain}.md
        """
@@ -242,7 +242,7 @@ Based on your answers, I'll adjust:
        - Availability constraints
        - {guidance if provided}
 
-       Use template if available: $AIWG_ROOT/templates/knowledge/transfer-plan-template.md
+       Use the inline format: transfer plan fields in this skill
 
        Output: .aiwg/knowledge/transfer-plan-{from}-to-{to}.md
        """
@@ -334,7 +334,7 @@ Based on your answers, I'll adjust:
 
    # Agent 2: Subject Matter Expert (knowledge holder role)
    Task(
-       subagent_type="subject-matter-expert",
+       subagent_type="domain-expert",
        description="Identify and create missing documentation",
        prompt="""
        Acting as {from-member} (knowledge holder perspective)
@@ -462,7 +462,7 @@ Based on your answers, I'll adjust:
 3. **Synthesize Shadowing Learnings**:
    ```
    Task(
-       subagent_type="knowledge-manager",
+       subagent_type="training-coordinator",
        description="Synthesize shadowing phase learnings",
        prompt="""
        Read all shadowing session logs
@@ -514,7 +514,7 @@ Based on your answers, I'll adjust:
    ```
    # For each reverse shadowing session (4-8 total)
    Task(
-       subagent_type="learner",
+       subagent_type="software-implementer",
        description="Simulate reverse shadowing session {N}",
        prompt="""
        Reverse Shadowing Session {N}
@@ -640,7 +640,7 @@ Based on your answers, I'll adjust:
    ```
    # For each validation scenario
    Task(
-       subagent_type="learner",
+       subagent_type="software-implementer",
        description="Execute validation scenario {N}",
        prompt="""
        As {to-member}, complete validation scenario {N}
@@ -675,7 +675,7 @@ Based on your answers, I'll adjust:
 
    # Parallel evaluation by holder
    Task(
-       subagent_type="subject-matter-expert",
+       subagent_type="domain-expert",
        description="Evaluate validation scenarios",
        prompt="""
        As {from-member}, evaluate {to-member}'s performance
@@ -771,7 +771,7 @@ Based on your answers, I'll adjust:
        7. Residual Gaps (if any)
           - List with severity and remediation plan
 
-       Use template if available: $AIWG_ROOT/templates/knowledge/handover-checklist-template.md
+       Use the inline format: handover checklist in this skill
 
        Output: .aiwg/knowledge/handover-checklist-{domain}.md
        """
@@ -814,7 +814,7 @@ Based on your answers, I'll adjust:
 3. **Generate Final Report**:
    ```
    Task(
-       subagent_type="knowledge-manager",
+       subagent_type="training-coordinator",
        description="Generate knowledge transfer completion report",
        prompt="""
        Create comprehensive transfer report including:
@@ -1052,11 +1052,11 @@ This orchestration succeeds when:
 ## References
 
 **Templates** (via $AIWG_ROOT):
-- Knowledge Map: `templates/knowledge/knowledge-map-template.md`
-- Transfer Plan: `templates/knowledge/transfer-plan-template.md`
-- Shadowing Log: `templates/knowledge/shadowing-log-template.md`
-- Validation Checklist: `templates/knowledge/knowledge-validation-checklist.md`
-- Handover Checklist: `templates/knowledge/handover-checklist-template.md`
+- Knowledge Map: knowledge map fields in this skill
+- Transfer Plan: transfer plan fields in this skill
+- Shadowing Log: shadowing log fields in this skill
+- Validation Checklist: validation checklist in this skill
+- Handover Checklist: handover checklist in this skill
 
 **Related Commands**:
 - `team-roster` - Update team responsibilities

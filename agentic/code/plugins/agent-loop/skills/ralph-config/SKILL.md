@@ -23,7 +23,7 @@ commandHint:
 > aiwg show skill <name> --body
 > ```
 >
-> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `steward`) are directly invokable as slash commands. See [skill-discovery rule](https://github.com/jmagly/aiwg/blob/main/agentic/code/addons/aiwg-utils/rules/skill-discovery.md).
+> Only kernel-listed skills (`aiwg-doctor`, `aiwg-refresh`, `aiwg-status`, `aiwg-help`, `use`, `aiwg-steward-routing` on Claude Code) are directly invokable as slash commands. See [skill-discovery rule](https://github.com/jmagly/aiwg/blob/main/agentic/code/addons/aiwg-utils/rules/skill-discovery.md).
 
 
 # Al Config
@@ -326,4 +326,4 @@ Check that the .aiwg/ralph/ directory is writable:
 
 - @$AIWG_ROOT/src/cli/handlers/ralph.ts — Al CLI handler (config parsing)
 - @$AIWG_ROOT/tools/ralph-external/README.md — External loop architecture
-- @$AIWG_ROOT/${CLAUDE_PLUGIN_ROOT}/README.md — Al documentation
+- @${CLAUDE_PLUGIN_ROOT}/README.md — Al documentation

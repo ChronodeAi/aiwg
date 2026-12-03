@@ -54,6 +54,10 @@ function usage(): string {
     '  rotate [--keep-last <Nd|N> | --all] [--to <path>] [--json]',
     '',
     'Notes:',
+    '  Ask confidence does not transfer across wording; do not use it as a',
+    '  calibrated probability of correctness. The default threshold stays 0.8;',
+    '  validate unfamiliar wording and consequential answers independently.',
+    '  See docs/decision/jev-confidence-wording-shift.md for evidence and the refit plan.',
     '  Every COMPLETED `ask` call (CLI and MCP) appends one record to the decision',
     '  ledger (.aiwg/decision/ledger.jsonl, resolved like `aiwg artifacts path`).',
     '  Usage errors (bad flags, oversized context) are never recorded. Question',
@@ -191,7 +195,7 @@ async function decisionAsk(ctx: HandlerContext): Promise<HandlerResult> {
   });
   if (!invocation.result) throw invocation.outcome === 'unknown' ? invocation.error : new Error('Decision ask was skipped');
   const result = invocation.result;
-  if (args.includes('--json')) return jsonResult(result);
+  if (args.includes('--json')) return jsonResult({ ...result, ledgerRecorded: invocation.opportunity.ledgerRecorded });
   if (result.status === 'fallback') return { exitCode: 0, message: `FALLBACK to LLM: ${result.reason}`, rawOutput: true };
   return { exitCode: 0, message: `${String(result.answer)} (confidence ${result.confidence?.toFixed(2) ?? 'unknown'}, ${result.model ?? 'unknown-model'})`, rawOutput: true };
 }

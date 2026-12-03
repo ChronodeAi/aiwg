@@ -111,7 +111,7 @@ const FAST_HELP_TEXT = `
   Usage: aiwg <command> [options]
 
   FRAMEWORK
-    use <framework>              Deploy framework (sdlc, marketing, media-curator, film-production, research, forensics, security-engineering, ops, validation, knowledge-base, all)
+    use <framework>              Deploy framework (sdlc, marketing, media-curator, film-production, research, forensics, security-engineering, cicd-complete (cicd), ux-complete (ux), ops, validation, knowledge-base, all)
     use cockpit                  Install the opt-in @aiwg/cockpit package outside the base aiwg footprint
     list                         List installed frameworks and addons
     remove <id>                  Remove a framework or addon
@@ -214,7 +214,7 @@ const FAST_HELP_TEXT = `
     --use-stable                 Switch back to stable npm package
 ────────────────────────────────────────────────────────
 
-  Providers: 12 — claude (default), codex, copilot, cursor, factory, hermes, opencode, openclaw, openhuman, pi, warp, windsurf (alias: devin)
+  {{PROVIDERS}}
 
   Examples:
     aiwg use sdlc                   Install SDLC framework
@@ -227,10 +227,11 @@ const FAST_HELP_TEXT = `
     aiwg refresh                    Pull latest + redeploy frameworks
 `;
 
-function maybeHandleFastHelp(args) {
+async function maybeHandleFastHelp(args) {
   if (args.length !== 1) return false;
   if (!['help', '--help', '-help', '-h'].includes(args[0])) return false;
-  process.stdout.write(`${FAST_HELP_TEXT}\n`);
+  const { generateProviderHelp } = await import('../dist/src/cli/help-generator.js');
+  process.stdout.write(`${FAST_HELP_TEXT.replace('{{PROVIDERS}}', generateProviderHelp())}\n`);
   return true;
 }
 
@@ -267,7 +268,13 @@ maybeWarnUnbuiltDist();
 // Propagate the strict no-write contract through helpers that may resolve
 // installation/channel state before the command context exists.
 function isReadOnlyReport(args) {
-  return (args[0] === 'memory' && (['audit', 'cost', 'recommend', 'plan', 'verify'].includes(args[1]) || args.includes('--preview') || args.includes('--help') || args.includes('-h')))
+  // Scaffolding validates its own writes; startup must leave rejected requests untouched.
+  // Printing a command's help reads nothing and must write nothing, including
+  // the installation record (`aiwg use --help` on a fresh HOME).
+  return ['new', '-new', '--new'].includes(args[0])
+    || args.includes('--help') || args.includes('-h')
+    || (args[0] === 'memory' && (['audit', 'cost', 'recommend', 'plan', 'verify'].includes(args[1]) || args.includes('--preview')))
+    || (['marketplace', 'market'].includes(args[0]) && args[1] === 'search' && args.includes('--plugins'))
     || (args[0] === 'help' && args[1] === 'memory')
     || (args[0] === 'rules' && ['inventory', 'list'].includes(args[1]))
     || (['doctor', '-doctor', '--doctor'].includes(args[0]) && args.includes('--decision-offload'))
@@ -381,7 +388,7 @@ if (indexRefresh || readOnlyReport) {
 if (maybeHandleFastVersion(cliArgs)) {
   process.exit(0);
 }
-if (maybeHandleFastHelp(cliArgs)) {
+if (await maybeHandleFastHelp(cliArgs)) {
   process.exit(0);
 }
 
@@ -413,7 +420,7 @@ const invocationId = ensureInvocationId();
  */
 async function resolveRouterPath() {
   const { loadConfig, resolveEffectiveInstallationRoot } = await import('../dist/src/channel/manager.mjs');
-  const config = await loadConfig({ createIfMissing: !process.argv.slice(2).includes('--dry-run') });
+  const config = await loadConfig({ createIfMissing: !process.argv.slice(2).includes('--dry-run') && !readOnlyReport });
   const effectiveRoot = resolveEffectiveInstallationRoot(packageRoot, config);
   if (effectiveRoot !== packageRoot) {
     const devRouter = path.join(effectiveRoot, 'dist', 'src', 'cli', 'router.js');

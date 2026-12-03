@@ -6,6 +6,7 @@ import { loadGraphIndexFile } from '../../artifacts/index-reader.js';
 import type { ArtifactIndex, IndexStats } from '../../artifacts/types.js';
 import { readAiwgConfig, type DeployedArtifactCounts } from '../../config/aiwg-config.js';
 import { readUserRegistry } from '../../config/user-registry.js';
+import { frameworkRegistryId } from '../../config/framework-aliases.js';
 import { inspectInstallation } from '../../installation/manager.mjs';
 import { getPackageRoot } from '../../channel/manager.mjs';
 import {
@@ -14,6 +15,7 @@ import {
   resolveProviderPathValue,
 } from '../../providers/provider-definitions.js';
 import { resolveGrokbotSkillsDir } from '../../providers/grokbot-paths.js';
+import { hasFluePackageDeployment } from '../../providers/flue-package-mode.js';
 import { resolveGrokHome } from '../../providers/grok-build-paths.js';
 import { runGrokInspect } from '../../providers/grok-build-inspect.js';
 import { diagnoseIntegratedProviderTransformationReceipt } from '../../providers/transformation-receipt-integration.js';
@@ -23,6 +25,8 @@ import {
   providerContextContract,
 } from '../../smiths/context-pipeline/workspace-context.js';
 import { USER_SCOPE_PATHS } from '../scope-resolver.js';
+import { withDeploymentStaleness } from './deployment-staleness.js';
+import { deploymentProbeNextCommand, deploymentProbeScope, deploymentIndexesOnly } from './deployment-probe-scope.js';
 
 export type DeploymentScope = 'project' | 'user';
 export type DeploymentOutcome =
@@ -133,6 +137,12 @@ interface ReloadNotice {
 }
 
 const RESTART_NOTICES: Readonly<Record<string, ReloadNotice>> = {
+  antigravity: { policy: 'restart-required',
+    action: 'Restart agy so it discovers deployed resources and the AIWG MCP plugin.',
+    reason: 'The installed Antigravity plugin guide requires startup discovery for new plugin directories; AIWG treats resource changes as next-session.' },
+  flue: { policy: 'restart-required',
+    action: 'Restart the Flue app before checking deployed context and skills.',
+    reason: 'Flue is experimental; app hot reload of deployed context and skills has not been verified.' },
   claude: {
     policy: 'restart-required',
     action: 'Restart Claude Code so the running session reloads deployed agents and skills.',
@@ -189,10 +199,10 @@ const RESTART_NOTICES: Readonly<Record<string, ReloadNotice>> = {
     action: 'Open a fresh Warp tab so it reloads project context.',
     reason: 'Warp reads project context when a tab starts.',
   },
-  windsurf: {
+  devin: {
     policy: 'restart-required',
     action: 'Reload Devin Desktop so it reparses project context.',
-    reason: 'Devin Desktop reads the Windsurf-compatible project context when the workspace opens.',
+    reason: 'Devin Desktop reads the project context when the workspace opens.',
   },
 };
 
@@ -237,6 +247,10 @@ const BUNDLE_INDEX_TOKENS: Readonly<Record<string, string[]>> = {
   dfir: ['forensics-complete'],
   'security-engineering': ['security-engineering'],
   ops: ['ops-complete'],
+  'cicd-complete': ['cicd-complete'],
+  cicd: ['cicd-complete'],
+  'ux-complete': ['ux-complete'],
+  ux: ['ux-complete'],
   validation: ['validation-complete'],
   'knowledge-base': ['knowledge-base'],
 };
@@ -498,11 +512,11 @@ async function collectRegistryFindings(
   const projectConfig = await readAiwgConfig(options.projectRoot);
   const useUserRegistry = options.scope === 'user' && provider !== 'openhuman';
   const userRegistry = useUserRegistry ? await readUserRegistry() : null;
+  const installed = (useUserRegistry ? userRegistry : projectConfig)?.installed ?? {};
 
   for (const bundle of options.requestedBundles) {
-    const projectRecord = projectConfig?.installed[bundle]?.deployedTo[provider];
-    const userRecord = userRegistry?.installed[bundle]?.deployedTo[provider];
-    const record = useUserRegistry ? userRecord : projectRecord;
+    const record = installed[bundle]?.deployedTo[provider] ?? Object.entries(installed)
+      .find(([id, entry]) => frameworkRegistryId(id) === frameworkRegistryId(bundle) && entry.deployedTo[provider])?.[1].deployedTo[provider];
     if (!record) {
       findings.push(finding(
         provider,
@@ -539,16 +553,6 @@ async function collectRegistryFindings(
         `Installed state records artifacts for '${bundle}', but no managed artifacts were found for ${provider}.`,
         `Re-run aiwg use ${bundle} --provider ${provider} to repair the managed deployment.`,
         { bundle, recordedTotal, actualTotal },
-      ));
-    }
-
-    if (useUserRegistry && !projectRecord) {
-      findings.push(finding(
-        provider,
-        `project-registry-missing:${bundle}`,
-        'advisory',
-        `Project registry does not describe the additive user-scope deployment for '${bundle}'.`,
-        'Run aiwg status --probe --json from the originating project to inspect both registries.',
       ));
     }
   }
@@ -661,7 +665,8 @@ export async function verifyProviderDeployment(
     const kernelCount = await countEntries(kernelPath);
     if (kernelPath && kernelPath !== resolvedSkillsPath) counts.skills += kernelCount;
     const artifactTotal = Object.values(counts).reduce((sum, value) => sum + value, 0);
-    if (artifactTotal === 0) {
+    if (artifactTotal === 0 && !await deploymentIndexesOnly(options.projectRoot, normalized, options.requestedBundles, options.scope)
+      && !(normalized === 'flue' && await hasFluePackageDeployment(options.projectRoot))) {
       // Bridge-only providers (e.g. grokbot project scope without skills env)
       // intentionally have null native artifact dirs and land AGENTS.md instead.
       const bridgeName = definition.paths.configFile || definition.paths.contextFiles?.contextFile;
@@ -697,6 +702,11 @@ export async function verifyProviderDeployment(
     }
 
     if (normalized === 'grok-build') {
+      if (counts.agents > 0) findings.push(finding(
+        normalized, 'grok-agent-model-pins-unenforced', 'advisory',
+        'Grok Build ignores agent frontmatter model; per-agent model pins are not enforced. AIWG role/tier intent is informational.',
+        'Select the worker model with -m <model> on the worker command.',
+      ));
       const expectedSkillNames: string[] = [];
       // Prefer validating against kernel skills actually present under .grok/skills.
       try {
@@ -924,6 +934,9 @@ export async function verifyProviderDeployment(
 
     const diagnostics = await diagnoseWorkspaceContext(options.projectRoot);
     for (const diagnostic of diagnostics) {
+      if (normalized !== 'claude' && /(?:^|[/\\])\.claude(?:[/\\]|$)/.test(diagnostic.path ?? '')) continue;
+      if (normalized !== 'muse' && /(?:^|[/\\])\.muse(?:[/\\]|$)/.test(diagnostic.path ?? '')) continue;
+      if (['codex-prompt-discovery-trust', 'factory-hook-trust'].includes(diagnostic.code)) continue; // Doctor advisory; use appends its short next step.
       if (diagnostic.severity === 'info') continue;
       findings.push(finding(
         normalized,
@@ -1099,13 +1112,13 @@ export async function verifyConfiguredDeployments(
   for (const provider of providers) {
     const providerBundles = bundles.filter((bundle) => Boolean(installed[bundle]?.deployedTo[provider]));
     if (providerBundles.length === 0) continue;
-    results.push(await verifyProviderDeployment({
+    results.push(await withDeploymentStaleness(await verifyProviderDeployment({
       projectRoot,
       frameworkRoot,
       provider,
       scope: filters.scope ?? 'project',
       requestedBundles: providerBundles,
-    }));
+    }), { projectRoot, frameworkRoot, provider, scope: filters.scope ?? 'project', requestedBundles: providerBundles }, installed));
   }
   if (results.length === 0) {
     const fallback = providers[0] ?? 'generic';
@@ -1151,7 +1164,8 @@ export async function buildDeploymentStatusProbe(
   frameworkRoot = process.env.AIWG_ROOT || projectRoot,
   filters: { provider?: string; bundle?: string; scope?: DeploymentScope } = {},
 ): Promise<Record<string, unknown>> {
-  const result = await verifyConfiguredDeployments(projectRoot, filters, frameworkRoot);
+  const scope = await deploymentProbeScope(projectRoot, filters.scope);
+  const result = await verifyConfiguredDeployments(projectRoot, { ...filters, scope }, frameworkRoot);
   const notConfigured = result.requestedBundles.length === 0
     && result.findings.length > 0
     && result.findings.every((item) => item.id === 'deployment-not-configured');
@@ -1177,13 +1191,15 @@ export async function buildDeploymentStatusProbe(
     },
     verification: {
       required: true,
-      action: engaged
+      action: result.findings.some(item => item.id.startsWith('deployment-stale'))
+        ? 'Deployment staleness detected; run aiwg refresh and review the advisory findings.'
+        : engaged
         ? 'AIWG deployment is verified on disk.'
         : notConfigured
           ? 'Choose a provider and bundle to configure AIWG for this project.'
           : 'Repair the blocking deployment findings, then run this probe again.',
       command: 'aiwg status --probe --json',
-      next_command: engaged ? null : notConfigured ? 'aiwg wizard --dry-run' : 'aiwg doctor --deployment',
+      next_command: deploymentProbeNextCommand(result, engaged, notConfigured),
     },
     provider_deployments: result.providers,
     deployment_verification: result,
@@ -1285,12 +1301,14 @@ export function renderUseDeploymentResult(
     lines.push('    Unavailable — the framework index could not be read.');
   }
 
-  const visibleFindings = result.findings.filter((candidate) => candidate.severity !== 'info');
-  if (visibleFindings.length > 0) {
-    lines.push('', result.outcome === 'failed' ? 'Blocking findings' : 'Advisories');
-    for (const item of visibleFindings) {
-      lines.push(...wrapParagraph(`${item.provider}: ${item.message}`, width));
-      if (item.remediation) lines.push(...wrapParagraph(`Fix: ${item.remediation}`, width, '      '));
+  for (const severity of ['blocking', 'advisory'] as const) {
+    const visibleFindings = result.findings.filter((candidate) => candidate.severity === severity);
+    if (visibleFindings.length > 0) {
+      lines.push('', severity === 'blocking' ? 'Blocking findings' : 'Advisories');
+      for (const item of visibleFindings) {
+        lines.push(...wrapParagraph(`${item.provider}: ${item.message}`, width));
+        if (item.remediation) lines.push(...wrapParagraph(`Fix: ${item.remediation}`, width, '      '));
+      }
     }
   }
 
